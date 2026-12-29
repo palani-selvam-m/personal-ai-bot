@@ -3,6 +3,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
 from assistant.domain.errors import DomainError
+from assistant.infrastructure.sources.mcp import is_read_only
 from assistant.interfaces.http.middleware.local_only import is_local, require_local
 
 router = APIRouter(prefix="/connections")
@@ -40,8 +41,8 @@ def _describe(tools: list, allowed: set[str] | None = None) -> list[dict]:
         {
             "name": tool.name,
             "description": (tool.description or "").strip().split("\n")[0][:200],
-            "allowed": allowed is None or tool.name in allowed,
-            "read_only": bool((tool.metadata or {}).get("readOnlyHint")),
+            "allowed": allowed is None or (tool.name in allowed and is_read_only(tool)),
+            "read_only": allowed is None or is_read_only(tool),
         }
         for tool in tools
     ]
@@ -133,8 +134,8 @@ async def erp_tools(request: Request) -> list[dict]:
         {
             "name": tool.name,
             "description": (tool.description or "").strip().split("\n")[0][:200],
-            "allowed": tool.name in allowed,
-            "read_only": bool((tool.metadata or {}).get("readOnlyHint")),
+            "allowed": tool.name in allowed and is_read_only(tool),
+            "read_only": is_read_only(tool),
         }
         for tool in await container.mcp.all_tools("erp")
     ]

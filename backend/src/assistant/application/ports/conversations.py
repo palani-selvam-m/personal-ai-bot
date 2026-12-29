@@ -1,0 +1,20 @@
+from typing import Protocol
+
+from assistant.domain.entities.conversation import Conversation, SavedMessage
+
+
+class ConversationPort(Protocol):
+    """One user's past chats. Implementations delete them some time after their last message."""
+
+    @property
+    def configured(self) -> bool: ...
+
+    async def all(self) -> list[Conversation]: ...
+
+    async def messages(self, conversation_id: str) -> list[SavedMessage]: ...
+
+    async def append(self, conversation_id: str, messages: list[SavedMessage]) -> None:
+        """Adds to the conversation, starting it if it is new."""
+        ...
+
+    async def delete(self, conversation_id: str) -> None: ...

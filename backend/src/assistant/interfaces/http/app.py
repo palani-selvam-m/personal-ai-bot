@@ -1,4 +1,6 @@
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -6,12 +8,28 @@ from fastapi.responses import JSONResponse
 
 from assistant.container import Container, build_container
 from assistant.domain.errors import DomainError
-from assistant.interfaces.http.routes import ask, connections, health
+from assistant.interfaces.http.routes import (
+    actions,
+    ask,
+    connections,
+    conversations,
+    health,
+    jobs,
+    memories,
+)
 
 
 def create_app(container: Container | None = None) -> FastAPI:
     container = container or build_container()
-    app = FastAPI(title="TL Agent")
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        container.scheduler.open()
+        yield
+        await container.scheduler.close()
+        await container.database.close()
+
+    app = FastAPI(title="TL Agent", lifespan=lifespan)
     app.state.container = container
     app.add_middleware(
         CORSMiddleware,
@@ -29,7 +47,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         logging.getLogger("assistant").exception("Request failed")
         return JSONResponse({"detail": f"{type(error).__name__}: {error}"}, status_code=500)
 
-    for module in (health, connections, ask):
+    for module in (health, connections, memories, conversations, actions, jobs, ask):
         app.include_router(module.router, prefix="/api")
     return app
 

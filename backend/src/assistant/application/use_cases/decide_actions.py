@@ -1,0 +1,38 @@
+from dataclasses import replace
+
+from assistant.application.ports.actions import ActionRunnerPort, ActionStorePort
+from assistant.domain.entities.action import Action
+from assistant.domain.errors import DomainError
+from assistant.domain.policies.actions import MAX_AT_ONCE
+
+
+class DecideActions:
+    """Carries out what the user confirmed. No model is involved from here on."""
+
+    def __init__(self, store: ActionStorePort, runner: ActionRunnerPort) -> None:
+        self._store = store
+        self._runner = runner
+
+    async def confirm(self, ids: list[str]) -> list[Action]:
+        """Returns all of them as they are now, including those that could not be claimed."""
+        if len(ids) > MAX_AT_ONCE:
+            raise DomainError(f"At most {MAX_AT_ONCE} can be confirmed at once.")
+        unlogged = {}
+        async for action, outcome in self._runner.run(await self._store.claim(ids)):
+            try:
+                await self._store.finish(action.id, outcome)
+            except DomainError:
+                # The change may well have been made, so the user has to hear about it.
+                note = f"{outcome.result} (This could not be written to the log.)"
+                unlogged[action.id] = replace(action, status=outcome.status, result=note)
+        try:
+            actions = await self._store.get(ids)
+        except DomainError:
+            if not unlogged:
+                raise
+            return list(unlogged.values())
+        return [unlogged.get(action.id, action) for action in actions]
+
+    async def dismiss(self, ids: list[str]) -> list[Action]:
+        await self._store.dismiss(ids)
+        return await self._store.get(ids)

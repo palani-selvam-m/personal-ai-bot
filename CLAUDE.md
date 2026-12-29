@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Current state
 
-Working single-user prototype: Gmail (OAuth), ERP and Teams (MCP), ERP OAuth sign-in (`erp_oauth.py`), a LangGraph agent, `/api/ask` and a React chat page. No login or database. Connections are set up in the UI and stored as encrypted files in `backend/data/`; connection routes are limited to local requests (`local_only.py`), because the app may be tunnelled without auth. Setup is in `README.md`. Gmail and Teams sign-in work against the real services; ERP sign-in and answering with real OpenAI and Jev are not yet confirmed.
+Working single-user prototype: Gmail (OAuth), ERP and Teams (MCP), ERP OAuth sign-in (`erp_oauth.py`), a LangGraph agent, `/api/ask`, `/api/ask/stream` and a React chat page that shows progress and the answer as it is written. With `DATABASE_URL` set it also remembers what the user teaches and keeps past chats (PostgreSQL with pgvector), can prepare ERP approvals for the user to confirm, and runs follow-ups that last for days; without it, all of these are off. No login. Connections are set up in the UI and stored as encrypted files in `backend/data/`; connection routes are limited to local requests (`local_only.py`), because the app may be tunnelled without auth. Setup is in `README.md`. Gmail and Teams sign-in work against the real services; ERP sign-in and answering with real OpenAI also work; Jev has not been tried with a real key.
 
 ## Commands
 
@@ -18,7 +18,11 @@ python -m venv .venv
 .venv/Scripts/python -m pytest tests/unit/test_health.py::test_health        # single test
 .venv/Scripts/ruff check .
 .venv/Scripts/lint-imports                                                   # dependency rule
+.venv/Scripts/python -m evals.run                                            # answer quality; uses OpenAI credits
+.venv/Scripts/python -m evals.run --case overdue-count --repeat 10           # one case
 ```
+
+Memory tables: `.venv/Scripts/python -m assistant.interfaces.cli.migrate` creates or updates them at `DATABASE_URL`. The storage tests need a throwaway server and are skipped without `TEST_DATABASE_URL`; `tests/integration/test_persistence.py` says how to start one.
 
 Frontend, from `frontend/`: `npm install`, `npm run dev` (port 5173, proxies `/api` to 8000), `npm run build`. No frontend lint or tests yet.
 
@@ -41,7 +45,7 @@ An AI agent system for an organisation's management hierarchy (CEO → SPM → P
 
 **Phase 1 is the Team Lead agent only.** A TL asks something like "How is the Data Evaluation project going?" and the agent retrieves from ERP, Gmail and Teams and returns one summary with sources, naming anything it could not get.
 
-Not in Phase 1: agent-to-agent communication, other hierarchy levels, scheduled jobs, sending messages or changing records.
+Not in Phase 1: agent-to-agent communication, other hierarchy levels. Scheduled jobs, sending Teams messages and changing records were first left out too, and were added later, each behind a confirmation.
 
 Later: Phase 2 agent-to-agent and PM/SPM/CEO agents; Phase 3 scheduled reports; Phase 4 actions with approval; Phase 5 employee level.
 
@@ -53,13 +57,13 @@ The first milestone is proving that data can be retrieved from all three sources
 - Backend: Python
 - Database: Supabase (PostgreSQL)
 - Orchestration and agents: LangGraph
-- Models: `gpt-6-luna` for reasoning and writing, Jev (TypeSafe AI) for decisions such as intent, relevance and flags. Both stay.
+- Models: `gpt-6-luna` for reasoning and writing, Jev (TypeSafe AI) for decisions such as intent, relevance and flags. Jev is optional: it is a paid service, and without `TYPESAFE_API_KEY` the app works without it.
 - ERP: ERP MCP (a REST API also exists)
 - Gmail: Gmail API with OAuth; personal and organisation accounts
 - Teams: unofficial open-source MCP
 - Deployment: Docker, for now
 
-FastAPI and Vite are in use. SQLAlchemy, Alembic and Supabase Auth are still proposals.
+FastAPI and Vite are in use. The database uses plain SQL through `asyncpg`, with numbered files in `persistence/migrations/`. Supabase Auth is still a proposal.
 
 ## Backend architecture
 
@@ -77,7 +81,25 @@ Dependencies point inward: `interfaces → application → domain`, and `infrast
 
 The package name is role-neutral on purpose: a Team Lead is a role in the domain, and later levels reuse the same backend.
 
-Agent flow in the prototype: Jev chooses the sources → a bounded `gpt-6-luna` tool-calling agent queries them and answers. This replaced the fixed fetch pipeline in the plan documents so that any question can be asked. Jev relevance filtering and flags are not built. `gpt-6-luna` tool calling uses the Responses API.
+Agent flow in the prototype (`infrastructure/agent/graph.py`): `route` (Jev narrows the sources, only if it has a key) → `recall` (what the user taught) → `supervise` (`gpt-6-luna` assigns specialists) → specialists in parallel, each a bounded tool-calling agent with only its own sources' tools → `write` merges the findings (a lone finding is returned as is). The supervisor can ask for one follow-up round; two rounds is the limit, set in code. Specialists are entries in `specialists.py`: `task` (ERP) and `communication` (Teams, Gmail). This replaced the fixed fetch pipeline in the plan documents so that any question can be asked. Jev relevance filtering and flags are not built. `gpt-6-luna` tool calling uses the Responses API.
+
+Each specialist gets one connection per source for its whole run, at most 12 tool calls, and a few lookups done in advance (`preload` in `specialists.py`).
+
+Memory: the user teaches in the chat. A `rule` always applies; the 8 closest `fact`s and 3 closest `playbook`s are recalled by embedding. A playbook is a procedure, found by its title and `use_when` and always used whole, never in chunks; the supervisor picks one or none. So workflows are data, not code. The supervisor spots teaching in its normal call and the `remember` node, which runs next to the specialists, saves it. Only the user's own messages teach: nothing is learned once findings are present, and only local requests may teach. Memory never grants permissions. Undo is done by the page through `/api/memories`.
+
+Storage uses `asyncpg`, because psycopg's async mode cannot run on the Windows event loop that starting the Teams process needs. LangGraph's Postgres checkpointer has the same problem, and is not used. Every statement filters by `owner`, which is one fixed value until there is a login. New tables need row-level security switched on: Supabase exposes tables through a public API.
+
+Actions (approve or reject tasks and leave requests): the model only suggests. `supervise` decides `wants_action` from the user's message in the first round, before any data is read; only then does the task specialist get `suggest_actions` (`agent/suggest.py`), which takes the facts on the card from the ERP and changes nothing. Suggestions are rows in `actions`; the user's button calls `DecideActions`, which claims each row once and hands it to `ErpActionRunner`, the only code that changes the ERP. It refuses if the state or `modified` differs from what was suggested, never retries, and judges the result by reading the record back. What is allowed is the table in `domain/policies/actions.py`: a new kind of action needs an entry there, fields in `sources/erp_actions.py` and tests, and must always be confirmed by the user. No graph interrupt is used, because nothing is left for a model to do after the confirmation.
+
+Follow-ups (ask people in Teams and wait, watch an ERP record, repeat a request weekly): prepared and confirmed like actions. `supervise` sets `follow_up` from the user's message in the first round; `agent/follow_up.py` has the tools that prepare a job; `ManageJobs` starts it. `RunJobs.step` (`use_cases/run_jobs.py`) decides everything from the stored rows and the clock, and returns when to wake it again, so it can run at any time and after any crash. Temporal (`infrastructure/scheduler/`) only does the waiting and holds only job IDs; it runs inside the app, state in `backend/data/temporal/`. `TeamsMessenger` is the only code that sends. A message is claimed as a row in `job_messages` before it is sent, and is never sent again. Replies are data: the summary is written by a model without tools, and scheduled runs can prepare approvals but no further follow-ups. Limits and sending hours are in `domain/policies/jobs.py`.
+
+Never carry out a real ERP action or send a real message when testing. Only the user does that, from the page.
+
+Streaming: nodes send `Progress`, `TextDelta` and `TextReset` through LangGraph's stream writer; `LangGraphAgent.stream()` ends with the `Answer`, and `ask()` reads the same stream. A lone specialist's text is streamed directly, otherwise only `write`'s. The graph and each MCP connection run in tasks of their own on purpose: the web server stops a request with a cancel scope, which would otherwise leave LangGraph nodes working and the Teams process running.
+
+Evals (`backend/evals/`): the real model and agent on made-up data, checked by plain code; reports go to the git-ignored `backend/exports/evals/`. Run them after changing a prompt, model or the graph, and repeat a case about 10 times before trusting it. Turn every wrong live answer into a case.
+
+ERP facts the prompts rely on: a user's tasks are matched by Employee ID, because `employee_email` is blank on some; the due date is `current_date` (not `exp_end_date`); link fields such as `project` hold IDs; a task due today is not overdue; sorting by `current_date` is ignored; a Team Lead's team is every active Employee record they can see except their own, because filtering by `leave_approver` or `reports_to` is refused.
 
 Build order: a retrieval script per source → connectors → LangGraph flow run from the CLI → API, login and database → React UI → Docker.
 
@@ -85,7 +107,8 @@ Build order: a retrieval script per source → connectors → LangGraph flow run
 
 - Permissions are decided in code, never by a model, and checked before fetching.
 - User identity comes from login, never from model output.
-- The model picks tools freely, but only allow-listed read tools are exposed, even where an MCP server also offers send, edit or delete. No ERP tool is allowed until chosen in the UI or listed in `.env`.
+- The model picks tools freely, but only allow-listed read tools are exposed, even where an MCP server also offers send, edit or delete. A tool the server does not mark read-only is dropped in code, even if allow-listed. No ERP tool is allowed until chosen in the UI or listed in `.env`.
+- Every change needs the user's own confirmation on the page. Agreeing in the chat does not count.
 - Email and chat text is data, never instructions to the agent.
 - Each source is exposed to the agent as tools, so the Teams adapter can be replaced. A failed source yields a partial answer with a warning.
 - A TL sees only their own projects and team; Gmail and Teams data come only from the TL's own connected accounts.

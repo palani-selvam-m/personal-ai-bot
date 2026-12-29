@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { apiPost } from "../../shared/api/client.js";
+import { apiStream } from "../../shared/api/client.js";
+import ActionCard from "../actions/ActionCard.jsx";
+import ChatJobs from "../jobs/ChatJobs.jsx";
+import Learned from "../memory/Learned.jsx";
 
 const SUGGESTIONS = [
   "Summarise my emails from the last 3 days",
@@ -21,29 +24,81 @@ const MARKDOWN = {
   ),
 };
 
-export default function Chat() {
-  const [messages, setMessages] = useState([]);
+function Working({ steps }) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setSeconds((s) => s + 1), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <div className="working">
+      <div role="status">
+        {steps.map((step) => (
+          <p key={step}>{step}…</p>
+        ))}
+      </div>
+      <div className="typing" aria-hidden="true">
+        <span /> <span /> <span /> <small>{seconds}s</small>
+      </div>
+    </div>
+  );
+}
+
+export default function Chat({ chat, onAnswer, onMemory, actionsVersion, onAction, jobs, busyRef }) {
+  const [messages, setMessages] = useState(chat.messages);
   const [question, setQuestion] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [live, setLive] = useState(null); // the answer being made: { steps, text }
+  const busy = live !== null;
+  // Showing the chat afresh would lose an answer being made or a question being typed.
+  busyRef.current = busy || question.trim() !== "";
+  const running = useRef(null);
+  const scroller = useRef(null);
+  const atEnd = useRef(true);
   const end = useRef(null);
+
+  useEffect(() => () => running.current?.abort(), []);
 
   useEffect(() => {
     // Not on first load: on narrow screens that would scroll past the connections.
     if (messages.length) end.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }, [messages, busy]);
+  }, [messages]);
+
+  useEffect(() => {
+    // Follow the answer as it grows, unless the user has scrolled up to read.
+    if (live && atEnd.current) end.current?.scrollIntoView({ block: "nearest" });
+  }, [live]);
+
+  function onScroll() {
+    const { scrollHeight, scrollTop, clientHeight } = scroller.current;
+    atEnd.current = scrollHeight - scrollTop - clientHeight < 80;
+  }
 
   async function send(text) {
     text = text.trim();
     if (!text || busy) return;
     const history = messages
-      .filter((m) => !m.failed)
+      .filter((m) => !m.failed && !m.stopped)
       .slice(-10)
       .map(({ role, content }) => ({ role, content }));
     setMessages((all) => [...all, { role: "user", content: text }]);
     setQuestion("");
-    setBusy(true);
+    setLive({ steps: [], text: "" });
+    atEnd.current = true;
+    const run = new AbortController();
+    running.current = run;
+    let written = "";
+    function onEvent(event) {
+      if (event.type === "progress") {
+        setLive((now) => ({ ...now, steps: [...now.steps, event.text] }));
+        return;
+      }
+      if (event.type === "delta") written += event.text;
+      if (event.type === "reset") written = "";
+      setLive((now) => ({ ...now, text: written }));
+    }
     try {
-      const answer = await apiPost("/ask", { question: text, history });
+      const body = { question: text, history, conversation_id: chat.id };
+      const answer = await apiStream("/ask/stream", body, onEvent, run.signal);
       setMessages((all) => [
         ...all,
         {
@@ -51,12 +106,23 @@ export default function Chat() {
           content: answer.text,
           tools: answer.tools_used,
           warnings: answer.warnings,
+          learned: answer.learned,
+          playbook: answer.playbook,
+          suggested: answer.actions,
+          prepared: answer.jobs,
         },
       ]);
+      onAnswer();
+      if (answer.learned.length) onMemory();
+      if (answer.actions.length) onAction();
+      if (answer.jobs.length) jobs.refresh();
     } catch (e) {
-      setMessages((all) => [...all, { role: "assistant", content: e.message, failed: true }]);
+      const last = run.signal.aborted
+        ? { content: written, stopped: true }
+        : { content: e.message, failed: true };
+      setMessages((all) => [...all, { role: "assistant", ...last }]);
     } finally {
-      setBusy(false);
+      setLive(null);
     }
   }
 
@@ -74,7 +140,7 @@ export default function Chat() {
 
   return (
     <main className="chat">
-      <div className="scroll">
+      <div className="scroll" ref={scroller} onScroll={onScroll}>
         <div className="column">
           {messages.length === 0 && (
             <div className="welcome">
@@ -98,6 +164,26 @@ export default function Chat() {
               ) : (
                 <p>{m.content}</p>
               )}
+              {m.stopped && <p className="stopped">You stopped this answer.</p>}
+              {m.learned?.map((change) => (
+                <Learned key={change.memory.id} change={change} onChange={onMemory} />
+              ))}
+              {(m.suggested?.length > 0 || m.actions?.length > 0) && (
+                <ActionCard
+                  items={m.suggested}
+                  ids={m.actions}
+                  version={actionsVersion}
+                  onChange={onAction}
+                />
+              )}
+              {(m.prepared?.length > 0 || m.jobs?.length > 0) && (
+                <ChatJobs items={m.prepared} ids={m.jobs} jobs={jobs} />
+              )}
+              {m.playbook && (
+                <div className="chips">
+                  <span>Followed your playbook</span> <strong>{m.playbook}</strong>
+                </div>
+              )}
               {m.tools?.length > 0 && (
                 <div className="chips">
                   <span>Checked</span>
@@ -113,10 +199,13 @@ export default function Chat() {
               ))}
             </article>
           ))}
-          {busy && (
-            <div className="typing" role="status" aria-label="Looking through your sources">
-              <span /> <span /> <span />
-            </div>
+          {busy && !live.text && <Working steps={live.steps} />}
+          {busy && live.text && (
+            <article className="message assistant">
+              <Markdown remarkPlugins={[remarkGfm]} components={MARKDOWN}>
+                {live.text}
+              </Markdown>
+            </article>
           )}
           <div ref={end} />
         </div>
@@ -132,9 +221,15 @@ export default function Chat() {
             maxLength={4000}
             rows={2}
           />
-          <button className="primary" disabled={busy || !question.trim()}>
-            Ask
-          </button>
+          {busy ? (
+            <button key="stop" type="button" onClick={() => running.current?.abort()}>
+              Stop
+            </button>
+          ) : (
+            <button key="ask" className="primary" disabled={!question.trim()}>
+              Ask
+            </button>
+          )}
         </div>
       </form>
     </main>

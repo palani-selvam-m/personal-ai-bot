@@ -22,8 +22,19 @@ class Settings(BaseSettings):
 
     openai_api_key: str = ""
     openai_model: str = "gpt-6-luna"
+    openai_embedding_model: str = "text-embedding-3-small"  # 1536 numbers, as in the database
     typesafe_api_key: str = ""
     jev_model: str = "jev-latest"
+
+    # PostgreSQL with pgvector. Without it, nothing is remembered.
+    database_url: str = ""
+    # There is no login yet, so everything belongs to one user.
+    owner: str = "local"
+
+    # Follow-ups. Without an address, a small Temporal server is started inside the app.
+    timezone: str = "Asia/Kolkata"
+    temporal_address: str = ""
+    temporal_port: int = 7239
 
     google_client_id: str = ""
     google_client_secret: str = ""

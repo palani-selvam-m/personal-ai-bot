@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import logging
 from datetime import datetime
 from functools import partial
 from threading import Lock
@@ -12,6 +13,7 @@ from google.oauth2.credentials import Credentials
 from google_auth_httplib2 import AuthorizedHttp
 from google_auth_oauthlib.flow import Flow
 from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
 from langchain_core.tools import BaseTool, tool
 
 from assistant.config import Settings
@@ -23,6 +25,19 @@ from assistant.infrastructure.sources.google_flow import google_flow
 SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]
 MAX_THREAD_CHARS = 12000
 TIMEOUT = 15  # seconds; the library default is a minute or more, which would freeze an answer
+log = logging.getLogger("assistant")
+
+
+def _why(error: HttpError) -> str:
+    reason = str(error.reason).lower()
+    if "mail service not enabled" in reason:
+        return (
+            "This Google account has no Gmail mailbox, so there is no mail to read. "
+            "Connect an account that has one."
+        )
+    if "has not been used in project" in reason or "disabled" in reason:
+        return "The Gmail API is not switched on for this app. Ask the person running it."
+    return f"Google did not allow reading this mailbox ({error.status_code}). Ask your IT."
 
 
 class Gmail:
@@ -73,7 +88,11 @@ class Gmail:
 
     def _address(self, credentials: Credentials) -> str:
         service = build("gmail", "v1", credentials=credentials, cache_discovery=False)
-        return service.users().getProfile(userId="me").execute()["emailAddress"]
+        try:
+            return service.users().getProfile(userId="me").execute()["emailAddress"]
+        except HttpError as error:
+            log.warning("Gmail refused: %s %s", error.status_code, error.reason)
+            raise DomainError(_why(error)) from error
 
     def _save(self, credentials: Credentials) -> None:
         self._tokens.save(

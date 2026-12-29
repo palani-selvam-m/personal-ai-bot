@@ -90,7 +90,7 @@ class Settings(BaseSettings):
                 ),
                 (
                     not self.admin_emails.strip(" ,"),
-                    "Set ADMIN_EMAILS: otherwise everyone could change the team chart.",
+                    "Set ADMIN_EMAILS to those who may change the team chart, or * for everyone.",
                 ),
                 (
                     not (self.pages_dir / "index.html").is_file(),

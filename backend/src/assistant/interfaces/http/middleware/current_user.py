@@ -71,9 +71,9 @@ async def current_workspace(request: Request) -> Workspace:
 
 
 def may_edit_chart(settings: Settings, user: Identity) -> bool:
-    """By what the ERP confirmed, not by the address someone signed in with."""
+    """By what the ERP confirmed, not by the address someone signed in with. "*" is everyone."""
     listed = {email.strip().lower() for email in settings.admin_emails.split(",")} - {""}
-    return not listed or user.email in listed
+    return not listed or "*" in listed or user.email in listed
 
 
 CurrentUser = Annotated[Workspace, Depends(current_workspace)]

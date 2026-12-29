@@ -168,6 +168,28 @@ def test_what_is_switched_off_is_kept_but_not_recalled():
 
 
 @needs_server
+def test_a_model_that_cannot_compare_texts_recalls_the_latest_and_saves_only_rules():
+    async def no_vector(text):
+        return None
+
+    async def test(database):
+        before = memories_of(database, "asha")
+        for i in range(9):
+            await before.add(Memory("fact", f"Crash number {i}."))
+        memories = memories_of(database, "asha", no_vector)
+        for kind in ("fact", "playbook"):
+            with pytest.raises(DomainError, match="free model"):
+                await memories.add(Memory(kind, "Check it.", "Review", "reviewing"))
+        await memories.add(Memory("rule", "Be brief."))
+        found = await memories.recall("crash")
+        assert [m.text for m in found if m.kind == "rule"] == ["Be brief."]
+        facts = [m.text for m in found if m.kind == "fact"]
+        assert facts == [f"Crash number {i}." for i in range(8, 0, -1)]
+
+    with_database(test)
+
+
+@needs_server
 def test_an_action_knows_the_chat_it_was_suggested_in():
     async def test(database):
         actions = PostgresActions(database, ID["asha"])

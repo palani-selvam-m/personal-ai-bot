@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Self
+from typing import Literal, Self
 from urllib.parse import urlsplit
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -32,6 +32,11 @@ class Settings(BaseSettings):
     # Who may open the team chart: ERP emails, comma separated. Empty: everyone who is signed in.
     admin_emails: str = ""
 
+    # Who answers. Gemini is for trying things out: on its free plan Google may read and keep
+    # what is sent, and no new facts or playbooks can be saved.
+    ai_provider: Literal["openai", "gemini"] = "openai"
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.5-flash-lite"
     openai_api_key: str = ""
     openai_model: str = "gpt-6-luna"
     openai_embedding_model: str = "text-embedding-3-small"  # 1536 numbers, as in the database

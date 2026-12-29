@@ -316,7 +316,8 @@ quick look only. For your team, see "Host it for your team" above.
 
 ## Data
 
-Questions and retrieved content are sent to OpenAI. With `TYPESAFE_API_KEY` set, the question is
+Questions and retrieved content are sent to OpenAI, or with `AI_PROVIDER=gemini` to Google. On Google's
+free plan it may be read by people and used to improve their products, so use that for try-outs only. With `TYPESAFE_API_KEY` set, the question is
 also sent to TypeSafe (Jev), and so are roles and project names when it looks for the right person to
 ask. Protect `.env` and `backend/data/`: they hold
 the keys that open the connections.

@@ -29,8 +29,8 @@ from assistant.infrastructure.a2a.passes import Passes
 from assistant.infrastructure.agent.answer_for_others import Bots
 from assistant.infrastructure.agent.graph import LangGraphAgent
 from assistant.infrastructure.agent.summarise import SummariseReplies
+from assistant.infrastructure.models.chat import embed
 from assistant.infrastructure.models.jev import JevRouter
-from assistant.infrastructure.models.openai import embed
 from assistant.infrastructure.org.erp_identity import ErpSignIn
 from assistant.infrastructure.org.profiles import Profiles
 from assistant.infrastructure.org.still_employed import StillEmployed

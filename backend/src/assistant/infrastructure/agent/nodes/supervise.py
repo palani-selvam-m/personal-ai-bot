@@ -21,7 +21,7 @@ from assistant.infrastructure.agent.state import (
     playbook_text,
     taught_text,
 )
-from assistant.infrastructure.models.openai import chat_model
+from assistant.infrastructure.models.chat import chat_model
 
 MAX_ROUNDS = 2
 

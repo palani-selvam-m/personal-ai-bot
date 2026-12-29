@@ -10,7 +10,7 @@ MAX_RULES = 30
 CLOSEST = {"fact": 8, "playbook": 3}
 COLUMNS = "id, user_id, kind, title, use_when, content, active, origin, created_at"
 
-Embed = Callable[[str], Awaitable[list[float]]]
+Embed = Callable[[str], Awaitable[list[float] | None]]
 
 
 class PostgresMemories:
@@ -135,12 +135,21 @@ class PostgresMemories:
         )
 
     async def _vector_of(self, memory: Memory) -> str | None:
-        return None if memory.kind == "rule" else await self._vector(memory.searched_by)
+        if memory.kind == "rule":
+            return None
+        vector = await self._vector(memory.searched_by)
+        if vector is None:
+            raise DomainError(
+                "New facts and playbooks cannot be saved while the free model is used. Rules can."
+            )
+        return vector
 
-    async def _vector(self, text: str) -> str:
+    async def _vector(self, text: str) -> str | None:
+        """None if the model in use cannot compare texts. Then the latest are recalled."""
         self._database.require()
         try:
-            return str(await self._embed(text))
+            found = await self._embed(text)
+            return None if found is None else str(found)
         except Exception as error:
             raise DomainError(f"The text could not be prepared for search: {error}") from error
 

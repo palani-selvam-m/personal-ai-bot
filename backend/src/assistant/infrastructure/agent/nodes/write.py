@@ -12,7 +12,7 @@ from assistant.infrastructure.agent.state import (
     playbook_text,
     taught_text,
 )
-from assistant.infrastructure.models.openai import chat_model
+from assistant.infrastructure.models.chat import chat_model
 
 PROMPT = """You are a personal work assistant for {user}. Today is {today}.
 Answer the user's last message from the conversation and the findings of your specialists.

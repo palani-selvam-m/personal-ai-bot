@@ -56,9 +56,21 @@ class ConnectionConfig:
 
     def save_erp_tools(self, names: list[str]) -> None:
         saved = self._store.load("erp")
+        if not saved and self._settings.erp_mcp_url:  # the server comes from .env
+            saved = {"url": self._settings.erp_mcp_url, "token": self._settings.erp_mcp_token}
         if not saved:
             raise DomainError("Save the ERP MCP URL first.")
         self._store.save("erp", {**saved, "allowed": sorted(set(names))})
 
     def delete_erp(self) -> None:
         self._store.delete("erp")
+
+
+class UserConnectionConfig(ConnectionConfig):
+    """The same server settings, without the fixed ERP token.
+
+    A fixed token is one ERP account, so sharing it would show every user that account's data.
+    """
+
+    def erp(self) -> dict:
+        return {**super().erp(), "token": ""}

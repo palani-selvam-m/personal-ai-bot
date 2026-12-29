@@ -12,6 +12,7 @@ from assistant.application.ports.conversations import ConversationPort
 from assistant.application.ports.jobs import (
     ChatMessage,
     ChatsPort,
+    JobRegistryPort,
     JobStorePort,
     MessengerPort,
     RecordPort,
@@ -34,6 +35,28 @@ from assistant.domain.policies.jobs import (
 CLOCKS_DIFFER = timedelta(minutes=2)  # between this computer and Teams, at most
 KEEP_TRYING = timedelta(hours=1)  # to read the last replies, after the deadline
 SENT = ("sent", "unknown")  # they may have got it, so they may reply
+
+
+class RunEveryonesJobs:
+    """Runs each job as the user who started it, with only that user's data and connections."""
+
+    def __init__(
+        self, registry: JobRegistryPort, jobs_of: Callable[[str], "RunJobs | None"]
+    ) -> None:
+        self._registry = registry
+        self._jobs_of = jobs_of  # None for someone who cannot use the app at the moment
+
+    async def step(self, job_id: str, now: datetime) -> datetime | None:
+        jobs = await self._find(job_id)
+        return await jobs.step(job_id, now) if jobs else None
+
+    async def run_schedule(self, job_id: str, now: datetime) -> None:
+        if jobs := await self._find(job_id):
+            await jobs.run_schedule(job_id, now)
+
+    async def _find(self, job_id: str) -> "RunJobs | None":
+        owner = await self._registry.owner(job_id)
+        return self._jobs_of(owner) if owner else None
 
 
 class RunJobs:

@@ -1,7 +1,7 @@
 """Temporal inside the app: the local server, the worker, and starting and stopping jobs.
 
 The local server is Temporal's development server, which keeps its state in one file. That fits
-one user on one computer. With TEMPORAL_ADDRESS set, a real server is used instead.
+one computer. With TEMPORAL_ADDRESS set, a real server is used instead.
 """
 
 import asyncio
@@ -24,8 +24,8 @@ from temporalio.service import RPCError, RPCStatusCode
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
-from assistant.application.ports.jobs import JobStorePort
-from assistant.application.use_cases.run_jobs import RunJobs
+from assistant.application.ports.jobs import JobRegistryPort
+from assistant.application.use_cases.run_jobs import RunEveryonesJobs
 from assistant.config import Settings
 from assistant.domain.entities.job import Job
 from assistant.domain.entities.job import Schedule as Weekly
@@ -41,7 +41,7 @@ log = logging.getLogger("assistant")
 
 
 class Scheduler:
-    def __init__(self, settings: Settings, store: JobStorePort, jobs: RunJobs) -> None:
+    def __init__(self, settings: Settings, store: JobRegistryPort, jobs: RunEveryonesJobs) -> None:
         self._settings = settings
         self._store = store
         self._activities = Activities(jobs)

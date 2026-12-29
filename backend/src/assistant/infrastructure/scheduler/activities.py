@@ -1,12 +1,12 @@
 from temporalio import activity
 
-from assistant.application.use_cases.run_jobs import RunJobs
+from assistant.application.use_cases.run_jobs import RunEveryonesJobs
 
 
 class Activities:
     """Where Temporal hands over to the app. The time is that of the start, never of the plan."""
 
-    def __init__(self, jobs: RunJobs) -> None:
+    def __init__(self, jobs: RunEveryonesJobs) -> None:
         self._jobs = jobs
 
     @activity.defn(name="step-job")

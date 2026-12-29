@@ -1,9 +1,8 @@
 from dataclasses import asdict
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from assistant.application.ports.memory import MemoryPort
 from assistant.domain.entities.memory import (
     MAX_TEXT,
     MAX_TITLE,
@@ -12,6 +11,7 @@ from assistant.domain.entities.memory import (
     Memory,
     checked,
 )
+from assistant.interfaces.http.middleware.current_user import CurrentUser
 from assistant.interfaces.http.middleware.local_only import require_local
 
 router = APIRouter(prefix="/memories", dependencies=[Depends(require_local)])
@@ -27,28 +27,24 @@ class MemoryBody(BaseModel):
         return checked(Memory(self.kind, self.text, self.title, self.use_when, memory_id))
 
 
-def _memories(request: Request) -> MemoryPort:
-    return request.app.state.container.memories
-
-
 @router.get("")
-async def list_memories(request: Request) -> dict:
-    memories = _memories(request)
+async def list_memories(user: CurrentUser) -> dict:
+    memories = user.memories
     if not memories.configured:
         return {"configured": False, "items": []}
     return {"configured": True, "items": [asdict(m) for m in await memories.all()]}
 
 
 @router.post("")
-async def add_memory(body: MemoryBody, request: Request) -> dict:
-    return asdict(await _memories(request).add(body.memory()))
+async def add_memory(body: MemoryBody, user: CurrentUser) -> dict:
+    return asdict(await user.memories.add(body.memory()))
 
 
 @router.put("/{memory_id}")
-async def change_memory(memory_id: str, body: MemoryBody, request: Request) -> dict:
-    return asdict(await _memories(request).update(body.memory(memory_id)))
+async def change_memory(memory_id: str, body: MemoryBody, user: CurrentUser) -> dict:
+    return asdict(await user.memories.update(body.memory(memory_id)))
 
 
 @router.delete("/{memory_id}", status_code=204)
-async def delete_memory(memory_id: str, request: Request) -> None:
-    await _memories(request).delete(memory_id)
+async def delete_memory(memory_id: str, user: CurrentUser) -> None:
+    await user.memories.delete(memory_id)

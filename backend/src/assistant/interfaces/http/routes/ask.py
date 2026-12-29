@@ -20,6 +20,7 @@ from assistant.domain.entities.answer import (
     TextReset,
 )
 from assistant.domain.errors import DomainError
+from assistant.interfaces.http.middleware.current_user import CurrentUser
 from assistant.interfaces.http.middleware.local_only import is_local
 from assistant.interfaces.http.routes import jobs
 
@@ -37,8 +38,8 @@ class AskRequest(BaseModel):
     conversation_id: UUID | None = None  # chosen by the client; without it the chat is not saved
 
     def arguments(self, request: Request) -> dict:
-        # Like changing connections: a tunnelled visitor has not logged in, so they cannot
-        # teach the assistant, prepare changes or follow-ups, or add to the saved chats.
+        # Like changing connections: a visitor through a tunnel may not be the user, so they
+        # cannot teach the assistant, prepare changes or follow-ups, or add to the saved chats.
         local = is_local(request)
         saved = local and self.conversation_id
         return {
@@ -69,14 +70,14 @@ def as_line(event: AnswerEvent) -> str:
 
 
 @router.post("/ask")
-async def ask(body: AskRequest, request: Request) -> dict:
-    return as_dict(await request.app.state.container.ask_agent(**body.arguments(request)))
+async def ask(body: AskRequest, request: Request, user: CurrentUser) -> dict:
+    return as_dict(await user.ask_agent(**body.arguments(request)))
 
 
 @router.post("/ask/stream")
-async def ask_stream(body: AskRequest, request: Request) -> StreamingResponse:
+async def ask_stream(body: AskRequest, request: Request, user: CurrentUser) -> StreamingResponse:
     """The answer as it is made, one JSON object per line. Disconnecting stops the work."""
-    ask_agent = request.app.state.container.ask_agent
+    ask_agent = user.ask_agent
 
     async def lines() -> AsyncIterator[str]:
         # The status is already sent by now, so a failure has to be a line of its own.

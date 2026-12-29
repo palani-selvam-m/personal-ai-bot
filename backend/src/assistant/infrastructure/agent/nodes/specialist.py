@@ -28,6 +28,7 @@ from assistant.infrastructure.agent.state import (
 from assistant.infrastructure.models.openai import chat_model
 from assistant.infrastructure.sources.gmail import Gmail
 from assistant.infrastructure.sources.mcp import McpSources
+from assistant.infrastructure.sources.microsoft import Outlook
 
 PROMPT = """{focus}
 You work for a Team Lead's personal assistant. Today is {today}.
@@ -56,16 +57,32 @@ READ_ONLY = """- You can only read. If asked to change something, say that you c
 
 TOOL_CALL_LIMIT = 12  # per assignment; after that it must answer from what it has
 PLAYBOOK_CALL_LIMIT = 30  # a procedure may have to go through every member of a team
-LABELS = {"erp": "ERP", "teams": "Teams", "gmail": "Gmail"}
+LABELS = {"erp": "ERP", "teams": "Teams", "gmail": "Gmail", "outlook": "Outlook"}
+MAIL = {"gmail", "outlook"}
+
+
+def _missing(sources: tuple[str, ...], connected: list[str]) -> list[str]:
+    """One mail provider is enough, so the other is not reported as missing."""
+    missing = [s for s in sources if s not in connected and s not in MAIL]
+    if MAIL & set(sources) and not MAIL & set(connected):
+        missing.append("mail")
+    return missing
 
 
 class SpecialistNode:
     """Runs one specialist on its assignment, with only its own sources' tools."""
 
-    def __init__(self, settings: Settings, gmail: Gmail, mcp: McpSources) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        gmail: Gmail,
+        mcp: McpSources,
+        outlook: Outlook | None = None,
+    ) -> None:
         self._settings = settings
         self._gmail = gmail
         self._mcp = mcp
+        self._outlook = outlook
 
     async def __call__(self, state: SpecialistInput) -> AgentState:
         specialist = SPECIALISTS[state["assignment"]["specialist"]]
@@ -95,7 +112,7 @@ class SpecialistNode:
         available: list[str],
     ) -> AgentState:
         assignment = state["assignment"]
-        missing = [s for s in specialist.sources if s not in state["connected"]]
+        missing = _missing(specialist.sources, state["connected"])
         preloaded, reference = await self._preload(specialist, tools)
         suggested: list[Action] = []
         # Decided from the user's own message, before anything written by others was read.
@@ -224,6 +241,8 @@ class SpecialistNode:
             try:
                 if source == "gmail":
                     found = self._gmail.tools()
+                elif source == "outlook":
+                    found = self._outlook.tools()
                 else:
                     found = await connections.enter_async_context(self._mcp.tools(source))
             except Exception as error:

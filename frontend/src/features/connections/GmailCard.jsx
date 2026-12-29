@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { apiDelete, apiPut } from "../../shared/api/client.js";
+import { openTab } from "../../shared/utils/openTab.js";
 
 // Google redirects back to localhost, so sign in on the machine running the app.
 const GMAIL_START = "http://localhost:8000/api/connections/gmail/start";
 
+// Used while onboarding is off: one user, and the Google client can be entered here.
 export default function GmailCard({ status, run }) {
   const [clientId, setClientId] = useState("");
   const [secret, setSecret] = useState("");
@@ -20,7 +22,7 @@ export default function GmailCard({ status, run }) {
   return (
     <>
       {status === "disconnected" && (
-        <a className="button primary" href={GMAIL_START}>Sign in with Google</a>
+        <button className="primary" onClick={() => openTab(GMAIL_START)}>Sign in with Google</button>
       )}
       {status === "connected" && (
         <button onClick={() => run(() => apiDelete("/connections/gmail"))}>Disconnect</button>

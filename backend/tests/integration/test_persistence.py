@@ -20,12 +20,12 @@ from assistant.domain.entities.conversation import SavedMessage
 from assistant.domain.entities.job import Ask, Job, Person, Reminder, Schedule, Watch
 from assistant.domain.entities.memory import Memory
 from assistant.domain.errors import DomainError
-from assistant.infrastructure.persistence import database as database_module
+from assistant.infrastructure.persistence import postgres as postgres_module
 from assistant.infrastructure.persistence.actions import PostgresActions
 from assistant.infrastructure.persistence.conversations import PostgresConversations
-from assistant.infrastructure.persistence.database import Database
-from assistant.infrastructure.persistence.jobs import PostgresJobs
+from assistant.infrastructure.persistence.jobs import PostgresJobRegistry, PostgresJobs
 from assistant.infrastructure.persistence.memories import PostgresMemories
+from assistant.infrastructure.persistence.postgres import Postgres
 
 SERVER = os.environ.get("TEST_DATABASE_URL", "")
 needs_server = pytest.mark.skipif(not SERVER, reason="TEST_DATABASE_URL is not set")
@@ -51,7 +51,7 @@ def with_database(test):
         name = f"test_{uuid.uuid4().hex}"
         admin = await asyncpg.connect(SERVER)
         await admin.execute(f'create database "{name}"')
-        database = Database(f"{SERVER.rsplit('/', 1)[0]}/{name}")
+        database = Postgres(f"{SERVER.rsplit('/', 1)[0]}/{name}")
         try:
             assert await database.migrate() == [
                 "001_memory.sql",
@@ -344,7 +344,7 @@ def test_other_database_users_see_nothing():
 @needs_server
 def test_missing_tables_say_what_to_run():
     async def run():
-        database = Database(f"{SERVER.rsplit('/', 1)[0]}/template1")
+        database = Postgres(f"{SERVER.rsplit('/', 1)[0]}/template1")
         try:
             with pytest.raises(DomainError, match="cli.migrate"):
                 await PostgresMemories(database, "asha", Embedder()).all()
@@ -361,8 +361,8 @@ def test_an_unreachable_database_is_not_tried_again_at_once(monkeypatch):
         tries.append(1)
         raise ConnectionRefusedError("refused")
 
-    monkeypatch.setattr(database_module.asyncpg, "create_pool", refuse)
-    memories = PostgresMemories(Database("postgresql://u:hidden@localhost/x"), "asha", Embedder())
+    monkeypatch.setattr(postgres_module.asyncpg, "create_pool", refuse)
+    memories = PostgresMemories(Postgres("postgresql://u:hidden@localhost/x"), "asha", Embedder())
 
     async def run():
         for _ in range(3):
@@ -376,13 +376,34 @@ def test_an_unreachable_database_is_not_tried_again_at_once(monkeypatch):
 def test_a_malformed_address_is_not_repeated_in_the_error():
     async def run():
         with pytest.raises(DomainError) as caught:
-            await Database("postgresql://u:hidden@host:not-a-port/x").migrate()
+            await Postgres("postgresql://u:hidden@host:not-a-port/x").migrate()
         assert "hidden" not in str(caught.value)
 
     asyncio.run(run())
 
 
 def test_remote_databases_are_always_encrypted():
-    encryption = database_module._encryption
+    encryption = postgres_module._encryption
     assert encryption("postgresql://u:p@db.example.com/x") == {"ssl": "require"}
     assert encryption("postgresql://u:p@localhost/x") == {}
+
+
+@needs_server
+def test_the_scheduler_finds_whose_job_it_is():
+    @with_database
+    async def test(database):
+        details = Schedule("Overdue?", ["mon"], "10:00")
+        for owner in ("asha@example.com", "ravi@example.com"):
+            store = PostgresJobs(database, owner)
+            [job] = await store.add([Job("Weekly", details)], None)
+            await store.add([Job("Never confirmed", details)], None)
+            assert await store.claim(job)
+
+        registry = PostgresJobRegistry(database)
+        running = await registry.running()
+        assert [job.title for job in running] == ["Weekly", "Weekly"]
+        owners = [await registry.owner(job.id) for job in running]
+        assert owners == ["asha@example.com", "ravi@example.com"]
+        assert await registry.owner(str(uuid.uuid4())) is None
+        # Each user still sees only their own.
+        assert await PostgresJobs(database, owners[0]).get([running[1].id]) == []

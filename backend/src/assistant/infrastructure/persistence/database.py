@@ -1,115 +1,104 @@
-"""The PostgreSQL connection.
+"""Signed-in users and their connections, in one SQLite file.
 
-asyncpg rather than psycopg: psycopg's async mode cannot run on the Windows event loop that
-starting the Teams process needs.
+Tokens are encrypted before they are written. The key stays in a file outside the database.
 """
 
-import asyncio
-import time
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+import json
+import sqlite3
+from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
-from urllib.parse import urlsplit
 
-import asyncpg
+from assistant.infrastructure.security.token_store import TokenStore
 
-from assistant.domain.errors import DomainError
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    email TEXT PRIMARY KEY, provider TEXT NOT NULL,
+    first_sign_in TEXT NOT NULL, last_sign_in TEXT NOT NULL,
+    setup_done INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS connections (
+    owner TEXT NOT NULL, name TEXT NOT NULL, account TEXT NOT NULL DEFAULT '',
+    value TEXT NOT NULL, updated_at TEXT NOT NULL,
+    PRIMARY KEY (owner, name));
+"""
 
-MIGRATIONS = Path(__file__).with_name("migrations")
-TIMEOUT = 5  # seconds
-RETRY_AFTER = 30  # seconds before trying again, so an outage does not slow down every question
-LOCAL = {"localhost", "127.0.0.1", "::1"}
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 class Database:
-    def __init__(self, url: str) -> None:
-        self._url = url
-        self._pool: asyncpg.Pool | None = None
-        self._lock = asyncio.Lock()
-        self._failed: tuple[float, DomainError] | None = None
+    def __init__(self, path: Path) -> None:
+        self._path = path
 
-    @property
-    def configured(self) -> bool:
-        return bool(self._url)
-
-    def require(self) -> None:
-        if not self._url:
-            raise DomainError("Set DATABASE_URL in .env to use memory.")
-
-    @asynccontextmanager
-    async def connection(self) -> AsyncIterator[asyncpg.Connection]:
-        """A connection in a transaction. Failures come out as readable DomainErrors."""
-        self.require()
+    @contextmanager
+    def connect(self):
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        connection = sqlite3.connect(self._path)
         try:
-            pool = await self._open()
-            async with pool.acquire(timeout=TIMEOUT) as connection, connection.transaction():
+            with connection:  # commits, or rolls back on an error
+                connection.executescript(SCHEMA)
+                _upgrade(connection)
                 yield connection
-        except asyncpg.UndefinedTableError as error:
-            raise DomainError(
-                "The memory tables do not exist yet. "
-                "Run: python -m assistant.interfaces.cli.migrate"
-            ) from error
-        except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError) as error:
-            raise DomainError(f"The memory database could not be used: {_reason(error)}") from error
+        finally:
+            connection.close()
 
-    async def _open(self) -> asyncpg.Pool:
-        async with self._lock:
-            if self._pool:
-                return self._pool
-            if self._failed and time.monotonic() - self._failed[0] < RETRY_AFTER:
-                raise self._failed[1]
-            try:
-                self._pool = await asyncpg.create_pool(
-                    self._url,
-                    min_size=1,
-                    max_size=5,
-                    timeout=TIMEOUT,
-                    command_timeout=10,
-                    # Supabase's transaction pooler does not support prepared statements.
-                    statement_cache_size=0,
-                    **_encryption(self._url),
-                )
-            except (asyncpg.PostgresError, OSError, TimeoutError, ValueError) as error:
-                failure = DomainError(
-                    f"The memory database could not be reached: {_reason(error)}"
-                )
-                self._failed = time.monotonic(), failure
-                raise failure from error
-            self._failed = None
-            return self._pool
-
-    async def migrate(self) -> list[str]:
-        """Runs the migrations that have not run yet, all or none. Returns their names."""
-        async with self.connection() as connection:
-            await connection.execute(
-                "create table if not exists schema_migrations (name text primary key);"
-                "alter table schema_migrations enable row level security;"
+    def record_sign_in(self, email: str, provider: str) -> None:
+        now = _now()
+        with self.connect() as db:
+            db.execute(
+                "INSERT INTO users (email, provider, first_sign_in, last_sign_in) "
+                "VALUES (?, ?, ?, ?) ON CONFLICT(email) DO UPDATE "
+                "SET provider = excluded.provider, last_sign_in = excluded.last_sign_in",
+                (email, provider, now, now),
             )
-            rows = await connection.fetch("select name from schema_migrations")
-            done = {row["name"] for row in rows}
-            new = [f for f in sorted(MIGRATIONS.glob("*.sql")) if f.name not in done]
-            for file in new:
-                await connection.execute(file.read_text(encoding="utf-8"))
-                await connection.execute(
-                    "insert into schema_migrations (name) values ($1)", file.name
-                )
-        return [file.name for file in new]
-
-    async def close(self) -> None:
-        if self._pool:
-            await self._pool.close()
-            self._pool = None
 
 
-def _encryption(url: str) -> dict:
-    """Anything but a database on this computer must be encrypted, unless the URL decides."""
-    if "sslmode=" in url or urlsplit(url).hostname in LOCAL:
-        return {}
-    return {"ssl": "require"}
+    def setup_done(self, email: str) -> bool:
+        with self.connect() as db:
+            row = db.execute("SELECT setup_done FROM users WHERE email = ?", (email,)).fetchone()
+        return bool(row and row[0])
+
+    def finish_setup(self, email: str) -> None:
+        now = _now()
+        with self.connect() as db:
+            # A session from before the users table has no row yet.
+            db.execute(
+                "INSERT INTO users VALUES (?, '', ?, ?, 1) "
+                "ON CONFLICT(email) DO UPDATE SET setup_done = 1",
+                (email, now, now),
+            )
 
 
-def _reason(error: Exception) -> str:
-    # A malformed URL is quoted in its error, and it holds the password.
-    if isinstance(error, ValueError):
-        return "DATABASE_URL is not a valid PostgreSQL address"
-    return str(error) or type(error).__name__
+def _upgrade(db: sqlite3.Connection) -> None:
+    """Adds what a database made by an earlier version lacks."""
+    columns = {row[1] for row in db.execute("PRAGMA table_info(users)")}
+    if "setup_done" not in columns:
+        db.execute("ALTER TABLE users ADD COLUMN setup_done INTEGER NOT NULL DEFAULT 0")
+
+
+class DbTokenStore(TokenStore):
+    """One owner's encrypted values as database rows. The owner "" is the app itself."""
+
+    def __init__(self, database: Database, key_dir: Path, owner: str = "") -> None:
+        super().__init__(key_dir)
+        self._database = database
+        self._owner = owner
+
+    def save(self, name: str, value: dict) -> None:
+        row = (self._owner, name, value.get("email", ""), self.seal(json.dumps(value)), _now())
+        with self._database.connect() as db:
+            db.execute("INSERT OR REPLACE INTO connections VALUES (?, ?, ?, ?, ?)", row)
+
+    def load(self, name: str) -> dict | None:
+        with self._database.connect() as db:
+            row = db.execute(
+                "SELECT value FROM connections WHERE owner = ? AND name = ?", (self._owner, name)
+            ).fetchone()
+        return json.loads(self._cipher().decrypt(row[0].encode())) if row else None
+
+    def delete(self, name: str) -> None:
+        with self._database.connect() as db:
+            db.execute(
+                "DELETE FROM connections WHERE owner = ? AND name = ?", (self._owner, name)
+            )

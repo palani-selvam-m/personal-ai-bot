@@ -3,7 +3,7 @@ from uuid import UUID
 
 from assistant.domain.entities.conversation import Conversation, SavedMessage
 from assistant.domain.errors import DomainError
-from assistant.infrastructure.persistence.database import Database
+from assistant.infrastructure.persistence.postgres import Postgres
 
 KEEP = timedelta(days=30)  # after the last message
 MAX_LISTED = 50
@@ -13,7 +13,7 @@ MAX_TITLE = 80
 class PostgresConversations:
     """Every statement filters by owner: this is what keeps users' chats apart."""
 
-    def __init__(self, database: Database, owner: str) -> None:
+    def __init__(self, database: Postgres, owner: str) -> None:
         self._database = database
         self._owner = owner
 

@@ -17,7 +17,7 @@ from assistant.domain.entities.job import (
     Watch,
 )
 from assistant.domain.policies.jobs import VALID_FOR
-from assistant.infrastructure.persistence.database import Database
+from assistant.infrastructure.persistence.postgres import Postgres
 
 MAX_LISTED = 40
 KINDS = {"ask": TypeAdapter(Ask), "watch": TypeAdapter(Watch), "schedule": TypeAdapter(Schedule)}
@@ -34,7 +34,7 @@ def kind_of(details: Details) -> str:
 class PostgresJobs:
     """Every statement filters by owner: this is what keeps users' jobs apart."""
 
-    def __init__(self, database: Database, owner: str) -> None:
+    def __init__(self, database: Postgres, owner: str) -> None:
         self._database = database
         self._owner = owner
 
@@ -190,6 +190,28 @@ class PostgresJobs:
         async with self._database.connection() as db:
             done = await db.execute(statement, self._owner, UUID(job_id), *values)
         return not done.endswith(" 0")
+
+
+class PostgresJobRegistry:
+    """Every user's running jobs, for the scheduler alone. It hands each to its owner's store."""
+
+    def __init__(self, database: Postgres) -> None:
+        self._database = database
+
+    @property
+    def configured(self) -> bool:
+        return self._database.configured
+
+    async def running(self) -> list[Job]:
+        async with self._database.connection() as db:
+            rows = await db.fetch(
+                f"select {COLUMNS} from jobs where status = 'running' order by position"
+            )
+        return [_job(row) for row in rows]
+
+    async def owner(self, job_id: str) -> str | None:
+        async with self._database.connection() as db:
+            return await db.fetchval("select owner from jobs where id = $1", UUID(job_id))
 
 
 def _written(details: Details) -> str:

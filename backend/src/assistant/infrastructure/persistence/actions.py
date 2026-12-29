@@ -3,7 +3,7 @@ from uuid import UUID
 
 from assistant.domain.entities.action import Action, Outcome
 from assistant.domain.policies.actions import VALID_FOR
-from assistant.infrastructure.persistence.database import Database
+from assistant.infrastructure.persistence.postgres import Postgres
 
 MAX_LISTED = 50
 GIVE_UP = timedelta(minutes=15)  # far longer than a full card takes
@@ -25,7 +25,7 @@ COLUMNS = ", ".join(("id", *WRITTEN, "status", "result", "created_at", "decided_
 class PostgresActions:
     """Every statement filters by owner: this is what keeps users' actions apart."""
 
-    def __init__(self, database: Database, owner: str) -> None:
+    def __init__(self, database: Postgres, owner: str) -> None:
         self._database = database
         self._owner = owner
 

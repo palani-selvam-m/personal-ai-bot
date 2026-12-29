@@ -11,7 +11,7 @@ from assistant.domain.errors import DomainError
 
 
 async def main() -> int:
-    database = build_container().database
+    database = build_container().postgres
     try:
         done = await database.migrate()
     except DomainError as error:

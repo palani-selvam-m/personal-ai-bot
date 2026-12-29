@@ -1,10 +1,11 @@
 import asyncio
 import base64
-import os
+from datetime import datetime
 from functools import partial
 from threading import Lock
 
 import httplib2
+from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_httplib2 import AuthorizedHttp
@@ -16,6 +17,7 @@ from assistant.config import Settings
 from assistant.domain.errors import DomainError
 from assistant.infrastructure.security.connection_config import ConnectionConfig
 from assistant.infrastructure.security.token_store import TokenStore
+from assistant.infrastructure.sources.google_flow import google_flow
 
 SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]
 MAX_THREAD_CHARS = 12000
@@ -39,26 +41,17 @@ class Gmail:
     def connected(self) -> bool:
         return self._tokens.load("gmail") is not None
 
+    @property
+    def account(self) -> str:
+        """The connected mail address, or ""."""
+        return (self._tokens.load("gmail_account") or {}).get("email", "")
+
     def authorization_url(self) -> str:
+        """Google's consent page, where the user picks which account to connect."""
         if not self.configured:
-            raise DomainError("Enter the Google client ID and secret first.")
-        redirect = self._settings.google_redirect_uri
-        if redirect.startswith("http://localhost"):
-            os.environ.setdefault("OAUTHLIB_INSECURE_TRANSPORT", "1")
-        client_id, client_secret = self._config.google()
-        flow = Flow.from_client_config(
-            {
-                "web": {
-                    "client_id": client_id,
-                    "client_secret": client_secret,
-                    "auth_uri": "https://accounts.google.com/o/oauth2/auth",
-                    "token_uri": "https://oauth2.googleapis.com/token",
-                }
-            },
-            scopes=SCOPES,
-            redirect_uri=redirect,
-        )
-        url, state = flow.authorization_url(access_type="offline", prompt="consent")
+            raise DomainError("Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env.")
+        flow = google_flow(self._settings, self._config, SCOPES)
+        url, state = flow.authorization_url(access_type="offline", prompt="consent select_account")
         self._pending[state] = flow
         return url
 
@@ -66,16 +59,29 @@ class Gmail:
         flow = self._pending.pop(state, None)
         if flow is None:
             raise DomainError("Unknown or expired sign-in attempt. Start again.")
-        flow.fetch_token(code=code)
+        token = flow.fetch_token(code=code)
+        if SCOPES[0] not in token.get("scope", []):
+            raise DomainError("Permission to read mail was not given. Try again and allow it.")
+        address = self._address(flow.credentials).lower()
         self._save(flow.credentials)
+        self._tokens.save("gmail_account", {"email": address})
 
     def disconnect(self) -> None:
         self._tokens.delete("gmail")
+        self._tokens.delete("gmail_account")
+
+    def _address(self, credentials: Credentials) -> str:
+        service = build("gmail", "v1", credentials=credentials, cache_discovery=False)
+        return service.users().getProfile(userId="me").execute()["emailAddress"]
 
     def _save(self, credentials: Credentials) -> None:
         self._tokens.save(
             "gmail",
-            {"token": credentials.token, "refresh_token": credentials.refresh_token},
+            {
+                "token": credentials.token,
+                "refresh_token": credentials.refresh_token,
+                "expiry": credentials.expiry.isoformat() if credentials.expiry else "",
+            },
         )
 
     def _signed_in(self) -> Credentials:
@@ -95,10 +101,18 @@ class Gmail:
                 client_id=client_id,
                 client_secret=client_secret,
                 scopes=SCOPES,
+                expiry=datetime.fromisoformat(saved["expiry"]) if saved.get("expiry") else None,
             )
-            # The stored access token has no expiry attached, so refresh before first use.
-            credentials.refresh(partial(Request(), timeout=TIMEOUT))
-            self._save(credentials)
+            # Renew only when the access token has run out, or its expiry was never recorded.
+            if not saved.get("expiry") or not credentials.valid:
+                try:
+                    credentials.refresh(partial(Request(), timeout=TIMEOUT))
+                except RefreshError as error:
+                    if "invalid_grant" not in str(error):
+                        raise  # a passing fault: keep the sign-in
+                    self.disconnect()
+                    raise DomainError("The Gmail sign-in ended. Connect again.") from error
+                self._save(credentials)
             self._credentials = credentials
             return credentials
 

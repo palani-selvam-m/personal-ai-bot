@@ -19,6 +19,8 @@ class Settings(BaseSettings):
 
     frontend_origin: str = "http://localhost:5173"
     data_dir: Path = BACKEND_DIR / "data"
+    # Google sign-in, the setup page and per-user connections. Off: one user, no login.
+    onboarding_enabled: bool = False
 
     openai_api_key: str = ""
     openai_model: str = "gpt-6-luna"
@@ -28,13 +30,19 @@ class Settings(BaseSettings):
 
     # PostgreSQL with pgvector. Without it, nothing is remembered.
     database_url: str = ""
-    # There is no login yet, so everything belongs to one user.
+    # Whose memory, chats and jobs these are while onboarding is off. With it on: the email.
     owner: str = "local"
 
     # Follow-ups. Without an address, a small Temporal server is started inside the app.
     timezone: str = "Asia/Kolkata"
     temporal_address: str = ""
     temporal_port: int = 7239
+
+    # Microsoft app registration, for office accounts. The tenant must be the company's own.
+    ms_tenant_id: str = ""
+    ms_client_id: str = ""
+    ms_client_secret: str = ""
+    ms_redirect_uri: str = "http://localhost:8000/api/connections/outlook/callback"
 
     google_client_id: str = ""
     google_client_secret: str = ""

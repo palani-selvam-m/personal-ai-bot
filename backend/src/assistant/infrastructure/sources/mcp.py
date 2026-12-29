@@ -8,6 +8,7 @@ from langchain_mcp_adapters.client import MultiServerMCPClient
 from langchain_mcp_adapters.tools import load_mcp_tools
 
 from assistant.config import Settings
+from assistant.domain.errors import DomainError
 from assistant.infrastructure.security.connection_config import ConnectionConfig
 from assistant.infrastructure.sources.erp_oauth import ErpOAuth
 
@@ -123,3 +124,28 @@ class McpSources:
                 logging.getLogger("assistant").warning("Closing %s: %s", server, error)
             else:
                 ready.set_exception(error)
+
+
+class UserMcpSources(McpSources):
+    """One user's view. The local Teams MCP holds one account, so only its owner sees it."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        config: ConnectionConfig,
+        oauth: ErpOAuth,
+        owns_teams: Callable[[], bool],
+    ) -> None:
+        super().__init__(settings, config, oauth)
+        self._owns_teams = owns_teams
+
+    @property
+    def configured(self) -> list[str]:
+        return [name for name in super().configured if name != "teams" or self._owns_teams()]
+
+    def client(self, server: str) -> MultiServerMCPClient:
+        # Also for work in the background, such as follow-ups: the connector does not know whose
+        # messages it reads or in whose name it sends.
+        if server == "teams" and not self._owns_teams():
+            raise DomainError("Teams is not connected by this user.")
+        return super().client(server)

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { apiDelete, apiGet, apiPost } from "../../shared/api/client.js";
 
-export default function TeamsCard({ status, run, reload }) {
+export default function TeamsCard({ status, email, run, reload }) {
   const [login, setLogin] = useState(null);
   const [starting, setStarting] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -48,7 +48,9 @@ export default function TeamsCard({ status, run, reload }) {
     <>
       {!pending && (
         <>
-          <p className="muted">For personal Microsoft accounts only.</p>
+          <p className="muted">
+            For personal Microsoft accounts only.{email && " One user per computer for now."}
+          </p>
           <button className="primary" disabled={starting} onClick={connect}>
             {starting ? "Getting a code…" : "Connect personal Teams"}
           </button>

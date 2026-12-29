@@ -21,6 +21,7 @@ from assistant.infrastructure.agent.state import AgentState
 from assistant.infrastructure.models.jev import JevRouter
 from assistant.infrastructure.sources.gmail import Gmail
 from assistant.infrastructure.sources.mcp import McpSources
+from assistant.infrastructure.sources.microsoft import Outlook
 
 
 def delegate(state: AgentState) -> list[Send] | str:
@@ -60,10 +61,12 @@ class LangGraphAgent:
         mcp: McpSources,
         jev: JevRouter,
         memory: MemoryPort | None = None,
+        outlook: Outlook | None = None,
     ) -> None:
         self._settings = settings
         self._gmail = gmail
         self._mcp = mcp
+        self._outlook = outlook
         self._runs: set[asyncio.Task] = set()
 
         builder = StateGraph(AgentState)
@@ -71,7 +74,7 @@ class LangGraphAgent:
         builder.add_node("recall", RecallNode(memory))
         builder.add_node("remember", RememberNode(memory))
         builder.add_node("supervise", SuperviseNode(settings))
-        builder.add_node("specialist", SpecialistNode(settings, gmail, mcp))
+        builder.add_node("specialist", SpecialistNode(settings, gmail, mcp, outlook))
         builder.add_node("write", WriteNode(settings))
         builder.add_edge(START, "route")
         builder.add_edge("route", "recall")
@@ -109,6 +112,8 @@ class LangGraphAgent:
             raise DomainError("Set OPENAI_API_KEY in .env.")
 
         connected = (["gmail"] if self._gmail.connected else []) + self._mcp.configured
+        if self._outlook and self._outlook.connected:
+            connected.append("outlook")
         if not connected:
             raise DomainError("No data source is connected yet.")
 

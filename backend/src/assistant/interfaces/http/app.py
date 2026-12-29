@@ -11,11 +11,13 @@ from assistant.domain.errors import DomainError
 from assistant.interfaces.http.routes import (
     actions,
     ask,
+    auth,
     connections,
     conversations,
     health,
     jobs,
     memories,
+    requests,
 )
 
 
@@ -27,7 +29,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         container.scheduler.open()
         yield
         await container.scheduler.close()
-        await container.database.close()
+        await container.postgres.close()
 
     app = FastAPI(title="TL Agent", lifespan=lifespan)
     app.state.container = container
@@ -47,7 +49,17 @@ def create_app(container: Container | None = None) -> FastAPI:
         logging.getLogger("assistant").exception("Request failed")
         return JSONResponse({"detail": f"{type(error).__name__}: {error}"}, status_code=500)
 
-    for module in (health, connections, memories, conversations, actions, jobs, ask):
+    for module in (
+        health,
+        auth,
+        connections,
+        memories,
+        conversations,
+        actions,
+        jobs,
+        ask,
+        requests,
+    ):
         app.include_router(module.router, prefix="/api")
     return app
 

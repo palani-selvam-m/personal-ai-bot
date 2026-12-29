@@ -4,7 +4,7 @@ from uuid import UUID
 
 from assistant.domain.entities.memory import Memory, checked
 from assistant.domain.errors import DomainError
-from assistant.infrastructure.persistence.database import Database
+from assistant.infrastructure.persistence.postgres import Postgres
 
 MAX_RULES = 30
 CLOSEST = {"fact": 8, "playbook": 3}
@@ -16,7 +16,7 @@ Embed = Callable[[str], Awaitable[list[float]]]
 class PostgresMemories:
     """Every statement filters by owner: this is what keeps users' memories apart."""
 
-    def __init__(self, database: Database, owner: str, embed: Embed) -> None:
+    def __init__(self, database: Postgres, owner: str, embed: Embed) -> None:
         self._database = database
         self._owner = owner
         self._embed = embed

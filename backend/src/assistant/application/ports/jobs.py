@@ -77,6 +77,17 @@ class JobStorePort(Protocol):
         ...
 
 
+class JobRegistryPort(Protocol):
+    """Every user's running jobs. Only for the scheduler, never for showing to anyone."""
+
+    @property
+    def configured(self) -> bool: ...
+
+    async def running(self) -> list[Job]: ...
+
+    async def owner(self, job_id: str) -> str | None: ...
+
+
 class SchedulerPort(Protocol):
     """Wakes the jobs up at the right moments, also after a restart."""
 

@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiGet, apiPost, apiPut } from "../../shared/api/client.js";
+import {
+  CheckIcon,
+} from "../../shared/components/Icons.jsx";
 
 const NAMES = {
   task_status: "Task status",
@@ -53,7 +56,7 @@ export default function Requests() {
                   <span>{r.requester} asks for: {NAMES[r.request]}</span>
                   <button className="primary"
                     onClick={() => run(() => apiPost(`/requests/${r.id}`, { approve: true }))}>
-                    Approve
+                    <CheckIcon /> Approve
                   </button>
                   <button onClick={() => run(() => apiPost(`/requests/${r.id}`, { approve: false }))}>
                     Reject

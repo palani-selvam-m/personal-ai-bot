@@ -1,8 +1,11 @@
 import asyncio
+import json
 import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from urllib.parse import unquote, urlsplit
 
+import httpx
 from langchain_core.tools import BaseTool
 from langchain_mcp_adapters.client import MultiServerMCPClient
 from langchain_mcp_adapters.tools import load_mcp_tools
@@ -32,6 +35,25 @@ def server_configs(settings: Settings, config: ConnectionConfig) -> dict[str, di
     return servers
 
 
+PHOTO_LIMIT = 3_000_000  # bytes
+
+
+def photo_address(erp_url: str, path: str) -> str:
+    """Where a picture is, or "" unless it is a file on the ERP itself.
+
+    The ERP token goes with the request, so it must never leave the ERP's own host.
+    """
+    erp = urlsplit(erp_url)
+    address = urlsplit(path)
+    if address.netloc and (address.scheme, address.netloc) != (erp.scheme, erp.netloc):
+        return ""
+    if not address.path.startswith(("/files/", "/private/files/")):
+        return ""
+    if ".." in unquote(address.path):
+        return ""
+    return f"{erp.scheme}://{erp.netloc}{address.path}"
+
+
 def is_read_only(tool: BaseTool) -> bool:
     """What the server says about its tool. One that says nothing counts as changing data."""
     return bool((tool.metadata or {}).get("readOnlyHint"))
@@ -43,6 +65,8 @@ class McpSources:
         self._config = config
         self._oauth = oauth
         self._connections: set[asyncio.Task] = set()
+        self._user = ("", "")  # (ERP connection it was read with, full name)
+        self._photo: tuple[str, tuple[bytes, str] | None] = ("", None)  # the same, for the picture
 
     @property
     def configured(self) -> list[str]:
@@ -61,6 +85,78 @@ class McpSources:
             if token:
                 configs["erp"]["headers"] = {"Authorization": f"Bearer {token}"}
         return MultiServerMCPClient({server: configs[server]})
+
+    @property
+    def erp_url(self) -> str:
+        return self._config.erp()["url"]
+
+    async def user_name(self) -> str:
+        """The signed-in user's full name from the ERP, or "" if it cannot be told."""
+        try:
+            connection = str(self.client("erp").connections)
+            if self._user[0] != connection:
+                async with self.tools("erp") as tools:
+                    tool = {t.name: t for t in tools}["get_current_user"]
+                    result = await tool.ainvoke({})
+                name = json.loads(result[0]["text"])["data"]["full_name"]
+                self._user = (connection, str(name).strip())
+            return self._user[1]
+        except Exception:
+            return ""  # only used for the greeting; try again next time
+
+    async def user_photo(self) -> tuple[bytes, str] | None:
+        """The signed-in user's ERP picture and its type, or None."""
+        try:
+            connection = str(self.client("erp").connections)
+            if self._photo[0] != connection:
+                self._photo = (connection, await self._read_photo())
+            return self._photo[1]
+        except Exception:
+            return None  # the page shows initials instead; try again next time
+
+    async def _read_photo(self) -> tuple[bytes, str] | None:
+        async with self.tools("erp") as found:
+            tools = {t.name: t for t in found}
+
+            async def data(tool: str, **args):
+                result = await tools[tool].ainvoke(args)
+                return json.loads(result[0]["text"])["data"]
+
+            user = (await data("get_current_user"))["user"]
+            path = ""
+            # The picture is on the User record, or on the Employee record.
+            for doctype, key, field in (
+                ("User", "name", "user_image"),
+                ("Employee", "user_id", "image"),
+            ):
+                try:
+                    rows = await data(
+                        "get_list", doctype=doctype, filters=[[key, "=", user]],
+                        fields=[field], limit=1,
+                    )
+                    path = rows[0][field] or ""
+                except Exception:
+                    continue  # not every user may read both
+                if path:
+                    break
+        erp_url = self.erp_url
+        address = photo_address(erp_url, path) if path else ""
+        return await self._download(erp_url, address) if address else None
+
+    async def _download(self, erp_url: str, address: str) -> tuple[bytes, str] | None:
+        token = self._oauth.access_token(erp_url) or self._config.erp()["token"]
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        async with httpx.AsyncClient(timeout=15, follow_redirects=False) as http:
+            response = await http.get(address, headers=headers)
+        kind = response.headers.get("content-type", "").split(";")[0].strip().lower()
+        # No SVG: it can carry scripts.
+        if response.status_code != 200 or kind not in (
+            "image/jpeg", "image/png", "image/gif", "image/webp"
+        ):
+            return None
+        if len(response.content) > PHOTO_LIMIT:
+            return None
+        return response.content, kind
 
     async def all_tools(self, server: str) -> list[BaseTool]:
         return await self.client(server).get_tools()

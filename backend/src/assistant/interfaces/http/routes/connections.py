@@ -1,12 +1,13 @@
 import logging
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Request
-from fastapi.responses import RedirectResponse
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import RedirectResponse, Response
 from pydantic import BaseModel, Field
 
 from assistant.container import Workspace
 from assistant.domain.errors import DomainError
+from assistant.infrastructure.errors import explain
 from assistant.infrastructure.sources.mcp import is_read_only
 from assistant.interfaces.http.middleware.current_user import (
     STATE_COOKIE,
@@ -32,13 +33,6 @@ class ErpServer(BaseModel):
 
 class ErpTools(BaseModel):
     allowed: list[str]
-
-
-def _reason(error: BaseException) -> str:
-    """The MCP client wraps failures in exception groups. Show the real one."""
-    while isinstance(error, BaseExceptionGroup):
-        error = error.exceptions[0]
-    return str(error)[:300]
 
 
 def _item(name: str, status: str, detail: str = "", tools: list[dict] | None = None) -> dict:
@@ -73,7 +67,7 @@ async def _erp_status(user: Workspace, editable: bool) -> dict:
         # Without any token the server simply refuses: that is "sign in", not a fault.
         if erp["url"] and not signed_in and not erp["token"]:
             return _item("erp", "disconnected", "Sign in needed")
-        item = _item("erp", "error", _reason(error) if editable else "")
+        item = _item("erp", "error", explain(error) if editable else "")
     else:
         count = sum(t["allowed"] for t in tools)
         detail = f"{count} read tools allowed" if count else "Choose which tools to allow"
@@ -116,10 +110,22 @@ async def status(request: Request, user: CurrentUser) -> dict:
             state = "connected" if signed_in else "disconnected"
             items.append(_item("teams", state, tools=tools))
         except Exception as error:
-            items.append(_item("teams", "error", str(error) if editable else ""))
+            items.append(_item("teams", "error", explain(error) if editable else ""))
 
     erp_url = user.config.erp()["url"] if editable else ""
-    return {"editable": editable, "erp_url": erp_url, "items": items}
+    # Like the ERP address, the user's name is not shown to remote visitors.
+    user_name = await user.mcp.user_name() if editable and "erp" in user.mcp.configured else ""
+    return {"editable": editable, "erp_url": erp_url, "user_name": user_name, "items": items}
+
+
+@router.get("/erp/photo", dependencies=local)
+async def erp_photo(user: CurrentUser) -> Response:
+    photo = await user.mcp.user_photo() if "erp" in user.mcp.configured else None
+    if not photo:
+        raise HTTPException(404)
+    content, kind = photo
+    headers = {"Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff"}
+    return Response(content, media_type=kind, headers=headers)
 
 
 @router.put("/gmail/config", status_code=204, dependencies=local)

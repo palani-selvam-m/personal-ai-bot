@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
 import { apiGet } from "../../shared/api/client.js";
 import ActionCard, { ActionLine } from "./ActionCard.jsx";
+import {
+  TasksIcon,
+} from "../../shared/components/Icons.jsx";
+import SectionToggle from "../../shared/components/SectionToggle.jsx";
 
 // Everything the assistant suggested changing: what still waits, and what became of the rest.
 export default function Activity({ version, onChange }) {
@@ -23,7 +27,9 @@ export default function Activity({ version, onChange }) {
   return (
     <section className="panel" aria-label="Activity">
       <div className="section-title">
-        <h2>Activity</h2>
+        <SectionToggle name="activity">
+          <TasksIcon /> Activity
+        </SectionToggle>
       </div>
       {error && <p className="notice error">{error}</p>}
       {waiting.length > 0 && (

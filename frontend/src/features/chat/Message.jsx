@@ -1,0 +1,198 @@
+import { useState } from "react";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import {
+  AlertIcon,
+  BotIcon,
+  CheckIcon,
+  CopyIcon,
+  EditIcon,
+  ErpLogo,
+  GmailLogo,
+  OutlookLogo,
+  RecordsIcon,
+  RetryIcon,
+  TeamsLogo,
+  ThumbDownIcon,
+  ThumbUpIcon,
+  UserIcon,
+} from "../../shared/components/Icons.jsx";
+import Avatar from "../../shared/components/Avatar.jsx";
+
+const LOGOS = { gmail: GmailLogo, outlook: OutlookLogo, erp: ErpLogo, teams: TeamsLogo };
+
+// "teams_get_messages" reads as the Teams logo and "get messages".
+function ToolChip({ name }) {
+  const source = /^(gmail|outlook|teams)_/.exec(name)?.[1] || "erp";
+  const Logo = LOGOS[source];
+  return (
+    <span className="chip" title={name}>
+      <Logo />
+      {name.replace(/^(gmail|outlook|teams)_/, "").replaceAll("_", " ")}
+    </span>
+  );
+}
+
+// Answers are built from other people's text, so never load remote images from
+// them: an image address could carry data out.
+const MARKDOWN = {
+  img: ({ alt }) => <span>[image: {alt}]</span>,
+  a: ({ href, children }) => (
+    <a href={href} target="_blank" rel="noreferrer" title={href}>
+      {children}
+    </a>
+  ),
+};
+
+function Action({ label, onClick, disabled, pressed, children }) {
+  return (
+    <button
+      type="button"
+      className="tool-btn"
+      onClick={onClick}
+      disabled={disabled}
+      aria-pressed={pressed}
+      aria-label={label}
+      title={label}
+    >
+      {children}
+    </button>
+  );
+}
+
+// The list is built by the backend from the records the tools returned.
+function Sources({ sources }) {
+  return (
+    <details className="sources">
+      <summary>
+        <RecordsIcon /> Records fetched ({sources.length})
+      </summary>
+      <ul>
+        {sources.map((s, i) => {
+          const Logo = LOGOS[s.kind];
+          const link = /^https?:\/\//.test(s.url);
+          return (
+            <li key={i}>
+              {Logo && <Logo />}
+              <span>
+                {link ? (
+                  <a href={s.url} target="_blank" rel="noreferrer">
+                    {s.title}
+                  </a>
+                ) : (
+                  s.title
+                )}
+                {s.detail && <small>{s.detail}</small>}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  );
+}
+
+// `children` are the cards that belong to this answer: what was learned, suggested or prepared.
+export default function Message({ message: m, busy, onEdit, onAgain, onRate, photo, children }) {
+  const [copied, setCopied] = useState(false);
+
+  function copy() {
+    navigator.clipboard.writeText(m.content).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    });
+  }
+
+  if (m.role === "user") {
+    return (
+      <div className="turn user">
+        <div className="bubble">
+          <article className="message user">
+            <p>{m.content}</p>
+          </article>
+          <span className="avatar you" aria-hidden="true">
+            <Avatar name={photo}>
+              <UserIcon />
+            </Avatar>
+          </span>
+        </div>
+        <div className="msg-tools">
+          <Action label="Edit and ask again" onClick={onEdit} disabled={busy}>
+            <EditIcon />
+          </Action>
+        </div>
+      </div>
+    );
+  }
+
+  const unfinished = m.failed || m.stopped; // never saved, so it can be replaced
+  return (
+    <div className="turn bot">
+      <span className="avatar" aria-hidden="true">
+        {m.failed ? <AlertIcon /> : <BotIcon />}
+      </span>
+      <article className={`message assistant${m.failed ? " failed" : ""}`}>
+        {m.failed ? (
+          <p>{m.content}</p>
+        ) : (
+          <Markdown remarkPlugins={[remarkGfm]} components={MARKDOWN}>
+            {m.content}
+          </Markdown>
+        )}
+        {m.stopped && <p className="stopped">You stopped this answer.</p>}
+        {children}
+        {m.sources?.length > 0 && <Sources sources={m.sources} />}
+        {m.tools?.length > 0 && (
+          <div className="chips">
+            <span>Checked</span>
+            {m.tools.map((t) => (
+              <ToolChip key={t} name={t} />
+            ))}
+          </div>
+        )}
+        {m.warnings?.map((w) => (
+          <p key={w} className="notice with-icon">
+            <AlertIcon />
+            {w}
+          </p>
+        ))}
+      </article>
+      <div className="msg-tools">
+        {unfinished ? (
+          onAgain && (
+            <button type="button" className="retry" onClick={onAgain} disabled={busy}>
+              <RetryIcon /> Retry
+            </button>
+          )
+        ) : (
+          <>
+            <Action label={copied ? "Copied" : "Copy answer"} onClick={copy}>
+              {copied ? <CheckIcon /> : <CopyIcon />}
+            </Action>
+            {onAgain && (
+              <Action label="Ask again" onClick={onAgain} disabled={busy}>
+                <RetryIcon />
+              </Action>
+            )}
+            <Action
+              label="Good answer"
+              pressed={m.rating === "up"}
+              disabled={Boolean(m.rating)}
+              onClick={() => onRate("up")}
+            >
+              <ThumbUpIcon />
+            </Action>
+            <Action
+              label="Bad answer"
+              pressed={m.rating === "down"}
+              disabled={Boolean(m.rating)}
+              onClick={() => onRate("down")}
+            >
+              <ThumbDownIcon />
+            </Action>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

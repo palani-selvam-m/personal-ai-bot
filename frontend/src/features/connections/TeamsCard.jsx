@@ -1,5 +1,12 @@
 import { useEffect, useState } from "react";
 import { apiDelete, apiGet, apiPost } from "../../shared/api/client.js";
+import {
+  CheckIcon,
+  CopyIcon,
+  LogOutIcon,
+  PlugIcon,
+  UnplugIcon,
+} from "../../shared/components/Icons.jsx";
 
 export default function TeamsCard({ status, email, run, reload }) {
   const [login, setLogin] = useState(null);
@@ -38,8 +45,11 @@ export default function TeamsCard({ status, email, run, reload }) {
 
   if (status === "connected") {
     return (
-      <button onClick={() => run(() => apiDelete("/connections/teams")).then(() => setLogin(null))}>
-        Disconnect
+      <button
+        className="quiet"
+        onClick={() => run(() => apiDelete("/connections/teams")).then(() => setLogin(null))}
+      >
+        <UnplugIcon /> Disconnect
       </button>
     );
   }
@@ -52,7 +62,7 @@ export default function TeamsCard({ status, email, run, reload }) {
             For personal Microsoft accounts only.{email && " One user per computer for now."}
           </p>
           <button className="primary" disabled={starting} onClick={connect}>
-            {starting ? "Getting a code…" : "Connect personal Teams"}
+            <PlugIcon /> {starting ? "Getting a code…" : "Connect personal Teams"}
           </button>
         </>
       )}
@@ -64,12 +74,12 @@ export default function TeamsCard({ status, email, run, reload }) {
             <button
               onClick={() => navigator.clipboard.writeText(login.code).then(() => setCopied(true))}
             >
-              {copied ? "Copied" : "Copy"}
+              {copied ? <CheckIcon /> : <CopyIcon />} {copied ? "Copied" : "Copy"}
             </button>
           </div>
           <p className="muted">2. Enter it and sign in with your personal account</p>
           <a className="button primary" href={login.url} target="_blank" rel="noreferrer">
-            Open Microsoft sign-in
+            <LogOutIcon /> Open Microsoft sign-in
           </a>
           <p className="muted" role="status">Waiting for you to approve…</p>
         </div>

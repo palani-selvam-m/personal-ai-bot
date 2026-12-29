@@ -1,17 +1,67 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { apiStream } from "../../shared/api/client.js";
+import { apiPost, apiStream } from "../../shared/api/client.js";
+import {
+  BotIcon,
+  ChartIcon,
+  ChatIcon,
+  CheckIcon,
+  ErpLogo,
+  FlagIcon,
+  GmailLogo,
+  OutlookLogo,
+  PlugIcon,
+  PlusIcon,
+  ReplyIcon,
+  SearchIcon,
+  SendIcon,
+  StopIcon,
+  TasksIcon,
+  TeamIcon,
+  TeamsLogo,
+} from "../../shared/components/Icons.jsx";
 import ActionCard from "../actions/ActionCard.jsx";
 import ChatJobs from "../jobs/ChatJobs.jsx";
 import Learned from "../memory/Learned.jsx";
+import Message from "./Message.jsx";
 
 const SUGGESTIONS = [
-  "Summarise my emails from the last 3 days",
-  "Which client mails are waiting for my reply?",
-  "What commitments did we make to clients this week?",
-  "Which of my tasks are pending or overdue?",
+  { source: "gmail", mail: true, Icon: null, text: "Summarise my emails from the last 3 days" },
+  { source: "gmail", Icon: ReplyIcon, text: "Which client mails are waiting for my reply?" },
+  { source: "gmail", Icon: FlagIcon, text: "What commitments did we make to clients this week?" },
+  { source: "erp", Icon: TasksIcon, text: "Which of my tasks are pending or overdue?" },
+  { source: "erp", Icon: ChartIcon, text: "What is the status of my projects?" },
+  { source: "teams", Icon: ChatIcon, text: "Which Teams messages need a follow-up from me?" },
+  { source: "teams", Icon: TeamIcon, text: "What did my team discuss on Teams today?" },
 ];
+
+const MAIL = {
+  gmail: { name: "gmail", label: "Gmail", Logo: GmailLogo },
+  outlook: { name: "outlook", label: "Outlook", Logo: OutlookLogo },
+};
+
+const SOURCES = [
+  { name: "erp", label: "ERP", Logo: ErpLogo },
+  { name: "teams", label: "Teams", Logo: TeamsLogo },
+];
+
+// Up to six, taking one from each connected source in turn.
+function suggestionsFor(sources) {
+  // Outlook is asked about mail in the same words as Gmail.
+  const kinds = [...new Set(sources.map((name) => (name === "outlook" ? "gmail" : name)))];
+  const groups = kinds.map((name) => SUGGESTIONS.filter((s) => s.source === name));
+  return [0, 1, 2, 3, 4, 5]
+    .flatMap((i) => groups.map((group) => group[i]))
+    .filter(Boolean)
+    .slice(0, 6);
+}
+
+function greeting() {
+  const hour = new Date().getHours();
+  if (hour < 12) return "Good morning";
+  return hour < 17 ? "Good afternoon" : "Good evening";
+}
 
 // Answers are built from other people's text, so never load remote images from
 // them: an image address could carry data out.
@@ -30,22 +80,53 @@ function Working({ steps }) {
     const timer = setInterval(() => setSeconds((s) => s + 1), 1000);
     return () => clearInterval(timer);
   }, []);
+  const all = steps.length ? steps : ["Starting"];
   return (
-    <div className="working">
-      <div role="status">
-        {steps.map((step) => (
-          <p key={step}>{step}…</p>
+    <div className="searching">
+      <ul className="progress" role="status">
+        {all.map((step, i) => (
+          <li key={i}>
+            {i === all.length - 1 ? (
+              <>
+                <span className="searching-icon">
+                  <SearchIcon />
+                </span>
+                <span className="shimmer">{step}…</span>
+                <small aria-hidden="true">{seconds}s</small>
+              </>
+            ) : (
+              <>
+                <CheckIcon />
+                <span>{step}</span>
+              </>
+            )}
+          </li>
         ))}
-      </div>
-      <div className="typing" aria-hidden="true">
-        <span /> <span /> <span /> <small>{seconds}s</small>
+      </ul>
+      <div className="skeleton" aria-hidden="true">
+        <span />
+        <span />
+        <span />
       </div>
     </div>
   );
 }
 
-export default function Chat({ chat, onAnswer, onMemory, actionsVersion, onAction, jobs, busyRef }) {
+export default function Chat({
+  chat,
+  onAnswer,
+  onMemory,
+  actionsVersion,
+  onAction,
+  jobs,
+  busyRef,
+  userName,
+  connected,
+  mail = "gmail",
+  onNew,
+}) {
   const [messages, setMessages] = useState(chat.messages);
+  const MailLogo = MAIL[mail].Logo;
   const [question, setQuestion] = useState("");
   const [live, setLive] = useState(null); // the answer being made: { steps, text }
   const busy = live !== null;
@@ -55,11 +136,18 @@ export default function Chat({ chat, onAnswer, onMemory, actionsVersion, onActio
   const scroller = useRef(null);
   const atEnd = useRef(true);
   const end = useRef(null);
+  const input = useRef(null);
 
   useEffect(() => () => running.current?.abort(), []);
 
+  // The box grows with the text, up to the max-height set in the CSS.
+  useLayoutEffect(() => {
+    const box = input.current;
+    box.style.height = "auto";
+    box.style.height = `${box.scrollHeight}px`;
+  }, [question]);
+
   useEffect(() => {
-    // Not on first load: on narrow screens that would scroll past the connections.
     if (messages.length) end.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [messages]);
 
@@ -73,14 +161,15 @@ export default function Chat({ chat, onAnswer, onMemory, actionsVersion, onActio
     atEnd.current = scrollHeight - scrollTop - clientHeight < 80;
   }
 
-  async function send(text) {
+  // `before` is the chat to continue from: all of it, or without a failed turn being retried.
+  async function send(text, before = messages) {
     text = text.trim();
     if (!text || busy) return;
-    const history = messages
+    const history = before
       .filter((m) => !m.failed && !m.stopped)
       .slice(-10)
       .map(({ role, content }) => ({ role, content }));
-    setMessages((all) => [...all, { role: "user", content: text }]);
+    setMessages([...before, { role: "user", content: text }]);
     setQuestion("");
     setLive({ steps: [], text: "" });
     atEnd.current = true;
@@ -110,6 +199,7 @@ export default function Chat({ chat, onAnswer, onMemory, actionsVersion, onActio
           playbook: answer.playbook,
           suggested: answer.actions,
           prepared: answer.jobs,
+          sources: answer.sources,
         },
       ]);
       onAnswer();
@@ -126,6 +216,25 @@ export default function Chat({ chat, onAnswer, onMemory, actionsVersion, onActio
     }
   }
 
+  // Asks the question above this reply once more. A failed or stopped turn was never saved, so it
+  // is replaced; a finished one stays, and the question is asked again below it.
+  function again(index) {
+    const { failed, stopped } = messages[index];
+    send(messages[index - 1].content, failed || stopped ? messages.slice(0, index - 1) : messages);
+  }
+
+  function edit(index) {
+    setQuestion(messages[index].content);
+    input.current.focus();
+  }
+
+  function rate(index, rating) {
+    const tools_used = messages[index].tools || [];
+    apiPost("/feedback", { rating, tools_used })
+      .then(() => setMessages((all) => all.map((m, i) => (i === index ? { ...m, rating } : m))))
+      .catch(() => {}); // the buttons stay available to try again
+  }
+
   function submit(event) {
     event.preventDefault();
     send(question);
@@ -139,32 +248,67 @@ export default function Chat({ chat, onAnswer, onMemory, actionsVersion, onActio
   }
 
   return (
-    <main className="chat">
+    <main className={`chat${messages.length === 0 ? " empty" : ""}`}>
       <div className="scroll" ref={scroller} onScroll={onScroll}>
         <div className="column">
           {messages.length === 0 && (
             <div className="welcome">
-              <h2>What do you want to know?</h2>
-              <p>Ask about your projects, mail or messages.</p>
+              <span className="hero">
+                <BotIcon />
+              </span>
+              <h2>
+                {greeting()}
+                {userName && `, ${userName}`}, welcome to TL Agent
+              </h2>
+              <p>
+                Ask about your projects, mail or messages. I look through your connected
+                sources and tell you where each answer came from.
+              </p>
+              <ul className="source-strip" aria-label="Sources">
+                {[MAIL[mail], ...SOURCES].map(({ name, label, Logo }) => {
+                  const on = connected?.includes(name);
+                  return (
+                    <li key={name} className={on ? "on" : ""}>
+                      <Logo /> {label}
+                      {connected && (
+                        <span className="state">
+                          {on ? <CheckIcon /> : <PlugIcon />}
+                          {on ? "Connected" : "Not connected"}
+                        </span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              {connected?.length === 0 && (
+                <p className="notice">Connect a source in the sidebar to start asking.</p>
+              )}
               <div className="suggestions">
-                {SUGGESTIONS.map((s) => (
-                  <button key={s} onClick={() => send(s)}>
-                    {s}
+                {/* Placeholders keep the layout still while connections load. */}
+                {!connected &&
+                  [0, 1, 2, 3].map((i) => <span key={i} className="placeholder" />)}
+                {suggestionsFor(connected || []).map((s) => (
+                  <button key={s.text} onClick={() => send(s.text)}>
+                    <span className={`tile ${s.mail ? "logo-tile" : s.source}`}>
+                      {s.mail ? <MailLogo /> : <s.Icon />}
+                    </span>
+                    {s.text}
                   </button>
                 ))}
               </div>
             </div>
           )}
           {messages.map((m, i) => (
-            <article key={i} className={`message ${m.role}${m.failed ? " failed" : ""}`}>
-              {m.role === "assistant" && !m.failed ? (
-                <Markdown remarkPlugins={[remarkGfm]} components={MARKDOWN}>
-                  {m.content}
-                </Markdown>
-              ) : (
-                <p>{m.content}</p>
-              )}
-              {m.stopped && <p className="stopped">You stopped this answer.</p>}
+            <Message
+              key={i}
+              message={m}
+              busy={busy}
+              photo={userName}
+              onEdit={() => edit(i)}
+              // Only the latest reply can be asked again without disturbing later ones.
+              onAgain={i === messages.length - 1 && i > 0 ? () => again(i) : null}
+              onRate={(rating) => rate(i, rating)}
+            >
               {m.learned?.map((change) => (
                 <Learned key={change.memory.id} change={change} onChange={onMemory} />
               ))}
@@ -184,52 +328,74 @@ export default function Chat({ chat, onAnswer, onMemory, actionsVersion, onActio
                   <span>Followed your playbook</span> <strong>{m.playbook}</strong>
                 </div>
               )}
-              {m.tools?.length > 0 && (
-                <div className="chips">
-                  <span>Checked</span>
-                  {m.tools.map((t) => (
-                    <code key={t}>{t}</code>
-                  ))}
-                </div>
-              )}
-              {m.warnings?.map((w) => (
-                <p key={w} className="notice">
-                  {w}
-                </p>
-              ))}
-            </article>
+            </Message>
           ))}
           {busy && !live.text && <Working steps={live.steps} />}
           {busy && live.text && (
-            <article className="message assistant">
-              <Markdown remarkPlugins={[remarkGfm]} components={MARKDOWN}>
-                {live.text}
-              </Markdown>
-            </article>
+            <div className="turn bot">
+              <span className="avatar" aria-hidden="true">
+                <BotIcon />
+              </span>
+              <article className="message assistant">
+                <Markdown remarkPlugins={[remarkGfm]} components={MARKDOWN}>
+                  {live.text}
+                </Markdown>
+              </article>
+            </div>
           )}
           <div ref={end} />
         </div>
       </div>
       <form className="composer" onSubmit={submit}>
         <div className="column">
-          <textarea
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            onKeyDown={onKeyDown}
-            placeholder="Ask a question…  (Shift+Enter for a new line)"
-            aria-label="Your question"
-            maxLength={4000}
-            rows={2}
-          />
-          {busy ? (
-            <button key="stop" type="button" onClick={() => running.current?.abort()}>
-              Stop
-            </button>
-          ) : (
-            <button key="ask" className="primary" disabled={!question.trim()}>
-              Ask
-            </button>
-          )}
+          <div className={`searchbar${busy ? " busy" : ""}`}>
+            <span className="searchbar-icon">
+              <SearchIcon />
+            </span>
+            <textarea
+              ref={input}
+              value={question}
+              onChange={(e) => setQuestion(e.target.value)}
+              onKeyDown={onKeyDown}
+              placeholder="Ask about your projects, mail or messages…"
+              aria-label="Your question"
+              maxLength={4000}
+              rows={1}
+            />
+            {/* Separate keys, so a click on Stop can never submit the form. */}
+            {busy ? (
+              <button
+                key="stop"
+                type="button"
+                className="send"
+                onClick={() => running.current?.abort()}
+                aria-label="Stop"
+                title="Stop"
+              >
+                <StopIcon />
+              </button>
+            ) : (
+              <button
+                key="send"
+                className="send"
+                disabled={!question.trim()}
+                aria-label="Send"
+                title="Send"
+              >
+                <SendIcon />
+              </button>
+            )}
+          </div>
+          <div className="below">
+            <p className="hint">
+              Answers can be wrong, so check the records. Shift+Enter adds a line.
+            </p>
+            {messages.length > 0 && (
+              <button type="button" className="new-chat" onClick={onNew}>
+                <PlusIcon /> New chat
+              </button>
+            )}
+          </div>
         </div>
       </form>
     </main>

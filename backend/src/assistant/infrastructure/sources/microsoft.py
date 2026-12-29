@@ -14,6 +14,7 @@ from langchain_core.tools import BaseTool, tool
 from assistant.config import Settings
 from assistant.domain.errors import DomainError
 from assistant.infrastructure.security.token_store import TokenStore
+from assistant.infrastructure.sources.gmail import header_lines
 
 GRAPH = "https://graph.microsoft.com/v1.0"
 LOGIN_SCOPES = "openid profile User.Read"
@@ -236,25 +237,34 @@ class Outlook:
         return "\n\n---\n\n".join(parts)[-MAX_THREAD_CHARS:]
 
     def tools(self) -> list[BaseTool]:
-        @tool
-        async def outlook_search(query: str = "", max_results: int = 10) -> list[dict] | str:
+        @tool(response_format="content_and_artifact")
+        async def outlook_search(query: str = "", max_results: int = 10):
             """Search the user's Outlook mail. `query` uses Outlook search syntax, for example
             `from:client.com`, `subject:invoice` or `received>=2026-01-31`.
             Empty lists the newest."""
             try:
-                return await asyncio.to_thread(self._search, query, max_results)
+                found = await asyncio.to_thread(self._search, query, max_results)
             except Exception as error:
-                return f"Outlook search failed: {error}"
+                return f"Outlook search failed: {error}", []
+            return found, [_record(m) for m in found]
 
-        @tool
-        async def outlook_read_thread(thread_id: str) -> str:
+        @tool(response_format="content_and_artifact")
+        async def outlook_read_thread(thread_id: str):
             """Read the text of one Outlook conversation found by outlook_search."""
             try:
-                return await asyncio.to_thread(self._read, thread_id)
+                text = await asyncio.to_thread(self._read, thread_id)
             except Exception as error:
-                return f"Reading the conversation failed: {error}"
+                return f"Reading the conversation failed: {error}", []
+            return text, [_record(header_lines(text))]
 
         return [outlook_search, outlook_read_thread]
+
+
+def _record(mail: dict) -> dict:
+    return {
+        "title": mail.get("subject") or "(no subject)",
+        "detail": " · ".join(str(v) for v in (mail.get("from"), mail.get("date")) if v),
+    }
 
 
 def _sender(message: dict) -> str:

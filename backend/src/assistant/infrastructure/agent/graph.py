@@ -17,6 +17,7 @@ from assistant.infrastructure.agent.nodes.route import RouteNode
 from assistant.infrastructure.agent.nodes.specialist import SpecialistNode
 from assistant.infrastructure.agent.nodes.supervise import SuperviseNode
 from assistant.infrastructure.agent.nodes.write import WriteNode
+from assistant.infrastructure.agent.sources import MAX_SOURCES
 from assistant.infrastructure.agent.state import AgentState
 from assistant.infrastructure.models.jev import JevRouter
 from assistant.infrastructure.sources.gmail import Gmail
@@ -138,6 +139,7 @@ class LangGraphAgent:
             playbook=state["playbook"].title if state.get("playbook") else "",
             actions=state.get("suggested", []),
             jobs=state.get("jobs", []),
+            sources=list(dict.fromkeys(state.get("sources", [])))[:MAX_SOURCES],
         )
 
     async def _parts(self, state: AgentState) -> AsyncGenerator[tuple[str, Any], None]:

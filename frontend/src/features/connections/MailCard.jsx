@@ -1,5 +1,9 @@
 import { apiDelete } from "../../shared/api/client.js";
 import { openTab } from "../../shared/utils/openTab.js";
+import {
+  PlugIcon,
+  UnplugIcon,
+} from "../../shared/components/Icons.jsx";
 
 // The providers redirect back to localhost, so sign in on the machine running the app.
 const BASE = "http://localhost:8000/api/connections";
@@ -25,12 +29,12 @@ export default function MailCard({ providers, provider, onProvider, run }) {
       )}
       {status === "disconnected" && (
         <button className="primary" onClick={() => openTab(`${BASE}/${provider}/start`)}>
-          Connect {name}
+          <PlugIcon /> Connect {name}
         </button>
       )}
       {status === "connected" && (
         <button onClick={() => run(() => apiDelete(`/connections/${provider}`))}>
-          Disconnect {name}
+          <UnplugIcon /> Disconnect {name}
         </button>
       )}
       {also.map((key) => (

@@ -1,5 +1,11 @@
 import { useEffect, useState } from "react";
 import { apiDelete, apiGet } from "../../shared/api/client.js";
+import {
+  ChatIcon,
+  PlusIcon,
+  TrashIcon,
+} from "../../shared/components/Icons.jsx";
+import SectionToggle from "../../shared/components/SectionToggle.jsx";
 
 // `version` changes whenever a chat was saved.
 export default function History({ version, current, onOpen, onNew }) {
@@ -38,9 +44,11 @@ export default function History({ version, current, onOpen, onNew }) {
   return (
     <section className="panel" aria-label="Chats">
       <div className="section-title">
-        <h2>Chats</h2>
+        <SectionToggle name="chats">
+          <ChatIcon /> Chats
+        </SectionToggle>
         <button className="link" onClick={onNew}>
-          New chat
+          <PlusIcon /> New chat
         </button>
       </div>
       {error && <p className="notice error">{error}</p>}
@@ -58,8 +66,13 @@ export default function History({ version, current, onOpen, onNew }) {
                 >
                   {c.title}
                 </button>
-                <button className="link" aria-label={`Delete ${c.title}`} onClick={() => remove(c)}>
-                  Delete
+                <button
+                  className="tool-btn"
+                  aria-label={`Delete ${c.title}`}
+                  title="Delete"
+                  onClick={() => remove(c)}
+                >
+                  <TrashIcon />
                 </button>
               </li>
             ))}

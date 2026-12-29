@@ -4,6 +4,7 @@ This covers requests between people. ERP records are also restricted by ERP itse
 each person reaches with their own sign-in.
 """
 
+from datetime import timedelta
 from enum import StrEnum
 
 
@@ -55,12 +56,33 @@ PERMITTED: dict[Relation, frozenset[RequestType]] = {
     ),
 }
 
-# What each owner controls, and where it starts. Messages and mail start closed.
+# What each owner controls, and where it starts. Nothing from messages or mail leaves before its
+# owner has read it, unless they choose otherwise.
 SHARING_DEFAULTS: dict[RequestType, Sharing] = {
     RequestType.TASK_STATUS: Sharing.ALLOW,
-    RequestType.MESSAGES_SUMMARY: Sharing.OFF,
-    RequestType.MAIL_SUMMARY: Sharing.OFF,
+    RequestType.MESSAGES_SUMMARY: Sharing.ASK,
+    RequestType.MAIL_SUMMARY: Sharing.ASK,
 }
+
+# The connected sources behind each of them.
+SOURCES: dict[RequestType, tuple[str, ...]] = {
+    RequestType.TASK_STATUS: ("erp",),
+    RequestType.MESSAGES_SUMMARY: ("teams",),
+    RequestType.MAIL_SUMMARY: ("gmail", "outlook"),
+}
+LABELS: dict[RequestType, str] = {
+    RequestType.TASK_STATUS: "ERP",
+    RequestType.MESSAGES_SUMMARY: "Teams",
+    RequestType.MAIL_SUMMARY: "mail",
+}
+
+MAX_PEOPLE = 5  # asked for one question: each of them costs an answer of its own
+MAX_WAITING = 10  # questions from one person that wait for the same owner
+MAX_TEXT = 4000
+QUESTION_TIME = timedelta(minutes=5)  # for everyone asked together
+ANSWER_TIME = timedelta(minutes=2)  # for one person's bot
+OWNER_TIME = timedelta(days=3)  # to decide on a question that waits
+KEEP_ANSWER = timedelta(days=7)  # for the asker's bot to pick it up
 
 
 def decide(relation: Relation | None, request: RequestType, sharing: Sharing | None) -> Outcome:

@@ -27,11 +27,13 @@ class FakeAgent:
     def __init__(self, *actions):
         self.actions = list(actions)
 
-    async def ask(self, question, history, can_teach, can_act, can_follow_up=False):
+    async def ask(self, question, history, can_teach, can_act, can_follow_up=False, others=False):
         self.can_act = can_act
         return Answer(text=f"echo: {question}", tools_used=["gmail_search"], actions=self.actions)
 
-    async def stream(self, question, history, can_teach, can_act, can_follow_up=False):
+    async def stream(
+        self, question, history, can_teach, can_act, can_follow_up=False, others=False
+    ):
         yield Progress("Checking Gmail")
         yield TextDelta("echo")
         if question == "break":
@@ -141,7 +143,7 @@ def test_ask_stream_ends_with_the_answer(tmp_path):
             "learned": [],
             "playbook": "",
             "actions": [],
-        "jobs": [],
+            "jobs": [],
         },
     ]
 

@@ -1,0 +1,200 @@
+"""A pretend company with pretend bots: no AI, ERP or database.
+
+Karthik manages Palani and Kumaresan. Eli and Dev are in Kumaresan's team, Mia and Raj in Palani's.
+"""
+
+import uuid
+from dataclasses import replace
+from datetime import UTC, datetime
+
+from assistant.application.ports.requests import BotAnswer, BotRequest, Member, Profile
+from assistant.domain.policies.access import OWNER_TIME
+from assistant.domain.policies.team_chart import Chart, Place
+
+KARTHIK, PALANI, KUMARESAN = "karthik@x.com", "palani@x.com", "kumaresan@x.com"
+ELI, DEV, MIA, RAJ = "eli@x.com", "dev@x.com", "mia@x.com", "raj@x.com"
+PEOPLE = [
+    (KARTHIK, "Karthik V", "Manager", ""),
+    (PALANI, "Palani M", "Team lead", KARTHIK),
+    (KUMARESAN, "Kumaresan S", "Team lead", KARTHIK),
+    (ELI, "Eli Thomas", "Designer", KUMARESAN),
+    (DEV, "Dev Thomas", "Designer", KUMARESAN),
+    (MIA, "Mia Rao", "Developer", PALANI),
+    (RAJ, "Raj Iyer", "Tester", PALANI),
+]
+ROLES = {"Manager": "pm", "Team lead": "tl"}
+# Emails are for reading the tests. The app goes by the ID of the identity.
+ID = {email: str(uuid.uuid5(uuid.NAMESPACE_URL, email)) for email, *_ in PEOPLE}
+EMAIL = {user_id: email for email, user_id in ID.items()}
+PROJECTS = {PALANI: ["Client portal"], ELI: ["Banner"], DEV: ["Brochure"], MIA: ["Payments"]}
+
+
+class Org:
+    """Like PostgresOrgChart, in memory."""
+
+    configured = True
+
+    def __init__(self):
+        self.now = Chart()
+        for email, name, title, leader in PEOPLE:
+            self.put(email, ROLES.get(title, "employee"), leader, name=name, title=title)
+
+    def put(self, email, role, leader="", **values):
+        old = self.now.places.get(ID[email]) or Place(ID[email], "", role)
+        values |= {"role": role, "reports_to": ID.get(leader, "")}
+        self.now = self.now.placed(replace(old, **values))
+
+    def leaves(self, email):
+        places = dict(self.now.places)
+        places[ID[email]] = replace(places[ID[email]], active=False)
+        self.now = Chart(places)
+
+    async def chart(self):
+        return self.now
+
+
+def now():
+    return datetime.now(UTC)
+
+
+class Store:
+    """Like PostgresRequests, in memory. The integration tests check the real one."""
+
+    configured = True
+
+    def __init__(self, joined=tuple(p[0] for p in PEOPLE)):
+        self.bots = {
+            ID[e]: Profile(str(uuid.uuid4()), ID[e], projects=PROJECTS.get(e, []), updated_at=now())
+            for e in joined
+        }
+        self.choices, self.requests, self.log = {}, {}, []
+
+    def bot(self, email):
+        return self.bots[ID[email]].bot_id
+
+    async def save_profile(self, owner, name, role, projects):
+        old = self.bots.get(owner) or Profile(str(uuid.uuid4()), owner)
+        kept = old.projects if projects is None else projects
+        self.bots[owner] = replace(old, name=name, role=role, projects=kept, updated_at=now())
+        return self.bots[owner]
+
+    async def profile(self, owner):
+        return self.bots.get(owner)
+
+    async def people(self, owners):
+        names = {email: name for email, name, *_ in PEOPLE}
+        return {o: Member(EMAIL[o], names[EMAIL[o]]) for o in owners if o in EMAIL}
+
+    async def profiles(self, owners):
+        return {o: self.bots[o] for o in owners if o in self.bots}
+
+    async def profile_of(self, bot_id):
+        return next((p for p in self.bots.values() if p.bot_id == bot_id), None)
+
+    async def sharing(self, owner):
+        return dict(self.choices.get(owner, {}))
+
+    async def save_sharing(self, owner, request, choice):
+        self.choices.setdefault(owner, {})[request] = choice
+
+    async def create(self, request_id, requester, owner, topics, question):
+        if request_id in self.requests:
+            return self.requests[request_id], False
+        made = BotRequest(
+            request_id, requester, owner, topics, question, "drafting",
+            created_at=now(), expires_at=now() + OWNER_TIME,
+        )  # fmt: skip
+        self.requests[request_id] = made
+        return made, True
+
+    async def get(self, request_id):
+        return self.requests.get(request_id)
+
+    async def waiting(self, owner):
+        waits = ("drafting", "pending")
+        return [r for r in self.requests.values() if r.owner == owner and r.status in waits]
+
+    async def drafting(self):
+        return [r for r in self.requests.values() if r.status == "drafting"]
+
+    def change(self, request_id, was, **values):
+        found = self.requests.get(request_id)
+        if not found or found.status not in was:
+            return False
+        self.requests[request_id] = replace(found, **values)
+        return True
+
+    async def save_draft(self, request_id, draft, note):
+        return self.change(request_id, ("drafting",), status="pending", draft=draft, note=note)
+
+    async def decide(self, owner, request_id, status, answer):
+        found = self.requests.get(request_id)
+        if not found or found.owner != owner:
+            return False
+        return self.change(
+            request_id, ("drafting", "pending"),
+            status=status, answer=answer, question="", draft="", note="",
+        )  # fmt: skip
+
+    async def withdraw(self, requester, request_id):
+        found = self.requests.get(request_id)
+        if found and found.requester == requester:
+            waits = found.status in ("drafting", "pending")
+            status = "withdrawn" if waits else found.status
+            self.change(
+                request_id, (found.status,), status=status, question="", draft="", answer=""
+            )
+
+    async def record(self, requester, owner, request, outcome):
+        self.log.append((requester, owner, str(request), str(outcome)))
+
+    async def log_about(self, owner):
+        return [
+            {"at": now(), "requester": r, "request": q, "outcome": o}
+            for r, who, q, o in self.log
+            if who == owner
+        ]
+
+
+class PretendBots:
+    """Answers with fixed text, and remembers what it was asked and with which sources."""
+
+    def __init__(self, sources=("erp", "teams", "gmail")):
+        self.sources = {p[0]: set(sources) for p in PEOPLE}
+        self.asked, self.fails = [], {}
+
+    async def connected(self, owner):
+        return self.sources[EMAIL[owner]]
+
+    async def useful(self, question, topics):
+        return topics
+
+    async def answer(self, owner, asker, name, question, sources):
+        owner = EMAIL[owner]
+        self.asked.append((owner, asker, question, sources))
+        if failures := self.fails.get(owner):
+            problem = failures.pop(0)
+            if callable(problem):
+                await problem()
+            elif problem:
+                raise problem
+        return BotAnswer(f"{owner} says: fine.")
+
+    @property
+    def who(self):
+        return sorted({owner for owner, *_ in self.asked})
+
+
+class PretendJev:
+    """Scores by the words that a question and a person's work share."""
+
+    def __init__(self, configured=True, fails=False):
+        self.configured, self.fails, self.sent = configured, fails, []
+
+    async def score(self, state, questions):
+        self.sent.append((state, questions))
+        if self.fails:
+            raise ConnectionError("away")
+        words = {w.strip("?,.").lower() for w in state.split() if len(w) > 5}
+        about = {k: q.split("question?", 1)[1].lower() for k, q in questions.items()}
+        return {k: 0.9 if any(w in text for w in words) else 0.1 for k, text in about.items()}

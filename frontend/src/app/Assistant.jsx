@@ -18,6 +18,7 @@ import Followups from "../features/jobs/Followups.jsx";
 import { useJobs } from "../features/jobs/useJobs.js";
 import Memory from "../features/memory/Memory.jsx";
 import Requests from "../features/requests/Requests.jsx";
+import { useRequests } from "../features/requests/useRequests.js";
 import { apiGet } from "../shared/api/client.js";
 
 const newChat = () => ({ id: crypto.randomUUID(), messages: [] });
@@ -62,6 +63,10 @@ export default function Assistant({ me, onSetup, onSignOut }) {
     closeDrawer();
   }
 
+  const requests = useRequests(me.enabled);
+  const asked = requests.data?.pending.length || 0;
+  const requestsLabel = asked ? `Requests, ${asked} waiting` : "Requests";
+
   const jobs = useJobs((job) => {
     onAnswer();
     onAction();
@@ -94,7 +99,7 @@ export default function Assistant({ me, onSetup, onSignOut }) {
           />
           <Activity version={actions} onChange={onAction} />
           <Memory version={memories} onChange={onMemory} />
-          <Connections email={me.email} onStatus={setStatus} />
+          <Connections me={me} onStatus={setStatus} />
           <p className="footnote">
             <ShieldIcon /> Changes and sends nothing without your approval.
           </p>
@@ -127,10 +132,11 @@ export default function Assistant({ me, onSetup, onSignOut }) {
             <button
               className="top-link"
               onClick={() => setPage(page === "chat" ? "requests" : "chat")}
-              aria-label={page === "chat" ? "Requests" : "Back to chat"}
+              aria-label={page === "chat" ? requestsLabel : "Back to chat"}
             >
               {page === "chat" ? <TeamIcon /> : <ChatIcon />}
               <span>{page === "chat" ? "Requests" : "Back to chat"}</span>
+              {page === "chat" && asked > 0 && <b className="badge new">{asked}</b>}
             </button>
           )}
           <button
@@ -142,7 +148,7 @@ export default function Assistant({ me, onSetup, onSignOut }) {
             {theme === "dark" ? <SunIcon /> : <MoonIcon />}
           </button>
           {(me.enabled || userName) && (
-            <AccountMenu email={me.email} name={userName} onSetup={onSetup} onSignOut={onSignOut} />
+            <AccountMenu me={me} name={userName || me.name} onSetup={onSetup} onSignOut={onSignOut} />
           )}
         </header>
         {/* The chat stays mounted so that the conversation survives a visit to Requests. */}
@@ -162,7 +168,7 @@ export default function Assistant({ me, onSetup, onSignOut }) {
             onNew={startChat}
           />
         </div>
-        {page === "requests" && <Requests />}
+        {page === "requests" && <Requests requests={requests} />}
       </div>
     </div>
   );

@@ -29,7 +29,8 @@ ALLOWED = (True, True, True)  # to teach, to act and to follow up, like the loca
 
 async def run_case(case: Case, settings: Settings, slots: asyncio.Semaphore) -> dict:
     memory = FakeMemory(case.memories)
-    agent = LangGraphAgent(settings, FakeGmail(), FakeMcp(case.down), JevRouter("", ""), memory)
+    sources = FakeGmail(), FakeMcp(case.down), JevRouter("", "")
+    agent = LangGraphAgent(settings, *sources, memory, user_id=memory.USER)
     async with slots:
         started = time.perf_counter()
         with get_usage_metadata_callback() as usage:

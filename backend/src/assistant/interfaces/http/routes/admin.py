@@ -1,50 +1,61 @@
-"""The team chart. Only admins, and only on the computer running the app."""
+"""The team chart: everyone's role and who they report to. Only on the computer running the app."""
+
+from dataclasses import asdict
+from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
-from assistant.domain.policies.team_chart import Chart, as_tree
-from assistant.infrastructure.org.team_chart import TEST_USERS
-from assistant.interfaces.http.middleware.current_user import CurrentUser
+from assistant.domain.policies.team_chart import ROLES
+from assistant.infrastructure.persistence.org_chart import PostgresOrgChart
+from assistant.interfaces.http.middleware.current_user import CurrentUser, may_edit_chart
 from assistant.interfaces.http.middleware.local_only import require_local
 
 
-def require_admin(request: Request, user: CurrentUser) -> None:
-    settings = request.app.state.container.settings
-    if not settings.onboarding_enabled:
-        return  # one user, on their own computer
-    admins = {email.strip().lower() for email in settings.admin_emails.split(",")}
-    if user.email.lower() not in admins - {""}:
-        raise HTTPException(403, "Only an admin can open this. Add your email to ADMIN_EMAILS.")
+def require_editor(request: Request, user: CurrentUser) -> None:
+    if not may_edit_chart(request.app.state.container.settings, user.identity):
+        raise HTTPException(403, "Only the people in ADMIN_EMAILS can open the team chart.")
 
 
 router = APIRouter(
-    prefix="/admin", dependencies=[Depends(require_local), Depends(require_admin)]
+    prefix="/admin", dependencies=[Depends(require_local), Depends(require_editor)]
 )
 
 
-class NewChart(BaseModel):
-    tops: list[str] = Field(max_length=500)
-    links: dict[str, str] = Field(max_length=500)
+def _configured(request: Request) -> bool:
+    container = request.app.state.container
+    return container.settings.onboarding_enabled and container.org.configured
+
+
+def _org(request: Request) -> PostgresOrgChart:
+    if not _configured(request):
+        raise HTTPException(404, "The team chart needs sign-in and a database.")
+    return request.app.state.container.org
+
+
+Org = Annotated[PostgresOrgChart, Depends(_org)]
+
+
+class NewPlace(BaseModel):
+    role: str
+    reports_to: UUID | None = None
 
 
 @router.get("/chart")
-def get_chart(request: Request) -> dict:
-    chart = request.app.state.container.team_chart.chart()
-    return {
-        "people": [{"email": e, "name": n} for e, n in TEST_USERS.items()],
-        "tops": chart.tops,
-        "links": chart.links,
-        "teams": as_tree(chart),
-    }
+async def get_chart(request: Request) -> dict:
+    roles = [{"id": role, "name": name} for role, name in ROLES.items()]  # highest first
+    if not _configured(request):
+        return {"configured": False, "roles": roles, "people": []}
+    people = await request.app.state.container.org.people()
+    return {"configured": True, "roles": roles, "people": [asdict(p) for p in people]}
 
 
-@router.put("/chart", status_code=204)
-def save_chart(body: NewChart, request: Request) -> None:
-    request.app.state.container.team_chart.save(Chart(body.tops, body.links))
+@router.put("/chart/{user_id}", status_code=204)
+async def place(user_id: UUID, body: NewPlace, org: Org, user: CurrentUser) -> None:
+    await org.place(user.identity.id, str(user_id), body.role, str(body.reports_to or ""))
 
 
-@router.delete("/chart", status_code=204)
-def reset_chart(request: Request) -> None:
-    """Back to the sample team."""
-    request.app.state.container.team_chart.reset()
+@router.delete("/chart/{user_id}", status_code=204)
+async def remove(user_id: UUID, org: Org, user: CurrentUser) -> None:
+    await org.remove(user.identity.id, str(user_id))

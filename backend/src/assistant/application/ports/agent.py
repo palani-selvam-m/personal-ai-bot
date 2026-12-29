@@ -12,6 +12,7 @@ class AgentPort(Protocol):
         can_teach: bool = False,
         can_act: bool = False,
         can_follow_up: bool = False,
+        can_ask_people: bool = False,
     ) -> Answer: ...
 
     def stream(
@@ -21,11 +22,13 @@ class AgentPort(Protocol):
         can_teach: bool = False,
         can_act: bool = False,
         can_follow_up: bool = False,
+        can_ask_people: bool = False,
     ) -> AsyncIterator[AnswerEvent]:
         """Ends with the Answer. Closing it early stops the work.
 
         `can_teach` says whether this user may change what the assistant remembers, `can_act`
         whether they may be offered changes to confirm, `can_follow_up` whether they may be offered
-        jobs that go on for days. The agent itself never changes or starts anything.
+        jobs that go on for days, `can_ask_people` whether other people's assistants may be asked
+        for them. The agent itself never changes or starts anything.
         """
         ...

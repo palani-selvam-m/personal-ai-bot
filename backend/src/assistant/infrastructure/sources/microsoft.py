@@ -12,6 +12,7 @@ import httpx
 from langchain_core.tools import BaseTool, tool
 
 from assistant.config import Settings
+from assistant.domain.entities.identity import Login
 from assistant.domain.errors import DomainError
 from assistant.infrastructure.security.token_store import TokenStore
 from assistant.infrastructure.sources.gmail import header_lines
@@ -102,9 +103,10 @@ class MicrosoftClient:
             raise DomainError(f"Microsoft Graph refused the request ({response.status_code}).")
         return response.json()
 
-    def address(self, access_token: str) -> str:
-        """The account's sign-in name, which only the company's administrator can set."""
-        return self.get(access_token, "/me")["userPrincipalName"].lower()
+    def account(self, access_token: str) -> Login:
+        """The sign-in name in it is one that only the company's administrator can set."""
+        me = self.get(access_token, "/me")
+        return Login("microsoft", me["id"], me["userPrincipalName"].lower())
 
 
 class MicrosoftLogin:
@@ -123,11 +125,11 @@ class MicrosoftLogin:
     def pending(self, state: str) -> bool:
         return state in self._pending
 
-    def finish(self, state: str, code: str) -> str:
+    def finish(self, state: str, code: str) -> Login:
         verifier = self._pending.pop(state, None)
         if verifier is None:
             raise DomainError("Unknown or expired sign-in attempt. Start again.")
-        return self._client.address(self._client.exchange(code, verifier)["access_token"])
+        return self._client.account(self._client.exchange(code, verifier)["access_token"])
 
 
 class Outlook:
@@ -166,7 +168,7 @@ class Outlook:
         body = self._client.exchange(code, verifier)
         if "mail.read" not in body.get("scope", "").lower() or not body.get("refresh_token"):
             raise DomainError("Permission to read mail was not given. Try again and allow it.")
-        self._save(body, self._client.address(body["access_token"]))
+        self._save(body, self._client.account(body["access_token"]).email)
 
     def disconnect(self) -> None:
         self._tokens.delete("outlook")
@@ -187,6 +189,10 @@ class Outlook:
             saved = self._tokens.load("outlook")
             if saved is None:
                 raise DomainError("Outlook is not connected.")
+            if saved["expires_at"] - 60 < time.time():
+                saved = self._tokens.load("outlook", fresh=True)  # renewed elsewhere?
+                if saved is None:
+                    raise DomainError("Outlook is not connected.")
             if saved["expires_at"] - 60 > time.time():
                 return saved["access_token"]
             try:

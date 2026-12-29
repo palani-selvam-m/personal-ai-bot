@@ -371,16 +371,17 @@ summary .line-icon { vertical-align: -3px; margin: 0 0.2rem; }
 .requests .card { display: flex; flex-direction: column; gap: 0.6rem; background: var(--panel); }
 .requests h3 { margin: 0; font-size: 0.95rem; }
 .requests label { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
-.requests select { font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 0.4rem; }
-.waiting { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
-.waiting span { flex: 1; overflow-wrap: anywhere; }
+.requests select, .person select { font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 0.4rem; }
+.request-body { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.7rem 0.9rem; overflow-wrap: anywhere; }
+.requests .request-body label { display: block; padding: 0; font-weight: 600; }
+.request-body textarea { resize: vertical; }
+.request-body p, .requests .request-body .notice { margin: 0; }
 
 /* ---- How those sit in this layout. */
 .workspace > .page, .workspace > .requests { flex: 1; min-height: 0; }
 .panel h2 .line-icon { width: 15px; height: 15px; }
-.card-body select, .memory-form select, .requests select { color: var(--text); background: var(--panel);
+.card-body select, .memory-form select, .requests select, .person select { color: var(--text); background: var(--panel);
   border-color: var(--field-line); }
-.state-badge.unavailable { background: var(--code); }
 
 /* ---- Sign-in and setup: what the app does on the left, one step at a time on the right. */
 .setup { min-height: 100dvh; display: grid; place-items: center; padding: 4rem 1rem 2rem;
@@ -480,7 +481,7 @@ button.large { padding: 0.75rem 1rem; font-size: 0.95rem; border-radius: 10px; }
 .account-panel p { display: flex; flex-direction: column; padding: 0.45rem 0.6rem 0.6rem;
   border-bottom: 1px solid var(--line); margin-bottom: 0.25rem; overflow-wrap: anywhere; }
 .account-panel p span { color: var(--muted); font-size: 0.8rem; }
-.account-panel button { justify-content: flex-start; border-color: transparent; padding: 0.5rem 0.6rem; }
+.account-panel button, .account-panel .button { justify-content: flex-start; border-color: transparent; padding: 0.5rem 0.6rem; }
 @media (max-width: 760px) {
   .top-link { width: 38px; padding: 0; }
   .top-link span { display: none; }
@@ -500,6 +501,12 @@ button.large { padding: 0.75rem 1rem; font-size: 0.95rem; border-radius: 10px; }
 .photo { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
 .account-button { overflow: hidden; }
 
+/* ---- Three steps have to fit the setup card. */
+.setup-main .stepper { flex-wrap: wrap; gap: 0.5rem; }
+.setup-main .stepper li + li::before { width: 1rem; }
+.setup-main button.large svg { width: 18px; height: 18px; }
+.providers label:only-child { grid-column: 1 / -1; }
+
 /* ---- Team chart. */
 .person { display: flex; align-items: center; gap: 0.65rem; width: 100%; text-align: left; cursor: grab;
   border: 1px solid var(--line); border-radius: 12px; padding: 0.6rem 0.75rem; background: var(--panel); }
@@ -509,4 +516,3 @@ button.large { padding: 0.75rem 1rem; font-size: 0.95rem; border-radius: 10px; }
 .chart ul { margin: 0.5rem 0 0 1.1rem; padding-left: 1.1rem; border-left: 2px solid var(--line); }
 .drop-top { border: 2px dashed var(--line); border-radius: 12px; padding: 1.5rem; text-align: center;
   color: var(--muted); }
-.chart-json { background: var(--code); border-radius: 8px; padding: 0.75rem; overflow: auto; font-size: 0.8rem; }

@@ -19,8 +19,11 @@ function Item({ job, onChange, onOpenChat }) {
   const running = job.status === "running";
 
   async function cancel() {
-    const what = job.kind === "ask" ? "No more reminders are sent. " : "";
-    if (!window.confirm(`Stop this?\n\n${job.title}\n\n${what}Nothing already sent is taken back.`))
+    const what =
+      { ask: "No more reminders are sent. ", colleague: "Your question is taken back. " }[job.kind] ??
+      "";
+    const after = job.kind === "colleague" ? "" : "Nothing already sent is taken back.";
+    if (!window.confirm(`Stop this?\n\n${job.title}\n\n${what}${after}`))
       return;
     try {
       await apiPost(`/jobs/${job.id}/cancel`, {});

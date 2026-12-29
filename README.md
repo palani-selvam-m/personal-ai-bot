@@ -24,20 +24,44 @@ It changes nothing by itself: it can prepare ERP approvals, Teams questions and 
 ## Sign in (off by default)
 
 Set `ONBOARDING_ENABLED=true` in `.env` and restart the backend to turn this on. While it is off,
-there is no sign-in or setup page, and the app has one user as described below.
-Signed-in users and their encrypted tokens are kept in `backend/data/app.db` (SQLite).
+there is no sign-in or setup page, and the app has one user as described below. Sign-in needs
+`DATABASE_URL`, because users and their connections are kept there (see "Where connections are kept").
 
-When on, the first page asks you to **Sign in with Google**. This uses the Gmail client below and the same
-redirect URI, and reads only your email address. Each user's connections are stored separately.
-`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` must be in `.env`, because signing in comes first.
+When on, getting in takes three steps, and only the first one after that:
 
-A fixed `ERP_MCP_TOKEN` or `ERP_MCP_COMMAND` is not used for signed-in users, as it would give
-everyone the same ERP account. The local Teams connector holds one account, so only one user of
-the computer can connect Teams at a time.
+1. **Sign in with Google**, with a company account or Gmail. This uses the Gmail client below and the
+   same redirect URI, and reads only your email address. While the Google app is in Testing, each
+   person must be on its list of test users.
+2. **Confirm with the ERP.** You sign in to the ERP with your own employee account. The app reads your
+   Employee record there and keeps your **employee ID**: that is your identity here. Without an active
+   employee record there is no access, and nothing is stored.
+3. **Connect** mail and Teams. These can be any accounts of yours.
 
-Memory, saved chats, approvals and follow-ups are separate for each signed-in user too. What you
-saved while sign-in was off stays with the single user, so it is not shown after you sign in; it is
-back when you turn sign-in off. Follow-ups of the other mode wait until that mode is on again.
+- Several logins (`.com`, `.org`, Gmail) open the same identity once the ERP has confirmed each.
+- About once a day, and whenever you sign in, the app checks that you are still an active employee.
+  If you are not, you cannot get in and your follow-ups stop. If your ERP sign-in has ended, you
+  confirm again, and follow-ups wait until then. While the ERP is away, people it confirmed before
+  can still get in.
+- Only your own employee account can be connected as ERP.
+- `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `ERP_MCP_URL` belong in `.env`. With sign-in on, they
+  cannot be changed on the page, because they apply to everyone. Each person chooses which ERP tools
+  their own assistant may use.
+- A fixed `ERP_MCP_TOKEN` or `ERP_MCP_COMMAND` is not used for signed-in users, as it would give
+  everyone the same ERP account.
+
+What you saved while sign-in was off stays with the single user, so it is not shown after you sign
+in; it is back when you turn sign-in off. Follow-ups of the other mode wait until that mode is on.
+
+### Your knowledge is yours alone
+
+Rules, facts, workflows, chats and follow-ups belong to your identity, and cannot be shared. Four
+things keep it that way: every query asks only for your rows; the database gives out only your rows,
+even if a query forgot to ask; the texts are encrypted with a key made for you; and before anything
+goes to the AI, the app checks once more that it is yours.
+
+In the Supabase page these texts are scrambled, so they can only be changed in the app. Dates, status,
+approval cards and the number patterns used for searching are not encrypted. Whoever runs the server
+has both the database and the key, so they could read everything.
 
 ## Sign in and mail with Microsoft
 
@@ -49,19 +73,42 @@ An administrator registers an app once in Microsoft Entra: single tenant, platfo
 
 ## Team chart
 
-Open `http://localhost:5173/admin` to say who is in whose team. The chart has three levels:
-managers, the Team Leads under them, and each Team Lead's members. Drag people onto each other. It saves as you go, to `backend/data/team_chart.json`, and the request rules
-below read it. For now it starts with made-up people and no real ones: a manager, four TLs and three
-members in each team. With sign-in on, only the
-emails in `ADMIN_EMAILS` can open it; put yours there.
+**Team chart** in the menu at the top right (`http://localhost:5173/admin`) says who has which role and
+who reports to whom: CEO, SPM, PM, Team Lead, Member. It needs sign-in and `DATABASE_URL` with the
+latest tables (run the `migrate` command again after an update).
+
+- People appear under **Not placed** once they have signed in and the ERP has confirmed them.
+- Drag someone onto the person they report to, or click one and then the other. Change the role in the
+  list on the card. Levels can be skipped, and the person above always needs a higher role.
+- Taking someone off the chart leaves their team there, with nobody above it.
+- **The chart decides whose work people can ask about**, from the next question on. Everyone above sees
+  someone's ERP work status without a question first, unless that person changes it under Requests.
+- **Anyone who is signed in can change it**, also to put themselves above others. Every change is kept in
+  the table `org_changes`, with who made it. Before more people join, put the ERP emails of those who
+  may in `ADMIN_EMAILS`.
 
 ## Requests between people
 
-One person's bot asks about another through `container.bot_requests` (or `POST /api/requests`). The
-rules are in `domain/policies/access.py`: nobody reads upwards, and messages and mail stay closed
-until their owner shares them. The **Requests** page holds approvals and sharing choices. The
-hierarchy comes from the team chart above, and no bot
-answers yet: pass a `Responder` to `BotRequests`.
+Ask, for example: "Is the banner approved, and is the client portal late?" Your assistant finds the
+right people below you, has their assistants asked, and combines what they say into one answer.
+
+This needs the team chart above. Someone can be asked once they are on it and have connected a source.
+
+- **Each person chooses what their assistant may tell**, on the **Requests** page: Always, Ask me
+  each time, or Never. ERP tasks and projects start on Always, Teams and mail on Ask me. Tell people
+  before they join that those above them see their tasks without a question first.
+- **Ask me:** you get a card with an Ask button. The other person sees the question and a draft,
+  changes it if they like, and presses Send or Decline. The reply comes to your chat. Without one,
+  the question ends after 3 days.
+- **Only downwards** in the chart, through all levels.
+- **Never used for others:** memory, saved chats, and ERP records other than tasks and projects.
+- **At most 5 people** for one message: each of their assistants uses OpenAI like a normal question.
+- Name the people to ask. With `TYPESAFE_API_KEY`, Jev also finds them when you don't. It then
+  receives the question, and the roles and project names of the people below you.
+- Everyone uses the app on this one computer for now.
+
+The assistants talk through [A2A](https://a2a-protocol.org), at `/a2a`. Only the app itself can use
+it: every call needs a signed pass that is valid once, for a minute.
 
 ## Connect the sources
 
@@ -70,7 +117,7 @@ status with your address as a test user, create a *Web application* OAuth client
 `http://localhost:8000/api/connections/gmail/callback`, put the ID and secret in `.env`,
 save, and click Sign in with Google (with onboarding on, click Connect Gmail and pick the account). In Testing status the sign-in expires after about 7 days.
 
-**ERP.** Enter the MCP URL (streamable HTTP) under ERP, save, and click **Connect to ERP** to sign
+**ERP.** With sign-in off: enter the MCP URL (streamable HTTP) under ERP, save, and click **Connect to ERP** to sign
 in on the ERP's own page (OAuth; the app registers itself the first time). Then click **Choose
 tools** and tick only the tools that read data. A local command-based server can instead be set with `ERP_MCP_COMMAND` and `ERP_MCP_ARGS`
 in `.env`.
@@ -86,7 +133,24 @@ npm ci --omit=dev --ignore-scripts
 ```
 The app finds it there (or set `TEAMS_MCP_PATH`). Click Connect under Teams, then enter the code on
 Microsoft's page. It uses undocumented endpoints, so use a test account first. The sign-in token
-is stored in `%APPDATA%\teams-personal-mcp\`.
+is stored in `%APPDATA%\teams-personal-mcp\`, or with sign-in on, in the database.
+
+## Where connections are kept
+
+With `DATABASE_URL` set, connections are rows in your Supabase database: the ERP address and the
+Google client for everyone, and each signed-in person's ERP, mail and Teams sign-ins, linked to that
+person's ID in `app_users`. They are encrypted on this computer before they are sent. Without
+`DATABASE_URL` they are encrypted files in `backend/data/`, for one user.
+
+- **The key is never in the database.** It is in `backend/data/secret.key`, or in `ENCRYPTION_KEY` in
+  `.env`. To move it, copy the content of that file to `ENCRYPTION_KEY`. Every computer that uses the
+  same database needs the same key. **Keep a safe copy.** Saved knowledge and chats are encrypted with
+  it too, so if it is lost, they are lost for good, and everyone connects again.
+- **Coming from an earlier version:** run the `migrate` command below. It moves the connections over
+  and renames the old files to `*.moved`. It also encrypts knowledge and chats that were readable. Once everything works, run it with `--remove-files`.
+- Teams' own program needs a file, so each person's sign-in is put in `backend/data/teams_in_use/`
+  while it runs, and removed after. With sign-in off, Teams keeps its file as described above.
+- If the database cannot be reached, connections cannot be used either.
 
 ## Memory and saved chats (optional)
 
@@ -104,8 +168,8 @@ is stored in `%APPDATA%\teams-personal-mcp\`.
 Then teach the assistant in the chat: "Pending Review doesn't count as overdue", or explain a whole
 procedure step by step. It shows what it saved, with Undo and Edit. Chats are deleted 30 days after
 their last message, the next time the app is used. Teaching, the Memory panel and saved chats work
-only on the computer running the app. Free Supabase projects pause after about a week without use;
-answers still work then, with a warning.
+only on the computer running the app. Free Supabase projects pause after about a week without use.
+The app cannot use your connections then, until you resume the project.
 
 ## Approve and reject in the ERP
 
@@ -170,5 +234,6 @@ Connections can only be changed on your own machine, so set them up on localhost
 ## Data
 
 Questions and retrieved content are sent to OpenAI. With `TYPESAFE_API_KEY` set, the question is
-also sent to TypeSafe (Jev). Tokens are encrypted in `backend/data/`, next to their key, so protect
-that folder.
+also sent to TypeSafe (Jev), and so are roles and project names when it looks for the right person to
+ask. Protect `.env` and `backend/data/`: they hold
+the keys that open the connections.

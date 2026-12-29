@@ -14,6 +14,11 @@ from assistant.domain.entities.memory import (
 from assistant.interfaces.http.middleware.current_user import CurrentUser
 from assistant.interfaces.http.middleware.local_only import require_local
 
+
+def as_dict(memory: Memory) -> dict:
+    return {k: v for k, v in asdict(memory).items() if k != "user_id"}
+
+
 router = APIRouter(prefix="/memories", dependencies=[Depends(require_local)])
 
 
@@ -32,17 +37,17 @@ async def list_memories(user: CurrentUser) -> dict:
     memories = user.memories
     if not memories.configured:
         return {"configured": False, "items": []}
-    return {"configured": True, "items": [asdict(m) for m in await memories.all()]}
+    return {"configured": True, "items": [as_dict(m) for m in await memories.all()]}
 
 
 @router.post("")
 async def add_memory(body: MemoryBody, user: CurrentUser) -> dict:
-    return asdict(await user.memories.add(body.memory()))
+    return as_dict(await user.memories.add(body.memory()))
 
 
 @router.put("/{memory_id}")
 async def change_memory(memory_id: str, body: MemoryBody, user: CurrentUser) -> dict:
-    return asdict(await user.memories.update(body.memory(memory_id)))
+    return as_dict(await user.memories.update(body.memory(memory_id)))
 
 
 @router.delete("/{memory_id}", status_code=204)

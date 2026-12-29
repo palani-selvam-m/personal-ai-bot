@@ -14,6 +14,12 @@ const HEADINGS = {
   ask: "Ask and wait for replies",
   watch: "Watch and tell me",
   schedule: "Repeat every week",
+  colleague: "Ask a colleague",
+};
+const LOOK_IN = { task_status: "tasks and projects", messages_summary: "Teams chats", mail_summary: "mail" };
+const FOOTNOTES = {
+  ask: "These messages are sent as you, in Teams.",
+  colleague: "They see your question here and decide what to answer. The reply comes to this chat.",
 };
 
 export const when = (time) =>
@@ -66,6 +72,17 @@ export function JobDetails({ job }) {
         <Field name={d.only_at_end ? "Look once" : "Stop"}>{when(d.until)}</Field>
       </dl>
     );
+  if (job.kind === "colleague")
+    return (
+      <dl>
+        <Field name="To">{d.person}</Field>
+        <Field name="Question">
+          <q>{d.question}</q>
+        </Field>
+        <Field name="Look in">Their {d.topics.map((t) => LOOK_IN[t] || t).join(" and ")}</Field>
+        <Field name="Give up">{when(d.deadline)}</Field>
+      </dl>
+    );
   return (
     <dl>
       <Field name="Request">
@@ -86,6 +103,10 @@ export default function JobCard({ job, onChange }) {
   const waiting = job.status === "waiting";
   const people = job.kind === "ask" ? job.details.people : [];
   const chosen = people.filter((p) => !unticked.has(p.chat_id));
+  const confirmLabel =
+    { ask: `Confirm and send to ${chosen.length}`, colleague: `Ask ${job.details.person}` }[
+      job.kind
+    ] ?? "Confirm";
 
   function toggle(id) {
     const next = new Set(unticked);
@@ -138,9 +159,8 @@ export default function JobCard({ job, onChange }) {
       {waiting && (
         <footer>
           <span className="muted">
-            {job.kind === "ask"
-              ? "These messages are sent as you, in Teams."
-              : "This sends nothing to anyone. It works while this app is running."}
+            {FOOTNOTES[job.kind] ??
+              "This sends nothing to anyone. It works while this app is running."}
           </span>
           <button disabled={busy} onClick={() => decide("dismiss", {})}>
             Dismiss
@@ -158,7 +178,7 @@ export default function JobCard({ job, onChange }) {
               );
             }}
           >
-            {busy ? "Working…" : job.kind === "ask" ? `Confirm and send to ${chosen.length}` : "Confirm"}
+            {busy ? "Working…" : confirmLabel}
           </button>
         </footer>
       )}

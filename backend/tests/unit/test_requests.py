@@ -1,98 +1,511 @@
-import asyncio
+"""One person's bot asking another's. Everything runs on stand-ins; the A2A messages are real."""
 
+import asyncio
+import json
+import socket
+from datetime import datetime, timedelta
+
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from assistant.application.use_cases.bot_requests import BotRequests
+from assistant.application.use_cases import orchestrator as orchestrator_module
+from assistant.application.use_cases.ask_people import AskPeople, PeopleQuestion
+from assistant.application.use_cases.find_people import FindPeople
+from assistant.application.use_cases.orchestrator import Orchestrator, request_id_of
 from assistant.config import Settings
 from assistant.container import build_container
+from assistant.domain.entities.identity import Identity
 from assistant.domain.errors import DomainError
-from assistant.domain.policies.access import Outcome, RequestType, Sharing
-from assistant.infrastructure.org.sample_directory import SampleDirectory
+from assistant.domain.policies.access import (
+    MAX_PEOPLE,
+    Outcome,
+    Relation,
+    RequestType,
+    Sharing,
+    decide,
+)
+from assistant.infrastructure.agent.answer_for_others import refusal
 from assistant.interfaces.http.app import create_app
-
-BOSS, TL, OTHER_TL, MEMBER = (
-    "manager@example.com",
-    "tl1@example.com",
-    "tl2@example.com",
-    "member1@example.com",
+from tests.conftest import RealServiceError
+from tests.unit.company import (
+    DEV,
+    ELI,
+    ID,
+    KARTHIK,
+    KUMARESAN,
+    MIA,
+    PALANI,
+    RAJ,
+    Org,
+    PretendBots,
+    PretendJev,
+    Store,
+    now,
 )
 
-
-class Bot:
-    def __init__(self):
-        self.asked = []
-
-    async def answer(self, requester, owner, request):
-        self.asked.append((requester, owner, request))
-        return "answer"
+ERP, TEAMS, MAIL = (
+    RequestType.TASK_STATUS,
+    RequestType.MESSAGES_SUMMARY,
+    RequestType.MAIL_SUMMARY,
+)
+QUESTION = "Is the banner approved, and is the client portal late?"
 
 
-def make(tmp_path):
-    settings = Settings(_env_file=None, data_dir=tmp_path, onboarding_enabled=True)
-    container = build_container(settings)
-    bot = Bot()
-    container.bot_requests = BotRequests(SampleDirectory(), container.request_store, bot)
-    return container, bot
+class Company:
+    """The app with a pretend hierarchy, store and bots."""
+
+    def __init__(self, tmp_path, jev=None, store=None):
+        settings = Settings(_env_file=None, data_dir=tmp_path / "data", onboarding_enabled=True)
+        self.container = c = build_container(settings)
+        self.org, self.store = Org(), store or Store()
+        self.bots, self.jev = PretendBots(), jev or PretendJev()
+        c.org, c.request_store = self.org, self.store
+        c.orchestrator = Orchestrator(self.org, self.store, self.bots)
+        self.app = create_app(c)
+        self.network = c.network
+
+    def asks(self, user):
+        find = FindPeople(self.org, self.store, self.jev)
+        return AskPeople(Identity(ID[user], "E-1", user), find, self.store, self.network, now)
+
+    def ask(self, user, question=QUESTION, *names):
+        self.told = []
+        return asyncio.run(
+            self.asks(user)([PeopleQuestion(question, list(names))], self.told.append)
+        )
+
+    def browser(self, user=None):
+        client = TestClient(self.app, base_url="http://localhost", client=("127.0.0.1", 1))
+        if user:
+            self.container.vault.join(user)
+            client.cookies.set("tl_session", self.container.sessions.create(ID[user]))
+        return client
+
+
+@pytest.fixture
+def company(tmp_path):
+    return Company(tmp_path)
+
+
+async def drafted(company):
+    await asyncio.gather(*company.container.orchestrator._drafts)
+
+
+# The guard itself
+
+
+def test_a_test_cannot_reach_a_real_service():
+    async def call():
+        async with httpx.AsyncClient() as client:
+            await client.get("https://api.openai.com/v1/models")
+
+    guard = socket.getaddrinfo.__closure__
+    tried = next(c.cell_contents.__closure__ for c in guard if callable(c.cell_contents)
+                 and c.cell_contents.__name__ == "check")  # fmt: skip
+    tried = next(c.cell_contents for c in tried if isinstance(c.cell_contents, list))
+    with pytest.raises(RealServiceError):
+        asyncio.run(call())
+    with pytest.raises(RealServiceError):
+        socket.create_connection(("8.8.8.8", 443), timeout=1)
+    assert tried.pop() and tried.pop() and not tried
+
+
+# Rules
 
 
 @pytest.mark.parametrize(
-    ("requester", "owner", "request_type", "outcome"),
+    ("relation", "topic", "sharing", "outcome"),
     [
-        (BOSS, TL, "task_status", "allowed"),
-        (BOSS, MEMBER, "task_status", "allowed"),
-        (BOSS, TL, "approve_attendance", "needs_human"),
-        (BOSS, TL, "messages_summary", "denied"),  # not shared
-        (TL, BOSS, "task_status", "denied"),
-        (TL, BOSS, "request_attendance", "allowed"),
-        (OTHER_TL, MEMBER, "task_status", "denied"),
-        (TL, OTHER_TL, "question", "denied"),
-        (TL, TL, "task_status", "denied"),
-        ("stranger@example.com", TL, "question", "denied"),
-        (BOSS, TL, "everything", "denied"),
+        (Relation.ABOVE, ERP, None, Outcome.ALLOWED),
+        (Relation.ABOVE, TEAMS, None, Outcome.NEEDS_OWNER),
+        (Relation.ABOVE, MAIL, None, Outcome.NEEDS_OWNER),
+        (Relation.ABOVE, MAIL, Sharing.ALLOW, Outcome.ALLOWED),
+        (Relation.ABOVE, ERP, Sharing.OFF, Outcome.DENIED),
+        (Relation.BELOW, ERP, Sharing.ALLOW, Outcome.DENIED),
+        (Relation.BELOW, RequestType.REQUEST_ATTENDANCE, None, Outcome.ALLOWED),
+        (Relation.ABOVE, RequestType.APPROVE_ATTENDANCE, None, Outcome.NEEDS_HUMAN),
+        (None, ERP, Sharing.ALLOW, Outcome.DENIED),
     ],
 )
-def test_rules(tmp_path, requester, owner, request_type, outcome):
-    assert make(tmp_path)[0].bot_requests.check(requester, owner, request_type) == outcome
+def test_rules(relation, topic, sharing, outcome):
+    assert decide(relation, topic, sharing) is outcome
 
 
-def test_a_denied_request_never_reaches_the_bot(tmp_path):
-    container, bot = make(tmp_path)
-    reply = asyncio.run(container.bot_requests.send(TL, BOSS, "task_status"))
-    assert (reply.outcome, reply.answer, bot.asked) == (Outcome.DENIED, None, [])
-    assert container.request_store.log_about(BOSS)[0]["outcome"] == "denied"
+def test_if_the_chart_cannot_be_read_nobody_gets_in(company):
+    async def broken():
+        raise DomainError("away")
+
+    company.org.chart = broken
+    assert asyncio.run(company.asks(KARTHIK).available()) is False
+    reply = asyncio.run(company.network.ask(ID[KARTHIK], company.store.bot(ELI), QUESTION))
+    assert reply.state == "refused" and company.bots.asked == []
 
 
-def test_approval_is_by_the_owner_and_answers_once(tmp_path):
-    container, bot = make(tmp_path)
-    requests = container.bot_requests
-    container.request_store.save_sharing(TL, RequestType.MESSAGES_SUMMARY, Sharing.ASK)
-    waiting = asyncio.run(requests.send(BOSS, TL, "messages_summary"))
-    assert waiting.outcome is Outcome.NEEDS_OWNER and not bot.asked
-    with pytest.raises(DomainError):
-        requests.resolve(BOSS, waiting.request_id, True)
-    requests.resolve(TL, waiting.request_id, True)
-
-    assert asyncio.run(requests.collect(BOSS, waiting.request_id)).answer == "answer"
-    assert asyncio.run(requests.collect(BOSS, waiting.request_id)).outcome is Outcome.DENIED
-    assert len(bot.asked) == 1
+def test_a_change_of_the_chart_counts_from_the_next_question(company):
+    company.ask(KUMARESAN, QUESTION, "Eli")
+    assert company.bots.who == [ELI]
+    company.org.put(ELI, "employee", PALANI)
+    assert "nobody called Eli" in company.ask(KUMARESAN, QUESTION, "Eli").said[0].text
+    reply = asyncio.run(company.network.ask(ID[KUMARESAN], company.store.bot(ELI), QUESTION))
+    assert reply.state == "refused" and len(company.bots.asked) == 1
+    assert "says: fine" in company.ask(PALANI, QUESTION, "Eli").said[0].text
 
 
-def test_withdrawing_sharing_stops_an_approved_request(tmp_path):
-    container, bot = make(tmp_path)
-    store, requests = container.request_store, container.bot_requests
-    store.save_sharing(TL, RequestType.MAIL_SUMMARY, Sharing.ASK)
-    waiting = asyncio.run(requests.send(BOSS, TL, "mail_summary"))
-    requests.resolve(TL, waiting.request_id, True)
-    store.save_sharing(TL, RequestType.MAIL_SUMMARY, Sharing.OFF)
-
-    assert asyncio.run(requests.collect(BOSS, waiting.request_id)).outcome is Outcome.DENIED
-    assert not bot.asked
+def test_only_who_has_people_below_is_offered_to_ask(company):
+    offered = {p: asyncio.run(company.asks(p).available()) for p in (KARTHIK, PALANI, ELI)}
+    assert offered == {KARTHIK: True, PALANI: True, ELI: False}
 
 
-def test_the_asker_is_the_signed_in_user(tmp_path):
-    container, _ = make(tmp_path)
-    client = TestClient(create_app(container), base_url="http://localhost", client=("127.0.0.1", 1))
-    client.cookies.set("tl_session", container.sessions.create(TL))
-    body = {"owner": BOSS, "request": "task_status", "requester": BOSS}
-    assert client.post("/api/requests", json=body).json()["outcome"] == "denied"
+def test_the_team_of_someone_who_left_can_still_be_asked_from_above(company):
+    company.org.leaves(KUMARESAN)
+    company.ask(KARTHIK, QUESTION, "Eli")
+    assert company.bots.who == [ELI]
+    assert "nobody called Kumaresan" in company.ask(KARTHIK, QUESTION, "Kumaresan").said[0].text
+    reply = asyncio.run(company.network.ask(ID[KUMARESAN], company.store.bot(ELI), QUESTION))
+    assert reply.state == "refused"
+
+
+# Asking, over A2A
+
+
+def test_the_right_people_are_found_and_nobody_else_is_asked(company):
+    asked = company.ask(KARTHIK, "Is the Banner approved, and is the Client portal late?")
+    assert company.bots.who == [ELI, PALANI]
+    assert company.told == ["Finding the right people", "Asking Palani M and Eli Thomas"] or (
+        company.told == ["Finding the right people", "Asking Eli Thomas and Palani M"]
+    )
+    assert {s.who for s in asked.said} == {"Eli Thomas", "Palani M"}
+    assert "eli@x.com says: fine." in next(s.text for s in asked.said if s.who == "Eli Thomas")
+    assert asked.warnings == []
+
+
+def test_only_what_is_always_shared_is_used_and_the_rest_waits_on_a_card(company):
+    asked = company.ask(KARTHIK, QUESTION, "Eli")
+    ((owner, asker, question, sources),) = company.bots.asked
+    assert (owner, asker, question, sources) == (ELI, "Karthik V", QUESTION, {"erp"})
+    (job,) = asked.jobs
+    assert (job.title, job.details.user_id) == ("Ask Eli Thomas", ID[ELI])
+    assert set(job.details.topics) == {TEAMS, MAIL}
+    assert company.store.requests == {}  # not asked before the button
+
+
+def test_the_scorer_gets_no_names_or_addresses(company):
+    company.ask(KARTHIK, "How is the Payments work going?")
+    assert company.bots.who == [MIA]
+    sent = json.dumps([q for _, q in company.jev.sent])
+    assert "Payments" in sent
+    assert not [n for n in ("Mia", "Rao", "Palani", "@") if n in sent]
+
+
+@pytest.mark.parametrize(
+    ("user", "name", "said"),
+    [
+        (PALANI, "Eli", "I found nobody called Eli"),  # not in Palani's team
+        (ELI, "Karthik", "I found nobody called Karthik"),  # nobody asks upwards
+        (KARTHIK, "Thomas", "Several people fit Thomas: Eli Thomas (Designer), Dev Thomas"),
+        (KARTHIK, "", "I could not tell whose assistant to ask"),
+    ],
+)
+def test_when_it_is_not_clear_who_is_meant_the_user_is_asked(company, user, name, said):
+    asked = company.ask(user, "What about the weather?", *([name] if name else []))
+    assert said in asked.said[0].text
+    assert company.bots.asked == [] and asked.jobs == []
+
+
+def test_the_entrance_refuses_even_if_the_search_went_wrong(company):
+    for requester, owner in [(PALANI, ELI), (ELI, KARTHIK), ("stranger@x.com", ELI), (ELI, ELI)]:
+        asker, bot = ID.get(requester, requester), company.store.bot(owner)
+        reply = asyncio.run(company.network.ask(asker, bot, QUESTION))
+        assert reply.state == "refused"
+    assert company.bots.asked == []
+    assert {outcome for *_, outcome in company.store.log} == {"denied"}
+
+
+def test_if_the_sharing_choices_cannot_be_read_nobody_gets_in(company):
+    async def broken(owner):
+        raise DomainError("away")
+
+    company.store.sharing = broken
+    asked = company.ask(KARTHIK, QUESTION, "Eli")
+    assert "not shared" in asked.said[0].text and company.bots.asked == []
+
+
+def test_nothing_is_asked_when_nothing_is_shared(company):
+    company.store.choices[ID[ELI]] = dict.fromkeys((ERP, TEAMS, MAIL), Sharing.OFF)
+    asked = company.ask(KARTHIK, QUESTION, "Eli")
+    assert "not shared" in asked.said[0].text
+    assert (company.bots.asked, asked.jobs) == ([], [])
+
+
+def test_without_jev_people_must_be_named(tmp_path):
+    company = Company(tmp_path, PretendJev(configured=False))
+    assert "Tell me the name" in company.ask(KARTHIK).said[0].text
+    company.ask(KARTHIK, QUESTION, "eli")
+    assert company.bots.who == [ELI]
+
+
+def test_when_jev_is_away_it_says_so(tmp_path):
+    asked = Company(tmp_path, PretendJev(fails=True)).ask(KARTHIK)
+    assert "Tell me the name" in asked.said[0].text
+    assert asked.warnings == ["Jev could not choose: away"]
+
+
+def test_at_most_five_people_are_asked(tmp_path):
+    company = Company(tmp_path)
+    for person in company.store.bots:
+        asyncio.run(company.store.save_profile(person, "", "", ["Banner"]))
+    asked = company.ask(KARTHIK, "How is the Banner going?")
+    assert len(company.bots.who) == MAX_PEOPLE
+    assert "Only 5 people were asked" in asked.warnings[0]
+
+
+def test_one_bot_failing_leaves_the_others(company, monkeypatch):
+    async def slow():
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(orchestrator_module, "ANSWER_TIME", timedelta(seconds=0.2))
+    company.bots.fails = {ELI: [slow], PALANI: [ConnectionError("away"), None]}
+    asked = company.ask(KARTHIK, QUESTION, "Eli", "Palani")
+    texts = {s.who: s.text for s in asked.said}
+    assert "gave no answer" in texts["Eli Thomas"]
+    assert "palani@x.com says" in texts["Palani M"]  # the second try worked
+    assert asked.warnings == ["Eli Thomas: The assistant took too long."]
+
+
+def test_someone_who_has_not_joined_or_connected_anything(tmp_path):
+    company = Company(tmp_path, store=Store(joined=(KARTHIK, ELI)))
+    company.bots.sources[ELI] = set()
+    asked = company.ask(KARTHIK, QUESTION, "Eli", "Dev")
+    assert "nothing it could look at" in asked.said[0].text
+    assert "does not use the assistant yet" in asked.said[1].text
+    assert asked.warnings == ["Eli Thomas: ERP is not connected."]
+
+
+# Passes
+
+
+async def call(company, bot, given, path="message:send", **body):
+    transport = httpx.ASGITransport(app=company.app)
+    message = {"messageId": "1", "role": "ROLE_USER", "parts": [{"text": "status?"}]}
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as http:
+        headers = {"A2A-Version": "1.0", "Authorization": f"Bearer {given}"}
+        return await http.post(f"/a2a/{bot}/{path}", json={"message": message}, headers=headers)
+
+
+def test_a_pass_is_for_one_bot_one_minute_and_one_use(company, monkeypatch):
+    async def test():
+        passes, eli = company.container.passes, company.store.bot(ELI)
+        good = passes.issue(ID[KARTHIK], eli)
+        assert (await call(company, eli, good)).status_code == 200
+        assert (await call(company, eli, good)).status_code == 400  # used
+        other = passes.issue(ID[KARTHIK], company.store.bot(DEV))
+        assert (await call(company, eli, other)).status_code == 400
+        for forged in ("", "nonsense", company.container.sessions.create(ID[KARTHIK])):
+            assert (await call(company, eli, forged)).status_code == 400
+        old = passes.issue(ID[KARTHIK], eli)
+        monkeypatch.setattr("assistant.infrastructure.a2a.passes.SECONDS", -1)
+        assert (await call(company, eli, old)).status_code == 400
+        assert company.container.sessions.user(passes.issue(ID[KARTHIK], eli)) is None
+
+    asyncio.run(test())
+    assert len(company.bots.asked) == 1
+
+
+def test_the_card_is_a_valid_a2a_card_and_names_nobody(company):
+    card = company.browser().get(f"/a2a/{company.store.bot(ELI)}/.well-known/agent-card.json")
+    assert card.json()["supportedInterfaces"][0]["protocolVersion"] == "1.0"
+    assert "Eli" not in card.text and "@" not in card.text
+
+
+def test_the_entrance_is_closed_to_other_computers_and_without_sign_in(company, tmp_path):
+    address = f"/a2a/{company.store.bot(ELI)}/.well-known/agent-card.json"
+    away = TestClient(company.app, base_url="http://localhost", client=("10.0.0.5", 1))
+    assert away.get(address).status_code == 403
+    assert company.browser().get(address, headers={"x-forwarded-for": "1.2.3.4"}).status_code == 403
+    single = create_app(build_container(Settings(_env_file=None, data_dir=tmp_path)))
+    assert TestClient(single, base_url="http://localhost").get(address).status_code == 404
+
+
+# Questions that the owner decides on
+
+
+def waiting_question(company, key="job-1", user=KARTHIK, topics=(TEAMS,)):
+    return company.network.ask_owner(ID[user], company.store.bot(ELI), QUESTION, list(topics), key)
+
+
+def test_nothing_leaves_before_the_owner_sends_and_then_exactly_their_text(company):
+    async def test():
+        first = await waiting_question(company)
+        await drafted(company)
+        assert (first.state, first.text) == ("waiting", "")
+        assert (await waiting_question(company)).text == ""  # looking again
+        (request,) = company.store.requests.values()
+        assert company.bots.asked == [(ELI, "Karthik V", QUESTION, {"teams"})]  # once
+        assert request.draft == "eli@x.com says: fine."
+
+        decide = company.container.orchestrator.decide
+        for wrong in (KARTHIK, DEV):
+            with pytest.raises(DomainError):
+                await decide(ID[wrong], request.id, True, "yes")
+        with pytest.raises(DomainError):
+            await decide(ID[ELI], request.id, True, "  ")
+        await decide(ID[ELI], request.id, True, "My own words.")
+        with pytest.raises(DomainError):
+            await decide(ID[ELI], request.id, True, "again")
+        assert (await waiting_question(company)).text == "My own words."
+        kept = company.store.requests[request.id]
+        assert (kept.question, kept.draft) == ("", "")
+
+        await company.network.withdraw(ID[KARTHIK], company.store.bot(ELI), "job-1")
+        assert company.store.requests[request.id].answer == ""
+
+    asyncio.run(test())
+
+
+def test_declined_and_withdrawn(company):
+    async def test():
+        await waiting_question(company, "a")
+        await waiting_question(company, "b")
+        await drafted(company)
+        a, b = (request_id_of(ID[KARTHIK], key) for key in "ab")
+        await company.container.orchestrator.decide(ID[ELI], a, False)
+        assert (await waiting_question(company, "a")).state == "refused"
+        await company.network.withdraw(ID[KARTHIK], company.store.bot(ELI), "b")
+        await company.network.withdraw(ID[KARTHIK], company.store.bot(ELI), "never asked")
+        with pytest.raises(DomainError):  # too late to answer
+            await company.container.orchestrator.decide(ID[ELI], b, True, "yes")
+        assert (await waiting_question(company, "b")).state == "failed"
+
+    asyncio.run(test())
+
+
+def test_nobody_else_can_look_at_a_question(company):
+    async def test():
+        await waiting_question(company)
+        orchestrator, wanted = company.container.orchestrator, request_id_of(ID[KARTHIK], "job-1")
+        eli, dev = company.store.bot(ELI), company.store.bot(DEV)
+        assert await orchestrator.standing(ID[KARTHIK], eli, wanted)
+        assert await orchestrator.standing(ID[KUMARESAN], eli, wanted) is None
+        assert await orchestrator.standing(ID[KARTHIK], dev, wanted) is None
+        assert (await waiting_question(company, user=PALANI)).state == "refused"
+
+    asyncio.run(test())
+
+
+def test_what_the_owner_never_shares_cannot_be_asked_for(company):
+    company.store.choices[ID[ELI]] = {TEAMS: Sharing.OFF}
+    reply = asyncio.run(waiting_question(company, topics=(TEAMS, RequestType.APPROVE_ATTENDANCE)))
+    assert reply.state == "refused" and not company.store.requests
+
+
+def test_without_a_draft_the_owner_can_still_answer(company):
+    async def test():
+        company.bots.fails = {ELI: [DomainError("no ERP")]}
+        await waiting_question(company)
+        await drafted(company)
+        (request,) = company.store.requests.values()
+        assert (request.status, request.draft) == ("pending", "")
+        assert "write the answer yourself" in request.note
+
+    asyncio.run(test())
+
+
+def test_a_draft_goes_on_after_a_restart(company):
+    async def test():
+        await company.store.create("1", ID[KARTHIK], ID[ELI], [TEAMS], QUESTION)
+        again = Orchestrator(company.org, company.store, company.bots)
+        await again.resume()
+        await asyncio.gather(*again._drafts)
+        assert company.store.requests["1"].status == "pending"
+
+    asyncio.run(test())
+
+
+# The page
+
+
+def test_the_owner_sees_and_answers_on_the_page(company):
+    with company.browser(ELI) as eli:
+
+        async def ask():
+            await waiting_question(company)
+
+        eli.portal.call(ask)
+        page = eli.get("/api/requests").json()
+        (item,) = page["pending"]
+        assert (item["from"], item["question"]) == ("Karthik V", QUESTION)
+        assert page["sharing"] == {
+            "task_status": "allow",
+            "messages_summary": "ask",
+            "mail_summary": "ask",
+        }
+        address = f"/api/requests/{item['id']}"
+        body = {"send": True, "text": "Yes."}
+        assert company.browser(KARTHIK).post(address, json=body).status_code == 400
+        assert company.browser().post(address, json=body).status_code == 401
+        assert eli.post(address, json=body).status_code == 204
+        page = eli.get("/api/requests").json()
+        assert page["pending"] == []
+        assert page["log"][-1]["outcome"] == "answered" and "Yes." not in json.dumps(page)
+
+
+def test_sharing_is_the_signed_in_users_own(company):
+    body = {"request": "task_status", "choice": "off", "owner": ID[DEV]}
+    assert company.browser(ELI).put("/api/requests/sharing", json=body).status_code == 204
+    assert company.store.choices == {ID[ELI]: {ERP: Sharing.OFF}}
+    body["request"] = "approve_attendance"
+    assert company.browser(ELI).put("/api/requests/sharing", json=body).status_code == 400
+
+
+# What a bot may look up for someone else
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("get_current_user", {}),
+        ("get_schema", {"doctype": "Task"}),
+        ("get_list", {"doctype": "Employee", "filters": {"user_id": "me"}, "fields": ["name"]}),
+        ("get_list", {"doctype": "Task", "filters": [["status", "=", "Open"]], "fields": ["*"]}),
+        ("get_list", {"doctype": "Task", "filters": ["Task", "status", "in", ["Open"]]}),
+        ("get_list", {"doctype": "Task", "order_by": "modified desc", "limit": 5, "start": None}),
+        ("count_docs", {"doctype": "Task", "group_by": "status"}),
+        ("get_doc", {"doctype": "Project", "name": "P-1"}),
+    ],
+)
+def test_allowed_lookups(tool, args):
+    assert refusal(tool, args) == ""
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("get_list", {"doctype": "Leave Application"}),
+        ("get_list", {"doctype": "Sales Invoice"}),
+        ("get_doc", {"doctype": "Employee", "name": "E-1"}),
+        ("get_schema", {"doctype": "Employee"}),
+        ("count_docs", {"doctype": "Employee", "filters": {"salary": [">", 5]}}),
+        ("get_list", {"doctype": "Employee"}),
+        ("get_list", {"doctype": "Employee", "fields": ["*"]}),
+        ("get_list", {"doctype": "Employee", "fields": ["name", "ctc"]}),
+        ("get_list", {"doctype": "Employee", "fields": ["name"], "filters": [["ctc", ">", 5]]}),
+        ("get_list", {"doctype": "Employee", "fields": ["name"], "or_filters": [["ctc", ">", 5]]}),
+        ("get_list", {"doctype": "Employee", "fields": ["name"], "order_by": "ctc"}),
+        ("get_list", {"doctype": "Task", "fields": ["employee.ctc"]}),
+        ("get_list", {"doctype": "Task", "fields": ["(select 1)"]}),
+        ("get_list", {"doctype": "Task", "filters": [["Employee", "ctc", ">", 5]]}),
+        ("get_list", {"doctype": "Task", "filters": "ctc"}),
+        ("get_list", {"doctype": "Task", "order_by": "(select 1)"}),
+        ("get_list", {"doctype": "Task", "parent": "x"}),
+        ("get_list", {}),
+    ],
+)
+def test_refused_lookups(tool, args):
+    assert refusal(tool, args)
+
+
+def test_deadline_is_three_days(company):
+    (job,) = company.ask(KARTHIK, QUESTION, "Eli").jobs
+    assert timedelta(days=2) < job.details.deadline - now() <= timedelta(days=3)
+    assert isinstance(job.details.deadline, datetime) and RAJ not in company.bots.who

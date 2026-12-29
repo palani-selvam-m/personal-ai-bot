@@ -4,6 +4,7 @@ from uuid import UUID
 from assistant.domain.entities.conversation import Conversation, SavedMessage
 from assistant.domain.errors import DomainError
 from assistant.infrastructure.persistence.postgres import Postgres
+from assistant.infrastructure.security.knowledge_keys import Cipher
 
 KEEP = timedelta(days=30)  # after the last message
 MAX_LISTED = 50
@@ -11,42 +12,52 @@ MAX_TITLE = 80
 
 
 class PostgresConversations:
-    """Every statement filters by owner: this is what keeps users' chats apart."""
+    """Every statement filters by user, the database checks that again, and the texts are
+    encrypted with a key of this user alone."""
 
-    def __init__(self, database: Postgres, owner: str) -> None:
+    def __init__(self, database: Postgres, user_id: str, cipher: Cipher) -> None:
         self._database = database
-        self._owner = owner
+        self._user_id = user_id
+        self._cipher = cipher
 
     @property
     def configured(self) -> bool:
         return self._database.configured
 
     async def all(self) -> list[Conversation]:
-        async with self._database.connection() as db:
+        async with self._database.connection(self._user_id) as db:
             await self._delete_old(db)
             rows = await db.fetch(
-                "select id, title, updated_at from conversations where owner = $1 "
+                "select id, title, updated_at from conversations where user_id = $1 "
                 "order by updated_at desc limit $2",
-                self._owner,
+                self._user_id,
                 MAX_LISTED,
             )
-        return [Conversation(str(row["id"]), row["title"], row["updated_at"]) for row in rows]
+        return [
+            Conversation(str(row["id"]), self._cipher.open(row["title"]), row["updated_at"])
+            for row in rows
+        ]
 
     async def messages(self, conversation_id: str) -> list[SavedMessage]:
-        async with self._database.connection() as db:
+        async with self._database.connection(self._user_id) as db:
             rows = await db.fetch(
                 "select m.role, m.content, m.tools_used, m.warnings, m.actions, m.jobs "
                 "from messages m "
                 "join conversations c on c.id = m.conversation_id "
-                "where c.owner = $1 and c.id = $2 order by m.id",
-                self._owner,
+                "where c.user_id = $1 and c.id = $2 order by m.id",
+                self._user_id,
                 UUID(conversation_id),
             )
         if not rows:
             raise DomainError("That chat no longer exists.")
         return [
             SavedMessage(
-                **{**dict(row), **{key: list(map(str, row[key])) for key in ("actions", "jobs")}}
+                role=row["role"],
+                content=self._cipher.open(row["content"]),
+                tools_used=row["tools_used"],
+                warnings=[self._cipher.open(w) for w in row["warnings"]],
+                actions=list(map(str, row["actions"])),
+                jobs=list(map(str, row["jobs"])),
             )
             for row in rows
         ]
@@ -55,15 +66,15 @@ class PostgresConversations:
         title = " ".join(messages[0].content.split())
         if len(title) > MAX_TITLE:
             title = title[: MAX_TITLE - 1] + "…"
-        async with self._database.connection() as db:
+        async with self._database.connection(self._user_id) as db:
             await self._delete_old(db)
             found = await db.fetchval(
-                "insert into conversations (id, owner, title) values ($1, $2, $3) "
+                "insert into conversations (id, user_id, title) values ($1, $2, $3) "
                 "on conflict (id) do update set updated_at = now() "
-                "where conversations.owner = excluded.owner returning id",
+                "where conversations.user_id = excluded.user_id returning id",
                 UUID(conversation_id),
-                self._owner,
-                title,
+                self._user_id,
+                self._cipher.seal(title),
             )
             if not found:  # someone else's
                 raise DomainError("That chat cannot be used.")
@@ -75,9 +86,9 @@ class PostgresConversations:
                     (
                         found,
                         m.role,
-                        m.content,
+                        self._cipher.seal(m.content),
                         m.tools_used,
-                        m.warnings,
+                        [self._cipher.seal(w) for w in m.warnings],
                         list(map(UUID, m.actions)),
                         list(map(UUID, m.jobs)),
                     )
@@ -86,16 +97,16 @@ class PostgresConversations:
             )
 
     async def delete(self, conversation_id: str) -> None:
-        async with self._database.connection() as db:
+        async with self._database.connection(self._user_id) as db:
             await db.execute(
-                "delete from conversations where owner = $1 and id = $2",
-                self._owner,
+                "delete from conversations where user_id = $1 and id = $2",
+                self._user_id,
                 UUID(conversation_id),
             )
 
     async def _delete_old(self, db) -> None:
         await db.execute(
-            "delete from conversations where owner = $1 and updated_at < now() - $2::interval",
-            self._owner,
+            "delete from conversations where user_id = $1 and updated_at < now() - $2::interval",
+            self._user_id,
             KEEP,
         )

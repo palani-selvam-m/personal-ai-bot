@@ -34,11 +34,14 @@ class AskAgent:
         can_teach: bool = False,
         can_act: bool = False,
         can_follow_up: bool = False,
+        can_ask_people: bool = False,
     ) -> Answer:
         question, history = self._checked(question, history)
         can_act = can_act and self._can_keep_actions
         can_follow_up = can_follow_up and bool(self._jobs and self._jobs.configured)
-        answer = await self._agent.ask(question, history, can_teach, can_act, can_follow_up)
+        answer = await self._agent.ask(
+            question, history, can_teach, can_act, can_follow_up, can_ask_people
+        )
         return await self._saved(conversation_id, question, answer)
 
     async def stream(
@@ -49,11 +52,14 @@ class AskAgent:
         can_teach: bool = False,
         can_act: bool = False,
         can_follow_up: bool = False,
+        can_ask_people: bool = False,
     ) -> AsyncGenerator[AnswerEvent, None]:
         question, history = self._checked(question, history)
         can_act = can_act and self._can_keep_actions
         can_follow_up = can_follow_up and bool(self._jobs and self._jobs.configured)
-        events = self._agent.stream(question, history, can_teach, can_act, can_follow_up)
+        events = self._agent.stream(
+            question, history, can_teach, can_act, can_follow_up, can_ask_people
+        )
         async with aclosing(events):
             async for event in events:
                 if isinstance(event, Answer):

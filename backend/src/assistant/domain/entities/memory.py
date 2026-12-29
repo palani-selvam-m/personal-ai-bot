@@ -23,6 +23,7 @@ class Memory:
     title: str = ""  # playbooks only, like use_when
     use_when: str = ""
     id: str = ""
+    user_id: str = ""  # whose it is; set by the store, from the row itself
 
     @property
     def searched_by(self) -> str:

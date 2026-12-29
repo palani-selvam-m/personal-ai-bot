@@ -23,11 +23,11 @@ COLUMNS = ", ".join(("id", *WRITTEN, "status", "result", "created_at", "decided_
 
 
 class PostgresActions:
-    """Every statement filters by owner: this is what keeps users' actions apart."""
+    """Every statement filters by user, and the database checks that again."""
 
-    def __init__(self, database: Postgres, owner: str) -> None:
+    def __init__(self, database: Postgres, user_id: str) -> None:
         self._database = database
-        self._owner = owner
+        self._user_id = user_id
 
     @property
     def configured(self) -> bool:
@@ -35,22 +35,22 @@ class PostgresActions:
 
     async def add(self, actions: list[Action]) -> list[Action]:
         places = ", ".join(f"${i}" for i in range(2, len(WRITTEN) + 2))
-        async with self._database.connection() as db:
+        async with self._database.connection(self._user_id) as db:
             await db.execute(
                 "update actions set status = 'dismissed', decided_at = now(), "
                 "result = 'Replaced by a newer suggestion.' "
-                "where owner = $1 and status = 'waiting' and (doctype, record) in "
+                "where user_id = $1 and status = 'waiting' and (doctype, record) in "
                 "(select * from unnest($2::text[], $3::text[]))",
-                self._owner,
+                self._user_id,
                 [a.doctype for a in actions],
                 [a.record for a in actions],
             )
             return [
                 _action(
                     await db.fetchrow(
-                        f"insert into actions (owner, {', '.join(WRITTEN)}) "
+                        f"insert into actions (user_id, {', '.join(WRITTEN)}) "
                         f"values ($1, {places}) returning {COLUMNS}",
-                        self._owner,
+                        self._user_id,
                         *(getattr(action, column) for column in WRITTEN),
                     )
                 )
@@ -58,70 +58,70 @@ class PostgresActions:
             ]
 
     async def recent(self) -> list[Action]:
-        async with self._database.connection() as db:
+        async with self._database.connection(self._user_id) as db:
             await self._tidy(db)
             rows = await db.fetch(
-                f"select {COLUMNS} from actions where owner = $1 order by position desc limit $2",
-                self._owner,
+                f"select {COLUMNS} from actions where user_id = $1 order by position desc limit $2",
+                self._user_id,
                 MAX_LISTED,
             )
         return [_action(row) for row in rows]
 
     async def get(self, ids: list[str]) -> list[Action]:
-        async with self._database.connection() as db:
+        async with self._database.connection(self._user_id) as db:
             await self._tidy(db)
             rows = await db.fetch(
-                f"select {COLUMNS} from actions where owner = $1 and id = any($2::uuid[]) "
+                f"select {COLUMNS} from actions where user_id = $1 and id = any($2::uuid[]) "
                 "order by position",
-                self._owner,
+                self._user_id,
                 [UUID(i) for i in ids],
             )
         return [_action(row) for row in rows]
 
     async def claim(self, ids: list[str]) -> list[Action]:
-        async with self._database.connection() as db:
+        async with self._database.connection(self._user_id) as db:
             await self._tidy(db)
             rows = await db.fetch(
                 "update actions set status = 'running', decided_at = now() "
-                "where owner = $1 and id = any($2::uuid[]) and status = 'waiting' "
+                "where user_id = $1 and id = any($2::uuid[]) and status = 'waiting' "
                 f"returning {COLUMNS}, position",
-                self._owner,
+                self._user_id,
                 [UUID(i) for i in ids],
             )
         return [_action(row) for row in sorted(rows, key=lambda row: row["position"])]
 
     async def finish(self, action_id: str, outcome: Outcome) -> None:
-        async with self._database.connection() as db:
+        async with self._database.connection(self._user_id) as db:
             await db.execute(
                 "update actions set status = $3, result = $4 "
-                "where owner = $1 and id = $2 and status = 'running'",
-                self._owner,
+                "where user_id = $1 and id = $2 and status = 'running'",
+                self._user_id,
                 UUID(action_id),
                 outcome.status,
                 outcome.result,
             )
 
     async def dismiss(self, ids: list[str]) -> None:
-        async with self._database.connection() as db:
+        async with self._database.connection(self._user_id) as db:
             await db.execute(
                 "update actions set status = 'dismissed', decided_at = now() "
-                "where owner = $1 and id = any($2::uuid[]) and status = 'waiting'",
-                self._owner,
+                "where user_id = $1 and id = any($2::uuid[]) and status = 'waiting'",
+                self._user_id,
                 [UUID(i) for i in ids],
             )
 
     async def _tidy(self, db) -> None:
         await db.execute(
             "update actions set status = 'expired' "
-            "where owner = $1 and status = 'waiting' and created_at < now() - $2::interval",
-            self._owner,
+            "where user_id = $1 and status = 'waiting' and created_at < now() - $2::interval",
+            self._user_id,
             VALID_FOR,
         )
         await db.execute(
             "update actions set status = 'unknown', "
             "result = 'The app stopped before it knew the result. Check this record in the ERP.' "
-            "where owner = $1 and status = 'running' and decided_at < now() - $2::interval",
-            self._owner,
+            "where user_id = $1 and status = 'running' and decided_at < now() - $2::interval",
+            self._user_id,
             GIVE_UP,
         )
 

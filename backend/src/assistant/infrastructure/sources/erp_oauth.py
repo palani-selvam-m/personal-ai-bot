@@ -77,6 +77,10 @@ class ErpOAuth:
             saved = self._store.load("erp_token")
             if not saved or saved["url"] != url:
                 return ""
+            if saved["expires_at"] - 60 < time.time():
+                saved = self._store.load("erp_token", fresh=True)  # renewed elsewhere?
+                if not saved or saved["url"] != url:
+                    return ""
             if saved["expires_at"] - 60 > time.time():
                 return saved["access_token"]
             if not saved["refresh_token"]:

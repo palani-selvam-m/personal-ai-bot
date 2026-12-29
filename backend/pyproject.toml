@@ -12,6 +12,7 @@ dependencies = [
     "pydantic-settings",
     "httpx",
     "cryptography",
+    "a2a-sdk[http-server]>=1.4.1,<2",
     "langgraph",
     "langchain",
     "langchain-openai",

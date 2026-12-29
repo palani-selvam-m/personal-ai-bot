@@ -1,7 +1,11 @@
+import asyncio
+from uuid import UUID
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from assistant.domain.policies.access import SHARING_DEFAULTS, RequestType, Sharing
+from assistant.application.ports.requests import Member
+from assistant.domain.policies.access import MAX_TEXT, SHARING_DEFAULTS, RequestType, Sharing
 from assistant.interfaces.http.middleware.current_user import CurrentUser
 from assistant.interfaces.http.middleware.local_only import require_local
 
@@ -14,11 +18,7 @@ def require_onboarding(request: Request) -> None:
 router = APIRouter(
     prefix="/requests", dependencies=[Depends(require_onboarding), Depends(require_local)]
 )
-
-
-class NewRequest(BaseModel):
-    owner: str = Field(min_length=3, max_length=200)
-    request: RequestType
+_refreshing: set[asyncio.Task] = set()
 
 
 class Choice(BaseModel):
@@ -26,43 +26,74 @@ class Choice(BaseModel):
     choice: Sharing
 
 
-class Answer(BaseModel):
-    approve: bool
+class Decision(BaseModel):
+    send: bool
+    text: str = Field(default="", max_length=2 * MAX_TEXT)
+
+
+def _refresh_profile(request: Request, user: CurrentUser, now: bool = False) -> None:
+    """In the background: it reads the ERP, and nobody waits for it."""
+    work = request.app.state.container.profiles.refresh(user.identity, user.mcp, now)
+    task = asyncio.create_task(work)
+    _refreshing.add(task)
+    task.add_done_callback(_refreshing.discard)
+
+
+def _name(people: dict[str, Member], user_id: str) -> str:
+    person = people.get(user_id)
+    return (person and (person.name or person.email)) or "Someone"
 
 
 @router.get("")
-def overview(request: Request, user: CurrentUser) -> dict:
+async def overview(request: Request, user: CurrentUser) -> dict:
     """What waits for me, what I share, and who asked about me."""
-    store = request.app.state.container.request_store
-    chosen = store.sharing(user.email)
+    container = request.app.state.container
+    store = container.request_store
+    if not store.configured:
+        return {"configured": False, "pending": [], "sharing": {}, "log": []}
+    _refresh_profile(request, user)
+    chosen = await store.sharing(user.identity.id)
+    waiting = await store.waiting(user.identity.id)
+    log = await store.log_about(user.identity.id)
+    people = await store.people({r.requester for r in waiting} | {r["requester"] for r in log})
     return {
-        "pending": store.pending_for(user.email),
+        "configured": True,
+        "pending": [
+            {
+                "id": r.id,
+                "from": _name(people, r.requester),
+                "topics": r.topics,
+                "question": r.question,
+                "status": r.status,
+                "draft": r.draft,
+                "note": r.note,
+                "created_at": r.created_at,
+                "expires_at": r.expires_at,
+            }
+            for r in waiting
+        ],
         "sharing": {kind: chosen.get(kind, start) for kind, start in SHARING_DEFAULTS.items()},
-        "log": store.log_about(user.email),
+        "log": [
+            {**row, "requester": _name(people, row["requester"])} for row in log
+        ],
     }
 
 
 @router.put("/sharing", status_code=204)
-def save_sharing(body: Choice, request: Request, user: CurrentUser) -> None:
+async def save_sharing(body: Choice, request: Request, user: CurrentUser) -> None:
     if body.request not in SHARING_DEFAULTS:
         raise HTTPException(400, "That is not something you can share.")
-    request.app.state.container.request_store.save_sharing(user.email, body.request, body.choice)
-
-
-@router.post("")
-async def send(body: NewRequest, request: Request, user: CurrentUser) -> dict:
-    reply = await request.app.state.container.bot_requests.send(
-        user.email, body.owner, body.request
+    await request.app.state.container.request_store.save_sharing(
+        user.identity.id, body.request, body.choice
     )
-    return {"outcome": reply.outcome, "request_id": reply.request_id, "answer": reply.answer}
+    if body.choice is Sharing.ALLOW:
+        _refresh_profile(request, user, now=True)
+    else:  # what others are matched with must go at once
+        await request.app.state.container.profiles.refresh(user.identity, user.mcp, now=True)
 
 
 @router.post("/{request_id}", status_code=204)
-def resolve(request_id: int, body: Answer, request: Request, user: CurrentUser) -> None:
-    request.app.state.container.bot_requests.resolve(user.email, request_id, body.approve)
-
-
-@router.get("/{request_id}")
-async def collect(request_id: int, request: Request, user: CurrentUser) -> dict:
-    reply = await request.app.state.container.bot_requests.collect(user.email, request_id)
-    return {"outcome": reply.outcome, "request_id": reply.request_id, "answer": reply.answer}
+async def decide(request_id: UUID, body: Decision, request: Request, user: CurrentUser) -> None:
+    await request.app.state.container.orchestrator.decide(
+        user.identity.id, str(request_id), body.send, body.text
+    )

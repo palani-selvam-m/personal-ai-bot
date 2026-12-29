@@ -49,6 +49,7 @@ class AskRequest(BaseModel):
             "can_teach": local,
             "can_act": local,
             "can_follow_up": local,
+            "can_ask_people": local,
         }
 
 

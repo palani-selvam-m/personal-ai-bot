@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import {
   BotIcon,
   ChatIcon,
-  CopyIcon,
   MoonIcon,
   SidebarIcon,
   SunIcon,
@@ -11,20 +10,12 @@ import {
 import { apiDelete, apiGet, apiPut } from "../../shared/api/client.js";
 import { useSidebar, useTheme } from "../../shared/utils/useShell.js";
 
-const EMPTY = { people: [], tops: [], links: {}, teams: [] };
-const ROLES = { manager: "Manager", tl: "Team Lead", employee: "Member" };
-const ROLE_BADGES = { manager: "disconnected", tl: "connected", employee: "" };
-
-// Everyone under `email`, through every level, and `email` itself.
-function branch(links, email) {
-  const members = Object.keys(links).filter((member) => links[member] === email);
-  return [email, ...members.flatMap((member) => branch(links, member))];
-}
+const FIRST_ROLE = "tl"; // for someone placed at the top who has no role yet
 
 export default function Admin() {
-  const [data, setData] = useState(EMPTY);
+  const [data, setData] = useState(null);
   const [error, setError] = useState("");
-  const [over, setOver] = useState(null); // where a dragged person is: an email, or "" for the top
+  const [over, setOver] = useState(null); // where a dragged person is: an ID, or "" for the top
   const [picked, setPicked] = useState(""); // for placing by click, where dragging is not possible
   const [theme, toggleTheme] = useTheme();
   const [open, toggleSidebar] = useSidebar();
@@ -35,51 +26,68 @@ export default function Admin() {
     load();
   }, []);
 
-  async function change(path, body) {
+  const people = data?.people || [];
+  const roles = data?.roles || []; // highest first
+  const find = (id) => people.find((p) => p.id === id);
+  const rank = (role) => roles.findIndex((r) => r.id === role);
+  const team = (id) => people.filter((p) => p.reports_to === id);
+  const tops = people.filter((p) => p.role && !p.reports_to);
+  const waiting = people.filter((p) => !p.role);
+
+  async function change(work) {
     setError("");
+    setOver(null);
+    setPicked("");
     try {
-      await apiPut(path, body);
+      await work();
     } catch (e) {
       setError(e.message);
     }
     await load();
   }
 
-  // Puts a person, with their team, under `above`; "" makes them a lead at the top.
-  function place(email, above) {
-    setOver(null);
-    setPicked("");
-    if (!email || email === above) return;
-    if (above && branch(data.links, email).includes(above)) {
-      setError("A person cannot go under their own team.");
+  const save = (id, role, above) =>
+    change(() => apiPut(`/admin/chart/${id}`, { role, reports_to: above || null }));
+
+  // Puts a person under `above`, or at the top for "". Their team stays with them.
+  function place(id, above) {
+    const person = find(id);
+    if (!person || id === above) {
+      setOver(null);
+      setPicked("");
       return;
     }
-    const links = { ...data.links };
-    const tops = data.tops.filter((top) => top !== email);
-    delete links[email];
-    if (above) links[email] = above;
-    else tops.push(email);
-    change("/admin/chart", { tops, links });
+    let role = person.role || FIRST_ROLE;
+    if (above) {
+      const leader = rank(find(above).role);
+      if (!person.role || rank(role) <= leader) role = roles[leader + 1]?.id;
+      if (!role) {
+        setOver(null);
+        setError(`${find(above).name} is a ${roles[leader].name}, so nobody can report to them.`);
+        return;
+      }
+    }
+    save(id, role, above);
   }
 
-  function remove(email) {
-    const gone = branch(data.links, email);
-    const links = Object.fromEntries(
-      Object.entries(data.links).filter(([member]) => !gone.includes(member)),
-    );
-    change("/admin/chart", { tops: data.tops.filter((top) => top !== email), links });
+  function remove(id) {
+    const { name } = find(id);
+    const left = team(id).length;
+    const about = left
+      ? ` The ${left === 1 ? "person" : `${left} people`} reporting to them will have nobody above.`
+      : "";
+    if (window.confirm(`Take ${name} off the chart?${about}`)) {
+      change(() => apiDelete(`/admin/chart/${id}`));
+    } else {
+      setOver(null);
+    }
   }
 
-  const nameOf = (email) => data.people.find((p) => p.email === email)?.name || email;
-  const placed = new Set([...data.tops, ...Object.keys(data.links)]);
-  const waiting = data.people.filter((p) => !placed.has(p.email));
-  const json = JSON.stringify(data.teams, null, 2);
-
-  const dragged = (email) => ({
+  const dragged = (id) => ({
     draggable: true,
     onDragStart: (e) => {
       e.stopPropagation();
-      e.dataTransfer.setData("text/plain", email);
+      e.dataTransfer.setData("text/plain", id);
     },
   });
   const target = (above) => ({
@@ -97,23 +105,30 @@ export default function Admin() {
     onClick: (e) => {
       e.stopPropagation();
       if (picked) place(picked, above);
+      else setPicked(above);
     },
   });
+  const about = (p) => [p.title, p.employee_id].filter(Boolean).join(" · ");
 
-  function node({ email, role, members }) {
+  function node(person) {
+    const { id, name, role, active } = person;
+    const members = team(id);
     return (
-      <li key={email}>
-        <div className={`person${over === email ? " over" : ""}`} {...dragged(email)}
-          {...target(email)}>
+      <li key={id}>
+        <div className={`person${over === id || picked === id ? " over" : ""}`} {...dragged(id)}
+          {...target(id)}>
           <span className="logo small"><BotIcon /></span>
           <span className="card-title">
-            {nameOf(email)}
-            <small>{nameOf(email) === email ? "bot" : email}</small>
+            {name}
+            <small>{about(person)}</small>
           </span>
-          <span className={`badge ${ROLE_BADGES[role]}`}>{ROLES[role]}</span>
-          <button className="icon-button" onClick={(e) => { e.stopPropagation(); remove(email); }}
-            aria-label={`Remove ${nameOf(email)} and their team from the chart`}
-            title="Remove from the chart">
+          {!active && <span className="badge disconnected">Not active</span>}
+          <select value={role} aria-label={`Role of ${name}`} onClick={(e) => e.stopPropagation()}
+            onChange={(e) => save(id, e.target.value, person.reports_to)}>
+            {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+          </select>
+          <button className="icon-button" onClick={(e) => { e.stopPropagation(); remove(id); }}
+            aria-label={`Take ${name} off the chart`} title="Take off the chart">
             <TrashIcon />
           </button>
         </div>
@@ -127,34 +142,39 @@ export default function Admin() {
       <aside className="sidebar" id="sidebar">
         <div className="sidebar-inner" onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
-            const email = e.dataTransfer.getData("text/plain");
-            if (placed.has(email)) remove(email);
+            e.preventDefault();
+            const id = e.dataTransfer.getData("text/plain");
+            if (find(id)?.role) remove(id);
           }}>
           <div className="brand">
             <span className="logo"><BotIcon /></span>
             <div>
               <h1>TL Agent</h1>
-              <p>Team setup</p>
+              <p>Team chart</p>
             </div>
           </div>
-          <section className="connections">
-            <div className="section-title">
-              <h2>Bots not placed ({waiting.length})</h2>
-            </div>
-            {waiting.map((p) => (
-              <button key={p.email} className={`person${picked === p.email ? " over" : ""}`}
-                {...dragged(p.email)} aria-pressed={picked === p.email}
-                onClick={() => setPicked(picked === p.email ? "" : p.email)}>
-                <span className="logo small"><BotIcon /></span>
-                <span className="card-title">
-                  {p.name}
-                  <small>{p.email}</small>
-                </span>
-                <span className="badge">Test</span>
-              </button>
-            ))}
-            {waiting.length === 0 && <p className="muted">Everyone is on the chart.</p>}
-          </section>
+          {data?.configured && (
+            <section className="connections">
+              <div className="section-title">
+                <h2>Not placed ({waiting.length})</h2>
+              </div>
+              {waiting.map((p) => (
+                <button key={p.id} className={`person${picked === p.id ? " over" : ""}`}
+                  {...dragged(p.id)} aria-pressed={picked === p.id}
+                  onClick={() => setPicked(picked === p.id ? "" : p.id)}>
+                  <span className="logo small"><BotIcon /></span>
+                  <span className="card-title">
+                    {p.name}
+                    <small>{about(p)}</small>
+                  </span>
+                </button>
+              ))}
+              <p className="muted">
+                {waiting.length === 0 && "Everyone is on the chart. "}
+                People appear here once they have signed in and the ERP has confirmed them.
+              </p>
+            </section>
+          )}
         </div>
       </aside>
       <div className="backdrop" onClick={toggleSidebar} aria-hidden="true" />
@@ -176,29 +196,26 @@ export default function Admin() {
             <div>
               <h2>Team chart</h2>
               <p className="muted">
-                Drag a bot onto a Manager to make them a Team Lead, or onto a Team Lead to add
-                them to that team. Or click a bot, then click where it goes.
+                Drag someone onto the person they report to, or click them and then that person.
+                Everyone above can ask about the work of the people below them. Each change is
+                saved at once, with your name.
               </p>
             </div>
             {error && <p className="notice error" role="alert">{error}</p>}
-            <ul className="chart">{data.teams.map(node)}</ul>
-            <div className={`drop-top${over === "" ? " over" : ""}`} {...target("")}>
-              Drop here to add a Manager
-            </div>
-            <button onClick={async () => {
-              setError("");
-              await apiDelete("/admin/chart").catch((e) => setError(e.message));
-              load();
-            }}>
-              Reset to the sample team
-            </button>
-            <details>
-              <summary>Chart as JSON</summary>
-              <button onClick={() => navigator.clipboard.writeText(json)}>
-                <CopyIcon /> Copy
-              </button>
-              <pre className="chart-json">{json}</pre>
-            </details>
+            {data && !data.configured && (
+              <p className="notice">
+                The team chart needs sign-in and a database. Set ONBOARDING_ENABLED and
+                DATABASE_URL in .env, then restart.
+              </p>
+            )}
+            {data?.configured && (
+              <>
+                <ul className="chart">{tops.map(node)}</ul>
+                <div className={`drop-top${over === "" ? " over" : ""}`} {...target("")}>
+                  Drop here for someone with nobody above them
+                </div>
+              </>
+            )}
           </div>
         </div>
       </div>

@@ -19,11 +19,21 @@ from assistant.application.ports.jobs import (
     Refused,
     SummaryPort,
 )
+from assistant.application.ports.requests import Reply
 from assistant.domain.entities.answer import Answer
 from assistant.domain.entities.conversation import SavedMessage
-from assistant.domain.entities.job import Ask, Job, JobMessage, Person, Schedule, Watch
+from assistant.domain.entities.job import (
+    Ask,
+    Colleague,
+    Job,
+    JobMessage,
+    Person,
+    Schedule,
+    Watch,
+)
 from assistant.domain.errors import DomainError
 from assistant.domain.policies.jobs import (
+    CHECK_COLLEAGUE,
     CHECK_RECORD,
     CHECK_REPLIES,
     REMINDER_GAP,
@@ -41,7 +51,7 @@ class RunEveryonesJobs:
     """Runs each job as the user who started it, with only that user's data and connections."""
 
     def __init__(
-        self, registry: JobRegistryPort, jobs_of: Callable[[str], "RunJobs | None"]
+        self, registry: JobRegistryPort, jobs_of: Callable[[str], Awaitable["RunJobs | None"]]
     ) -> None:
         self._registry = registry
         self._jobs_of = jobs_of  # None for someone who cannot use the app at the moment
@@ -56,7 +66,7 @@ class RunEveryonesJobs:
 
     async def _find(self, job_id: str) -> "RunJobs | None":
         owner = await self._registry.owner(job_id)
-        return self._jobs_of(owner) if owner else None
+        return await self._jobs_of(owner) if owner else None
 
 
 class RunJobs:
@@ -69,6 +79,8 @@ class RunJobs:
         ask: Callable[..., Awaitable[Answer]],
         conversations: ConversationPort,
         zone: tzinfo,
+        ask_owner: Callable[[Job], Awaitable[Reply]] | None = None,
+        withdraw: Callable[[Job], Awaitable[None]] | None = None,
     ) -> None:
         self._store = store
         self._messenger = messenger
@@ -77,6 +89,8 @@ class RunJobs:
         self._ask = ask
         self._conversations = conversations
         self._zone = zone
+        self._ask_owner = ask_owner  # puts a question to another person, once
+        self._withdraw = withdraw
 
     async def step(self, job_id: str, now: datetime) -> datetime | None:
         """Does what is due. Returns when to look again, or None if the job is over."""
@@ -88,6 +102,8 @@ class RunJobs:
             return await self._watch(job, job.details, now)
         if isinstance(job.details, Ask):
             return await self._follow_up(job, job.details, now)
+        if isinstance(job.details, Colleague) and self._ask_owner:
+            return await self._await_colleague(job, job.details, now)
         return None
 
     async def run_schedule(self, job_id: str, now: datetime) -> None:
@@ -139,6 +155,34 @@ class RunJobs:
         else:
             await self._store.note(job.id, f"{spoken_time(now)}: still in {state}")
             return min(now + CHECK_RECORD, watch.until)
+        return None
+
+    # Waiting for another person's answer
+
+    async def _await_colleague(
+        self, job: Job, asked: Colleague, now: datetime
+    ) -> datetime | None:
+        try:
+            reply = await self._ask_owner(job)  # asks the first time, and then only looks
+        except Exception as error:
+            if now >= asked.deadline + KEEP_TRYING:
+                await self._finish(
+                    job, "failed", f"{asked.person} could not be asked. {_text(error)}"
+                )
+                return None
+            await self._store.note(job.id, f"{spoken_time(now)}: problem. {_text(error)}")
+            return now + CHECK_COLLEAGUE
+        if reply.state == "waiting":
+            await self._store.note(job.id, f"Waiting for {asked.person}")
+            return now + CHECK_COLLEAGUE
+        if reply.state == "answered":
+            await self._finish(job, "done", f"{asked.person} answered:\n\n{reply.text}")
+        else:
+            await self._finish(job, "failed", f"No answer from {asked.person}. {reply.text}")
+        try:
+            await self._withdraw(job)  # picked up, so their side need not keep it
+        except Exception as error:
+            logging.getLogger("assistant").warning("An answer was not cleared: %s", error)
         return None
 
     # Asking people

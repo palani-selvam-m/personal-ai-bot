@@ -1,3 +1,4 @@
+import asyncio
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -5,11 +6,13 @@ from fastapi.responses import RedirectResponse
 
 from assistant.domain.errors import DomainError
 from assistant.interfaces.http.middleware.current_user import (
+    LOGIN_COOKIE,
     SESSION_COOKIE,
-    STATE_COOKIE,
     CurrentUser,
-    signed_in_email,
+    may_edit_chart,
     start_session,
+    tie_to_browser,
+    visitor,
 )
 from assistant.interfaces.http.middleware.local_only import require_local
 
@@ -18,49 +21,75 @@ local = [Depends(require_local)]
 
 
 @router.get("/me")
-def me(request: Request, response: Response) -> dict:
-    enabled = request.app.state.container.settings.onboarding_enabled
-    email = signed_in_email(request) if enabled else None
-    if email:
-        start_session(response, request, email)
-    done = bool(email) and request.app.state.container.database.setup_done(email)
-    return {"enabled": enabled, "email": email, "setup_done": done}
+async def me(request: Request, response: Response) -> dict:
+    """`step`: what comes next, "sign_in", "confirm" or "ready"."""
+    container = request.app.state.container
+    nobody = {
+        "enabled": container.settings.onboarding_enabled,
+        "microsoft": container.microsoft.configured,
+        "step": "sign_in",
+        "email": None,
+        "name": "",
+        "employee_id": "",
+        "logins": [],
+        "setup_done": False,
+        "may_edit_chart": False,
+    }
+    if not container.settings.onboarding_enabled:
+        return {**nobody, "step": "ready"}
+    who = await visitor(request)
+    if who.login:
+        return {**nobody, "step": "confirm", "email": who.login.email}
+    if not who.user:
+        return nobody
+    user = who.user
+    known = {"email": user.email, "name": user.name}
+    if not user.ready:
+        return {**nobody, **known, "step": "confirm"}
+    start_session(response, request, user.id)
+    return {
+        **nobody,
+        **known,
+        "step": "ready",
+        "employee_id": user.employee_id,
+        "logins": await asyncio.to_thread(container.vault.logins, user.id),
+        "setup_done": user.setup_done,
+        "may_edit_chart": may_edit_chart(container.settings, user),
+    }
 
 
 @router.get("/google/start", dependencies=local)
 def google_start(request: Request, email: str = "") -> RedirectResponse:
-    container = request.app.state.container
-    if not container.settings.onboarding_enabled:
-        raise HTTPException(404)
-    url, state = container.login.start(email.strip())
-    response = RedirectResponse(url)
-    # Ties the answer from Google to this browser.
-    response.set_cookie(STATE_COOKIE, state, max_age=600, httponly=True, samesite="lax")
-    return response
+    return _start(request, request.app.state.container.login, email)
 
 
 @router.get("/microsoft/start", dependencies=local)
 def microsoft_start(request: Request, email: str = "") -> RedirectResponse:
+    return _start(request, request.app.state.container.microsoft_login, email)
+
+
+def _start(request: Request, login, email: str) -> RedirectResponse:
     container = request.app.state.container
     if not container.settings.onboarding_enabled:
         raise HTTPException(404)
     try:
-        url, state = container.microsoft_login.start(email.strip())
+        url, state = login.start(email.strip())
     except DomainError as error:
         home = container.settings.frontend_origin
         return RedirectResponse(f"{home}/?{urlencode({'error': str(error)})}")
     response = RedirectResponse(url)
-    response.set_cookie(STATE_COOKIE, state, max_age=600, httponly=True, samesite="lax")
+    tie_to_browser(response, state)
     return response
 
 
 @router.put("/setup", status_code=204, dependencies=local)
 def finish_setup(request: Request, user: CurrentUser) -> None:
-    if not user.email:  # onboarding is off
+    if not user.identity.employee_id:  # onboarding is off
         raise HTTPException(404)
-    request.app.state.container.database.finish_setup(user.email)
+    request.app.state.container.vault.finish_setup(user.identity.id)
 
 
 @router.post("/logout", status_code=204, dependencies=local)
 def logout(response: Response) -> None:
     response.delete_cookie(SESSION_COOKIE)
+    response.delete_cookie(LOGIN_COOKIE)

@@ -12,7 +12,7 @@ DESCRIPTIONS = {
 
 
 class JevRouter:
-    """Asks Jev which sources a question needs."""
+    """Asks Jev how well each choice fits a question: sources, or people."""
 
     def __init__(
         self, api_key: str, model: str, transport: httpx.AsyncBaseTransport | None = None
@@ -26,16 +26,22 @@ class JevRouter:
         return bool(self._api_key)
 
     async def choose(self, question: str, sources: list[str]) -> list[str]:
+        scores = await self.score(
+            question,
+            {
+                name: "Would this source help answer the question? "
+                f"The {name} source holds: {DESCRIPTIONS[name]}."
+                for name in sources
+            },
+        )
+        return [name for name in sources if scores[name] >= THRESHOLD] or sources
+
+    async def score(self, state: str, questions: dict[str, str]) -> dict[str, float]:
         payload = {
             "model": self._model,
-            "state": question,
+            "state": state,
             "questions": {
-                name: {
-                    "type": "noul",
-                    "instructions": "Would this source help answer the question? "
-                    f"The {name} source holds: {DESCRIPTIONS[name]}.",
-                }
-                for name in sources
+                key: {"type": "noul", "instructions": text} for key, text in questions.items()
             },
         }
         async with httpx.AsyncClient(transport=self._transport, timeout=10) as client:
@@ -44,5 +50,4 @@ class JevRouter:
             )
             response.raise_for_status()
         answers = response.json()["answers"]
-        chosen = [name for name in sources if answers[name]["noul"] >= THRESHOLD]
-        return chosen or sources
+        return {key: float(answers[key]["noul"]) for key in questions}

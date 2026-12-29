@@ -54,7 +54,18 @@ class Schedule:
     time: str  # "10:00", in the user's time zone
 
 
-Details = Ask | Watch | Schedule
+@dataclass(frozen=True)
+class Colleague:
+    """Puts a question to another person, whose assistant drafts an answer for them to send."""
+
+    person: str
+    user_id: str
+    question: str
+    topics: list[str]  # where to look; they decide on each of these
+    deadline: datetime
+
+
+Details = Ask | Watch | Schedule | Colleague
 
 
 @dataclass(frozen=True)

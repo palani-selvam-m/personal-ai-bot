@@ -5,6 +5,7 @@ from google.oauth2 import id_token
 from google_auth_oauthlib.flow import Flow
 
 from assistant.config import Settings
+from assistant.domain.entities.identity import Login
 from assistant.domain.errors import DomainError
 from assistant.infrastructure.security.connection_config import ConnectionConfig
 from assistant.infrastructure.sources.google_flow import google_flow
@@ -29,8 +30,8 @@ class GoogleLogin:
     def pending(self, state: str) -> bool:
         return state in self._pending
 
-    def finish(self, state: str, code: str) -> str:
-        """Returns the email address Google vouches for."""
+    def finish(self, state: str, code: str) -> Login:
+        """Returns the account Google vouches for."""
         flow = self._pending.pop(state, None)
         if flow is None:
             raise DomainError("Unknown or expired sign-in attempt. Start again.")
@@ -43,4 +44,4 @@ class GoogleLogin:
         )
         if not claims.get("email_verified"):
             raise DomainError("Google has not verified that email address.")
-        return claims["email"].lower()
+        return Login("google", claims["sub"], claims["email"].lower())

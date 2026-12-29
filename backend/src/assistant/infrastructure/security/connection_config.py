@@ -2,6 +2,8 @@ from assistant.config import Settings
 from assistant.domain.errors import DomainError
 from assistant.infrastructure.security.token_store import TokenStore
 
+NOT_HERE = "This is the same for everyone, so it is set in .env by the person running the app."
+
 
 class ConnectionConfig:
     """Connection details entered in the UI (stored encrypted), falling back to .env."""
@@ -67,10 +69,33 @@ class ConnectionConfig:
 
 
 class UserConnectionConfig(ConnectionConfig):
-    """The same server settings, without the fixed ERP token.
+    """The same servers, without the fixed ERP token, and with the ERP tools this user chose.
 
     A fixed token is one ERP account, so sharing it would show every user that account's data.
     """
 
+    def __init__(self, settings: Settings, store: TokenStore, own: TokenStore) -> None:
+        super().__init__(settings, store)
+        self._own = own
+
     def erp(self) -> dict:
-        return {**super().erp(), "token": ""}
+        erp = {**super().erp(), "token": ""}
+        chosen = self._own.load("erp_tools")
+        # The choice was made for one server.
+        if chosen and chosen["url"] == erp["url"]:
+            erp["allowed"] = chosen["allowed"]
+        return erp
+
+    def save_erp_tools(self, names: list[str]) -> None:
+        self._own.save("erp_tools", {"url": self.erp()["url"], "allowed": sorted(set(names))})
+
+    # The servers belong to everyone. A false ERP could even confirm a false identity.
+
+    def save_erp(self, url: str, token: str) -> None:
+        raise DomainError(NOT_HERE)
+
+    def save_google(self, client_id: str, client_secret: str) -> None:
+        raise DomainError(NOT_HERE)
+
+    def delete_erp(self) -> None:
+        raise DomainError(NOT_HERE)

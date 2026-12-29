@@ -48,6 +48,7 @@ from assistant.infrastructure.security.connection_config import (
     ConnectionConfig,
     UserConnectionConfig,
 )
+from assistant.infrastructure.security.desktop_links import DesktopLinks
 from assistant.infrastructure.security.knowledge_keys import KnowledgeKeys
 from assistant.infrastructure.security.sessions import Sessions
 from assistant.infrastructure.security.token_store import TokenStore
@@ -97,6 +98,7 @@ class Container(Assistant):
     scheduler: Scheduler
     config: ConnectionConfig
     sessions: Sessions
+    desktop_links: DesktopLinks
     login: GoogleLogin
     microsoft: MicrosoftClient
     microsoft_login: MicrosoftLogin
@@ -341,6 +343,7 @@ def build_container(settings: Settings | None = None) -> Container:
         scheduler=scheduler,
         config=config,
         sessions=Sessions(store),
+        desktop_links=DesktopLinks(),
         login=GoogleLogin(settings, config),
         microsoft=microsoft,
         microsoft_login=MicrosoftLogin(microsoft),

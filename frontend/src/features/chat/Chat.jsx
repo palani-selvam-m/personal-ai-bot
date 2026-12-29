@@ -104,6 +104,7 @@ export default function Chat({
   onAction,
   jobs,
   busyRef,
+  onBusy,
   shown,
   userName,
   sources,
@@ -123,6 +124,7 @@ export default function Chat({
   const input = useRef(null);
 
   useEffect(() => () => running.current?.abort(), []);
+  useEffect(() => onBusy(busy), [busy, onBusy]);
 
   // The box grows with the text, up to the max-height set in the CSS. It has no size while hidden.
   useLayoutEffect(() => {

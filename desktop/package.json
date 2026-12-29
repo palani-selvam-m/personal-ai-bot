@@ -1,0 +1,16 @@
+{
+  "name": "tl-agent-desktop",
+  "productName": "Work Agent",
+  "description": "The floating assistant: a robot over all apps that opens the web app",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2"
+  }
+}

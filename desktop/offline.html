@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+  <title>Work Agent</title>
+  <style>
+    body { margin: 0; height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 14px; font: 14px "Segoe UI", system-ui, sans-serif; text-align: center; color: #181311; background: #faf8f6;
+      -webkit-app-region: drag; user-select: none; }
+    p { margin: 0; max-width: 280px; line-height: 1.5; }
+    svg { width: 84px; height: 84px; }
+    button { font: inherit; padding: 7px 16px; border: 1px solid #d5c8bd; border-radius: 10px; background: #fff; cursor: pointer;
+      -webkit-app-region: no-drag; }
+    .robot { background: transparent; cursor: pointer; -webkit-app-region: no-drag; justify-content: flex-end; gap: 6px; }
+    .robot svg { filter: grayscale(0.7); }
+    .robot p { font-size: 12px; padding: 3px 10px; border-radius: 99px; background: #fff; border: 1px solid #d5c8bd; order: -1; }
+    .robot button { display: none; }
+    @media (prefers-color-scheme: dark) {
+      body { background: #0d0e12; color: #f2f3f7; }
+      button, .robot p { background: #15171e; color: #f2f3f7; border-color: #383e52; }
+      .robot { background: transparent; }
+    }
+  </style>
+  <body>
+    <svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
+      <path d="M32 5 54 17.5v29L32 59 10 46.5v-29L32 5Z" fill="#f23f29" />
+      <rect x="16" y="25" width="32" height="19" rx="7" fill="#121011" stroke="#ff9e7d" />
+      <path d="M22 34h6M36 34h6M29 39.500h6" stroke="#ff7a45" stroke-width="2.200" stroke-linecap="round" />
+    </svg>
+    <p>I can't reach the app right now. I keep trying, so you can leave this open.</p>
+    <button>Close</button>
+    <script>
+      if (location.hash === "#robot") {
+        document.body.className = "robot";
+        document.querySelector("p").textContent = "Can't reach the app";
+        document.body.onclick = () => window.desktop.do("toggle");
+        document.body.oncontextmenu = () => window.desktop.do("menu");
+        window.desktop.do("hover", true);
+      } else {
+        document.querySelector("button").onclick = () => window.desktop.do("close");
+      }
+    </script>
+  </body>
+</html>

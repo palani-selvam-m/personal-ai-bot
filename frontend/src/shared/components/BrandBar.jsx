@@ -2,7 +2,7 @@ import { THEMES } from "../utils/useShell.js";
 import { RobotFace } from "./Robot.jsx";
 
 // The dark bar at the top of every page, also before signing in.
-export default function BrandBar({ name, company, theme, onTheme }) {
+export default function BrandBar({ name, company, theme, onTheme, children }) {
   return (
     <div className="brandbar">
       <span className="mark"><RobotFace alive /></span>
@@ -17,6 +17,7 @@ export default function BrandBar({ name, company, theme, onTheme }) {
           </button>
         ))}
       </div>
+      {children}
     </div>
   );
 }

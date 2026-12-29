@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
+import AllowPage from "../features/desktop/AllowPage.jsx";
+import DesktopSignIn from "../features/desktop/DesktopSignIn.jsx";
+import { readLink } from "../features/desktop/link.js";
+import RobotWindow from "../features/desktop/RobotWindow.jsx";
 import Setup from "../features/setup/Setup.jsx";
 import { apiGet, apiPost, apiPut } from "../shared/api/client.js";
+import { agentName } from "../shared/utils/agentName.js";
+import { desktop } from "../shared/utils/desktop.js";
 import { useTheme } from "../shared/utils/useShell.js";
 import Shell from "./Shell.jsx";
 import "./tokens.css";
@@ -16,7 +22,16 @@ const SIGN_IN_ERROR = new URLSearchParams(window.location.search).get("error");
 const CONNECTED = new URLSearchParams(window.location.search).has("connected");
 if (CONNECTED) window.close();
 
+// The floating assistant asks to be signed in.
+const LINK = desktop ? null : readLink();
+
+if (desktop) document.documentElement.classList.add("in-desktop");
+
 export default function App() {
+  return desktop && window.location.pathname === "/robot" ? <RobotWindow /> : <Main />;
+}
+
+function Main() {
   const [me, setMe] = useState(null);
   const [done, setDone] = useState(false);
   const [error, setError] = useState(SIGN_IN_ERROR || "");
@@ -31,6 +46,12 @@ export default function App() {
       })
       .catch((e) => setError(e.message));
   }, []);
+
+  // In the floating assistant the setup page is not needed: the browser had it.
+  const ready = me && (!me.enabled || (me.step === "ready" && (done || desktop !== null)));
+  useEffect(() => {
+    if (me) desktop?.report({ signedIn: ready, agent: agentName(me.role), theme });
+  }, [me, ready, theme]);
 
   // The user's own place on the team chart may have changed. If not known, the old one stays.
   const refreshMe = useCallback(() => apiGet("/auth/me").then(setMe).catch(() => {}), []);
@@ -57,7 +78,10 @@ export default function App() {
     );
   }
   const look = { theme, onTheme: setTheme };
-  if (me.enabled && !(me.step === "ready" && done))
+  if (LINK && me.enabled && me.step === "ready")
+    return <AllowPage me={me} link={LINK} look={look} onSignOut={signOut} />;
+  if (desktop && !ready) return <DesktopSignIn />;
+  if (!ready)
     return <Setup me={me} error={error} look={look} onSignOut={signOut} onDone={finishSetup} />;
   return (
     <Shell me={me} look={look} error={error} onCloseError={() => setError("")}

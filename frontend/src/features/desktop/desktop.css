@@ -1,0 +1,56 @@
+/* The floating assistant: the robot's window, the small chat and the sign-in. */
+html.robot-page, .robot-page body { background: transparent; overflow: hidden; user-select: none; }
+.floating-stage { height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
+.floating-says { max-width: 96%; margin-bottom: calc(5px * var(--scale)); padding: 0.28rem 0.75rem; border-radius: 99px;
+  background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--brand-500);
+  font-size: calc(0.6rem + 0.2rem * var(--scale)); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  pointer-events: none; animation: rise 0.25s ease both; }
+.floating { position: relative; }
+.floating-robot, .floating-robot:hover { display: block; padding: 0; border: 0; border-radius: 40px; background: none;
+  cursor: grab; touch-action: none; }
+.floating-robot:active { cursor: grabbing; }
+.floating-buttons { position: absolute; top: 4%; left: -4px; display: flex; flex-direction: column; gap: 4px; }
+.floating-buttons button { width: 26px; height: 26px; padding: 0; border-radius: 50%; box-shadow: var(--shadow); }
+.floating-robot > svg:not(.line-icon) { display: block; width: calc(144px * var(--scale)); height: calc(152px * var(--scale));
+  overflow: visible; }
+.floating-robot > svg svg:not(.line-icon) { width: 23px; height: 26.6px; }
+.floating .count { position: absolute; pointer-events: none; top: 6%; right: 8%; min-width: 24px; height: 24px; border-radius: 99px;
+  border: 2px solid #fff; font-size: 0.78rem; }
+.floating.busy .robot-float { animation-duration: 1.3s; }
+.floating.busy .robot-eyes { animation: floating-look 1.6s ease-in-out infinite; }
+.floating.offline .floating-robot > svg { filter: grayscale(0.75); }
+@keyframes floating-look { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+
+/* The brand bar moves the window; the buttons in it do not. */
+.in-desktop .brandbar { -webkit-app-region: drag; user-select: none; }
+.in-desktop .brandbar button { -webkit-app-region: no-drag; }
+.brandbar .tool-btn { color: #d8d5d3; }
+.brandbar .tool-btn:hover { background: rgb(255 255 255 / 14%); color: #fff; }
+.brandbar.small { height: 44px; padding: 0 0.5rem 0 0.75rem; gap: 0.3rem; }
+.brandbar.small strong { margin-left: 0.3rem; overflow: hidden; text-overflow: ellipsis; }
+.brandbar.small .pill { padding: 0 0.5rem 0 0.35rem; }
+.window-buttons { display: flex; gap: 2px; margin: 0 -0.6rem 0 0.4rem; }
+
+/* The small chat: the same chat with less around it. */
+.app.small .shell { grid-template-columns: minmax(0, 1fr); }
+.app.small .workspace { grid-column: 1; }
+.app.small .scroll { padding: 1rem 0.85rem; }
+.app.small .welcome { padding-top: 0.4rem; }
+.app.small .welcome h1 { font-size: 1.25rem; margin: 0.7rem 0 0; }
+.app.small .welcome > p:not(.notice) { display: none; }
+.app.small .suggestions { grid-template-columns: 1fr; gap: 0.6rem; margin-top: 1.1rem; }
+.app.small .suggestions button, .app.small .suggestions .placeholder { min-height: 0; height: 58px; }
+.app.small .turn.bot { grid-template-columns: minmax(0, 1fr); }
+.app.small .turn.bot > .speaker { display: none; }
+.app.small .turn.bot > .msg-tools { grid-column: 1; }
+.app.small .composer-foot > :not(:last-child) { display: none; }
+.app.small .approval footer > :first-child { flex: 1 0 100%; }
+.app.small .scroll { scrollbar-width: thin; }
+
+.setup.desktop-sign-in { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.9rem;
+  padding: 1.5rem; text-align: center; }
+.desktop-sign-in h1 { font-size: 1.3rem; }
+.desktop-sign-in p { max-width: 19rem; color: var(--text-secondary); line-height: 1.55; }
+.setup.allow { display: grid; place-items: center; padding: 1.5rem; }
+.allow .card { width: min(440px, 100%); display: flex; flex-direction: column; gap: 0.9rem; padding: 1.75rem; }
+.allow h1 { font-size: 1.35rem; }

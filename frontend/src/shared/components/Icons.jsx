@@ -292,3 +292,27 @@ export const LockIcon = () => (
     <path d="M8 11V8a4 4 0 0 1 8 0v3" />
   </Line>
 );
+
+export const ExpandIcon = () => (
+  <Line>
+    <path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" />
+  </Line>
+);
+
+export const ShrinkIcon = () => (
+  <Line>
+    <path d="M20 10h-6V4M14 10l6-6M4 14h6v6M10 14l-6 6" />
+  </Line>
+);
+
+export const MinusIcon = () => (
+  <Line>
+    <path d="M6 12h12" />
+  </Line>
+);
+
+export const SquareIcon = () => (
+  <Line>
+    <rect x="6" y="6" width="12" height="12" rx="2" />
+  </Line>
+);

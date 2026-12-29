@@ -4,6 +4,7 @@ import { useActions } from "../features/actions/useActions.js";
 import Chat from "../features/chat/Chat.jsx";
 import Connections from "../features/connections/Connections.jsx";
 import { sourcesOf, useConnections } from "../features/connections/useConnections.js";
+import GetRobot, { canGetRobot } from "../features/desktop/GetRobot.jsx";
 import SmallBar from "../features/desktop/SmallBar.jsx";
 import WindowButtons from "../features/desktop/WindowButtons.jsx";
 import { useJobs } from "../features/jobs/useJobs.js";
@@ -37,6 +38,8 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
   const onAnswer = useCallback(() => setAnswers((n) => n + 1), []);
   const onMemory = useCallback(() => setTaught((n) => n + 1), []);
   const [answering, setAnswering] = useState(false);
+  const [robotShown, setRobotShown] = useState(false);
+  const onRobot = canGetRobot(me) ? () => setRobotShown(true) : null;
   const busy = useRef(false); // whether an answer is being written in the open chat
 
   // A chat gets a new version when messages were added to it from outside, which shows it afresh.
@@ -110,6 +113,7 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
       ) : (
         <BrandBar name={agent} company={me.company} {...look}>{view && <WindowButtons />}</BrandBar>
       )}
+      {robotShown && <GetRobot onClose={() => setRobotShown(false)} />}
       <div className={`shell${open ? " open" : ""}`}>
         {!small && (
           <Rail
@@ -119,6 +123,7 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
             go={show}
             counts={{ waiting, memories: memories.items.length, sources }}
             history={{ version: answers, current: chat.id, marked, onOpen: openChat, onNew: startChat }}
+            onRobot={onRobot}
             onSignOut={onSignOut}
           />
         )}
@@ -146,6 +151,7 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
               jobs={jobs}
               busyRef={busy}
               onBusy={setAnswering}
+              onRobot={onRobot}
               userName={name}
               sources={sources}
               rules={rules}

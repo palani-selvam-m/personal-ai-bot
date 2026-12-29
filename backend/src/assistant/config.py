@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     frontend_origin: str = "http://localhost:5173"
     company_name: str = ""  # shown at the top of the page
     data_dir: Path = BACKEND_DIR / "data"
+    # The floating robot for colleagues, made with "npm run build" in desktop/.
+    installer: Path = ROOT_DIR / "desktop/dist/Work-Agent-Setup.exe"
     # Google sign-in, the setup page and per-user connections. Off: one user, no login.
     onboarding_enabled: bool = False
     # Who may open the team chart: ERP emails, comma separated. Empty: everyone who is signed in.

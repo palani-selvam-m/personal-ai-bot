@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from assistant.interfaces.http.middleware.current_user import CurrentUser, start_session
@@ -33,3 +34,11 @@ async def claim(body: Claim, request: Request, response: Response) -> None:
     if not user or not user.ready:
         raise HTTPException(403, "This permission is no longer valid. Please try again.")
     start_session(response, request, user.id)
+
+
+@router.get("/installer")
+def installer(request: Request, _: CurrentUser) -> FileResponse:
+    file = request.app.state.container.settings.installer
+    if not file.is_file():
+        raise HTTPException(404, "The floating robot is not available yet.")
+    return FileResponse(file, filename=file.name, media_type="application/octet-stream")

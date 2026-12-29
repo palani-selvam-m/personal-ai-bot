@@ -199,6 +199,9 @@ export class Windows {
       if (typeof note === "string") news.note = note.slice(0, 60);
     }
     this.change(news);
+    // Right after installing, the next step should not have to be found.
+    if (signedIn === false && !this.settings.get("met")) this.open();
+    if (typeof signedIn === "boolean") this.settings.set("met", true);
   }
 
   #chatSeen() {

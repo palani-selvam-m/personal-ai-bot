@@ -79,3 +79,19 @@ def test_two_people_do_not_mix():
     second = links.allow("second", challenge_of(OTHER))
     assert links.claim(second, OTHER) == "second"
     assert links.claim(first, SECRET) == "first"
+
+
+def test_the_installer_is_for_signed_in_people(tmp_path):
+    file = tmp_path / "Work-Agent-Setup.exe"
+    container, client = make(tmp_path, installer=file)
+    path = "/api/auth/desktop/installer"
+    assert client.get(path).status_code == 401
+    sign_in(container, client, "tl@example.com")
+    assert client.get("/api/auth/me").json()["desktop_app"] is False
+    assert client.get(path).status_code == 404
+
+    file.write_bytes(b"MZ")
+    assert client.get("/api/auth/me").json()["desktop_app"] is True
+    found = client.get(path)
+    assert found.content == b"MZ"
+    assert "Work-Agent-Setup.exe" in found.headers["content-disposition"]

@@ -18,6 +18,7 @@ import PageLink from "../../shared/components/PageLink.jsx";
 import Robot, { RobotFace } from "../../shared/components/Robot.jsx";
 import ActionCard from "../actions/ActionCard.jsx";
 import ChatJobs from "../jobs/ChatJobs.jsx";
+import { RobotOffer } from "../desktop/GetRobot.jsx";
 import Learned from "../memory/Learned.jsx";
 import Message, { MARKDOWN } from "./Message.jsx";
 import "./chat.css";
@@ -105,6 +106,7 @@ export default function Chat({
   jobs,
   busyRef,
   onBusy,
+  onRobot,
   shown,
   userName,
   sources,
@@ -266,6 +268,7 @@ export default function Chat({
                   </button>
                 ))}
               </div>
+              {onRobot && <RobotOffer onOpen={onRobot} />}
             </div>
           )}
           {messages.map((m, i) => (

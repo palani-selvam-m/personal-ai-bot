@@ -5,6 +5,7 @@ const DEFAULTS = {
   robot: null, // its place: { x, y }
   size: "medium",
   shown: true,
+  met: false, // whether the first sign-in was offered
   private: true, // hidden from screen sharing and screenshots
   small: { width: 400, height: 620 },
   full: null, // the place and size of the full window

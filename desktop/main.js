@@ -136,6 +136,12 @@ function start() {
   own.setPermissionRequestHandler((_, permission, answer) => answer(may(permission)));
   own.setPermissionCheckHandler((_, permission) => may(permission));
 
+  // The free addresses of ngrok put a page of their own before ours, unless asked not to.
+  if (/\.ngrok(-free)?\.(app|dev)$/.test(new URL(address).hostname))
+    own.webRequest.onBeforeSendHeaders({ urls: [`${address}/*`] }, ({ requestHeaders }, send) =>
+      send({ requestHeaders: { ...requestHeaders, "ngrok-skip-browser-warning": "1" } }),
+    );
+
   const icon = nativeImage.createFromPath(path.join(HERE, "icon.png"));
   tray = new Tray(icon.resize({ width: 16, height: 16, quality: "best" }));
   windows = new Windows({

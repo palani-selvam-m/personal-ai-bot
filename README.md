@@ -242,6 +242,15 @@ npm start
 - `TL_AGENT_URL` sets another address than `http://localhost:5173`.
 - Tests: `npm test`.
 
+**An installer for others**, with the address of your app in it:
+```
+cd desktop
+npm run build -- https://agent.example.com
+```
+Signed-in people on Windows then see **Get the robot** on the welcome screen, and **Get the Desktop Robot**
+in their profile menu. Make it again when the address or anything in `desktop/` changes, not when the
+pages change. It is about 110 MB and not signed, so Windows warns about an unknown publisher.
+
 ## Check answer quality
 
 ```

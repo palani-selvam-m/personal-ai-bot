@@ -5,7 +5,7 @@ import Initials from "../shared/components/Initials.jsx";
 import { openTab } from "../shared/utils/openTab.js";
 
 // The user at the bottom of the rail: who they are, and what belongs to them.
-export default function ProfileMenu({ me, name, go, onSignOut }) {
+export default function ProfileMenu({ me, name, go, onRobot, onSignOut }) {
   const { email, employee_id: employeeId, logins = [], role } = me;
   const [open, setOpen] = useState(false);
   const box = useRef(null);
@@ -59,6 +59,7 @@ export default function ProfileMenu({ me, name, go, onSignOut }) {
           {employeeId && (
             <button onClick={choose(() => openTab(ERP_START))}>Re-verify ERP Identity</button>
           )}
+          {onRobot && <button onClick={choose(onRobot)}>Get the Desktop Robot</button>}
           {/* Without sign-in there is nothing to sign out of. */}
           {email && <button className="danger" onClick={choose(onSignOut)}>Sign out</button>}
         </div>

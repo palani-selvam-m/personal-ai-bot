@@ -34,7 +34,7 @@ Memory tables: `.venv/Scripts/python -m assistant.interfaces.cli.migrate` create
 
 Frontend, from `frontend/`: `npm install`, `npm run dev` (port 5173, proxies `/api` to 8000), `npm run build`. No frontend lint or tests yet.
 
-Floating robot, from `desktop/`: `npm install`, `npm start` (needs the app running), `npm test`.
+Floating robot, from `desktop/`: `npm install`, `npm start` (needs the app running), `npm test`, `npm run build -- https://address` (the installer that `/api/auth/desktop/installer` hands out to signed-in people).
 
 One developer is building this.
 

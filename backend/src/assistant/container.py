@@ -21,7 +21,7 @@ from assistant.infrastructure.agent.graph import LangGraphAgent
 from assistant.infrastructure.agent.summarise import SummariseReplies
 from assistant.infrastructure.models.jev import JevRouter
 from assistant.infrastructure.models.openai import embed
-from assistant.infrastructure.org.sample_directory import SampleDirectory
+from assistant.infrastructure.org.team_chart import TeamChart
 from assistant.infrastructure.persistence.actions import PostgresActions
 from assistant.infrastructure.persistence.conversations import PostgresConversations
 from assistant.infrastructure.persistence.database import Database, DbTokenStore
@@ -96,6 +96,7 @@ class Container(Assistant):
     mcp: McpSources
     teams: TeamsAuth
     request_store: SqliteRequestStore
+    team_chart: TeamChart
     feedback: FeedbackLog
     # Pass a responder here when the bots are connected.
     bot_requests: BotRequests
@@ -222,6 +223,7 @@ def build_container(settings: Settings | None = None) -> Container:
     everyones = RunEveryonesJobs(registry, lambda owner: container.jobs_of(owner))
     scheduler = Scheduler(settings, registry, everyones)
     assistant = build_assistant(settings, postgres, scheduler, jev, settings.owner, gmail, mcp)
+    team_chart = TeamChart(settings.data_dir / "team_chart.json")
     container = Container(
         settings=settings,
         store=store,
@@ -241,7 +243,8 @@ def build_container(settings: Settings | None = None) -> Container:
         teams=TeamsAuth(mcp),
         request_store=request_store,
         feedback=FeedbackLog(settings.data_dir),
-        bot_requests=BotRequests(SampleDirectory(), request_store),
+        team_chart=team_chart,
+        bot_requests=BotRequests(team_chart, request_store),
         **vars(assistant),
     )
     return container

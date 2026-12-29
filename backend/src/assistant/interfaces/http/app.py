@@ -10,6 +10,7 @@ from assistant.container import Container, build_container
 from assistant.domain.errors import DomainError
 from assistant.interfaces.http.routes import (
     actions,
+    admin,
     ask,
     auth,
     connections,
@@ -59,6 +60,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         jobs,
         ask,
         requests,
+        admin,
     ):
         app.include_router(module.router, prefix="/api")
     return app

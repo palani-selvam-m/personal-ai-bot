@@ -15,6 +15,7 @@ import asyncpg
 import pytest
 
 from assistant.application.ports.jobs import ChatMessage
+from assistant.application.ports.requests import Exchange
 from assistant.domain.entities.action import Action, Outcome
 from assistant.domain.entities.answer import Source
 from assistant.domain.entities.conversation import SavedMessage
@@ -81,6 +82,7 @@ def with_database(test):
                 "006_identity.sql",
                 "007_org_chart.sql",
                 "008_ui.sql",
+                "009_exchanges.sql",
             ]
             assert await database.migrate() == []
             async with database.system_connection() as db:
@@ -556,13 +558,29 @@ def test_questions_between_people():
         late = await store.get(ids[2])
         assert (late.status, late.question) == ("expired", "")
 
-        await store.record(ID["karthik"], ID["eli"], RequestType.TASK_STATUS, "allowed")
+        told = str(uuid.uuid4())
+        for key in (told, ids[3]):
+            await store.save_exchange(ID["eli"], Exchange(key, ID["karthik"], "Late?"))
+        await store.save_exchange(ID["eli"], Exchange(told, ID["karthik"], "Other?", "No.", "n"))
+        kept = await store.exchange(ID["eli"], told)
+        assert (kept.question, kept.answer, kept.note) == ("Late?", "No.", "n")
+        assert await store.exchange(ID["karthik"], told) is None
+        with pytest.raises(DomainError):
+            await store.save_exchange(ID["dev"], Exchange(told, ID["karthik"], "x", "Mine"))
+        await store.withdraw(ID["karthik"], ids[3])  # taken back before it was answered
+        assert await store.exchange(ID["eli"], ids[3]) is None
+        async with database.system_connection() as db:
+            await db.execute("update exchanges set at = now() - interval '31 days'")
+        assert await store.exchange(ID["eli"], told) is None
+
+        await store.record(ID["karthik"], ID["eli"], RequestType.TASK_STATUS, "allowed", told)
         (row,) = await store.log_about(ID["eli"])
         assert (row["requester"], row["request"], row["outcome"]) == (
             ID["karthik"],
             "task_status",
             "allowed",
         )
+        assert row["exchange"] == told
         assert await store.log_about(ID["karthik"]) == []
 
         jobs = jobs_of(database, "karthik")

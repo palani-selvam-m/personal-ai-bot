@@ -5,6 +5,7 @@ import Tabs from "../../shared/components/Tabs.jsx";
 import ActionCard, { ActionLine } from "../actions/ActionCard.jsx";
 import Followup from "../jobs/Followup.jsx";
 import JobCard from "../jobs/JobCard.jsx";
+import Exchange from "../requests/Exchange.jsx";
 import Question from "../requests/Question.jsx";
 import { CHOICES, NAMES, OUTCOMES } from "../requests/names.js";
 import "./actionCenter.css";
@@ -71,6 +72,7 @@ export default function ActionCenter({ go, actions, version, onAction, jobs, req
   const [tab, setTab] = useState("all");
   const [failed, setFailed] = useState("");
   const [done, setDone] = useState("");
+  const [opened, setOpened] = useState(null); // a line of "Who asked about you"
   const seen = useRef(new Set()); // decided here just now: they stay, so that the result is seen
 
   const waitingActions = actions.items.filter((a) => a.status === "waiting");
@@ -192,18 +194,32 @@ export default function ActionCenter({ go, actions, version, onAction, jobs, req
         {shows("questions") && data?.configured && (
           <Past title="Who asked about you" count={data.log.length}>
             <ul className="follows">
-              {data.log.map((r, i) => (
-                <li key={i}>
-                  <strong>{r.requester}</strong>
-                  {r.role && <span className="muted"> ({r.role})</span>}: {NAMES[r.request] || r.request},{" "}
-                  {OUTCOMES[r.outcome] || r.outcome.replaceAll("_", " ")}
-                  <br />
-                  <span className="muted">{new Date(r.at).toLocaleString()}</span>
-                </li>
-              ))}
+              {data.log.map((r, i) => {
+                const text = (
+                  <>
+                    <strong>{r.requester}</strong>
+                    {r.role && <span className="muted"> ({r.role})</span>}:{" "}
+                    {r.requests.map((q) => NAMES[q] || q).join(", ")},{" "}
+                    {OUTCOMES[r.outcome] || r.outcome.replaceAll("_", " ")}
+                    <br />
+                    <span className="muted">{new Date(r.at).toLocaleString()}</span>
+                  </>
+                );
+                return (
+                  <li key={r.id || i}>
+                    {r.id ? (
+                      <button className="exchange" onClick={() => setOpened(r)}>
+                        <span>{text}</span>
+                        <span className="open">View conversation →</span>
+                      </button>
+                    ) : text}
+                  </li>
+                );
+              })}
             </ul>
           </Past>
         )}
+        {opened && <Exchange line={opened} onClose={() => setOpened(null)} />}
       </div>
     </main>
   );

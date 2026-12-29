@@ -50,6 +50,25 @@ def _role(chart: Chart, user_id: str) -> str:
     return ROLES[place.role] if place else ""
 
 
+def _lines(log: list[dict]) -> list[dict]:
+    """One line for each question, with everything it was about. The log has the newest first."""
+    lines: dict[str, dict] = {}
+    for row in log:
+        line = lines.setdefault(
+            row["exchange"] or f"row {row['id']}",
+            {
+                "id": row["exchange"],  # empty for older ones, whose texts were not kept
+                "at": row["at"],
+                "requester": row["requester"],
+                "outcome": row["outcome"],
+                "requests": [],
+            },
+        )
+        if row["request"] not in line["requests"]:
+            line["requests"].append(row["request"])
+    return list(lines.values())
+
+
 @router.get("")
 async def overview(request: Request, user: CurrentUser) -> dict:
     """What waits for me, what I share, and who asked about me."""
@@ -87,9 +106,19 @@ async def overview(request: Request, user: CurrentUser) -> dict:
                 "requester": _name(people, row["requester"]),
                 "role": _role(chart, row["requester"]),
             }
-            for row in log
+            for row in _lines(log)
         ],
     }
+
+
+@router.get("/log/{exchange_id}")
+async def exchange(exchange_id: UUID, request: Request, user: CurrentUser) -> dict:
+    """What was asked about me, and exactly what was said."""
+    store = request.app.state.container.request_store
+    found = await store.exchange(user.identity.id, str(exchange_id))
+    if found is None:
+        raise HTTPException(404, "This conversation is no longer kept.")
+    return {"question": found.question, "answer": found.answer, "note": found.note}
 
 
 @router.put("/sharing", status_code=204)

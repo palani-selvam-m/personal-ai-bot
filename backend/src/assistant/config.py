@@ -1,0 +1,47 @@
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+ROOT_DIR = BACKEND_DIR.parent
+
+# Read tools of Vishnuhh/msteams-personal-mcp. Send, edit, delete and the generic
+# teams_do / teams_query dispatchers are deliberately left out.
+TEAMS_READ_TOOLS = (
+    "teams_list_chats,teams_find_chat,teams_get_chat_members,teams_get_messages,"
+    "teams_get_message,teams_get_mentions,teams_search_messages,teams_get_unread,"
+    "teams_get_my_recent_messages,teams_get_group_info,teams_get_pinned_messages"
+)
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=ROOT_DIR / ".env", extra="ignore")
+
+    frontend_origin: str = "http://localhost:5173"
+    data_dir: Path = BACKEND_DIR / "data"
+
+    openai_api_key: str = ""
+    openai_model: str = "gpt-6-luna"
+    typesafe_api_key: str = ""
+    jev_model: str = "jev-latest"
+
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    google_redirect_uri: str = "http://localhost:8000/api/connections/gmail/callback"
+
+    erp_redirect_uri: str = "http://localhost:8000/api/connections/erp/callback"
+    erp_mcp_url: str = ""
+    erp_mcp_token: str = ""
+    erp_mcp_command: str = ""
+    erp_mcp_args: list[str] = []
+    erp_mcp_allowed_tools: str = ""
+
+    teams_mcp_path: str = ""
+    # Used when TEAMS_MCP_PATH is not set and the MCP has been installed here.
+    teams_mcp_default: Path = ROOT_DIR / "vendor/msteams-personal-mcp/src/index.js"
+    teams_mcp_allowed_tools: str = TEAMS_READ_TOOLS
+
+    def teams_script(self) -> str:
+        if self.teams_mcp_path:
+            return self.teams_mcp_path
+        return str(self.teams_mcp_default) if self.teams_mcp_default.is_file() else ""

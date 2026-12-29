@@ -1,0 +1,81 @@
+"""Teams sign-in, driven by the backend. These tools are never given to the model."""
+
+import asyncio
+import json
+import time
+
+from assistant.domain.errors import DomainError
+from assistant.infrastructure.sources.mcp import McpSources
+
+POLL_SECONDS = 3
+LOGIN_TIMEOUT = 900
+
+
+async def _call(session, name: str) -> dict:
+    result = await session.call_tool(name, {})
+    text = "".join(getattr(part, "text", "") for part in result.content)
+    if result.isError:
+        raise DomainError(f"Teams {name} failed: {text}")
+    return json.loads(text)
+
+
+class TeamsAuth:
+    def __init__(self, mcp: McpSources) -> None:
+        self._mcp = mcp
+        self._task: asyncio.Task | None = None
+        self.login = {"state": "idle", "url": "", "code": "", "detail": ""}
+
+    async def status(self) -> dict:
+        async with self._mcp.client("teams").session("teams") as session:
+            return await _call(session, "teams_status")
+
+    async def logout(self) -> None:
+        if self._task:
+            self._task.cancel()
+        async with self._mcp.client("teams").session("teams") as session:
+            await _call(session, "teams_logout")
+        self.login = {"state": "idle", "url": "", "code": "", "detail": ""}
+
+    async def start_login(self) -> dict:
+        if "teams" not in self._mcp.configured:
+            raise DomainError("The Teams MCP is not installed. See README.")
+        if self._task and not self._task.done():
+            return self.login
+        started = asyncio.get_running_loop().create_future()
+        self._task = asyncio.create_task(self._run(started))
+        await started
+        if self.login["state"] == "failed":
+            raise DomainError(self.login["detail"])
+        return self.login
+
+    async def _run(self, started: asyncio.Future) -> None:
+        # The MCP finishes the sign-in in the background of its own process,
+        # so the same session stays open until it reports success.
+        try:
+            async with self._mcp.client("teams").session("teams") as session:
+                reply = await _call(session, "teams_login")
+                if reply.get("alreadySignedIn"):
+                    self.login = {"state": "connected", "url": "", "code": "", "detail": ""}
+                    return
+                self.login = {
+                    "state": "pending",
+                    "url": reply["verificationUrl"],
+                    "code": reply["userCode"],
+                    "detail": "",
+                }
+                started.set_result(None)
+                deadline = time.monotonic() + LOGIN_TIMEOUT
+                while time.monotonic() < deadline:
+                    await asyncio.sleep(POLL_SECONDS)
+                    if (await _call(session, "teams_status")).get("signedIn"):
+                        self.login = {"state": "connected", "url": "", "code": "", "detail": ""}
+                        return
+                self._fail("The code expired. Start again.")
+        except Exception as error:
+            self._fail(f"{type(error).__name__}: {error}")
+        finally:
+            if not started.done():
+                started.set_result(None)
+
+    def _fail(self, detail: str) -> None:
+        self.login = {"state": "failed", "url": "", "code": "", "detail": detail}

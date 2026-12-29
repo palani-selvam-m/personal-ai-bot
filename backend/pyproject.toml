@@ -1,0 +1,56 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "assistant"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi",
+    "uvicorn[standard]",
+    "pydantic-settings",
+    "httpx",
+    "cryptography",
+    "langgraph",
+    "langchain",
+    "langchain-openai",
+    "langchain-mcp-adapters",
+    "google-api-python-client",
+    "google-auth-oauthlib",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff", "import-linter"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.importlinter]
+root_package = "assistant"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Dependencies point inward"
+type = "layers"
+layers = [
+    "assistant.interfaces",
+    "assistant.infrastructure",
+    "assistant.application",
+    "assistant.domain",
+]
+
+[[tool.importlinter.contracts]]
+name = "Core has no framework imports"
+type = "forbidden"
+source_modules = ["assistant.domain", "assistant.application"]
+forbidden_modules = ["fastapi", "langgraph", "supabase", "sqlalchemy"]

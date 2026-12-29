@@ -5,6 +5,7 @@ THRESHOLD = 0.3  # low on purpose: a missed source is worse than an extra one
 
 DESCRIPTIONS = {
     "gmail": "emails, client communication, commitments, approvals, invoices sent by mail",
+    "outlook": "emails, client communication, commitments, approvals, invoices sent by mail",
     "erp": "projects, tasks, assignments, status, pending items, invoices, customers",
     "teams": "team chat messages, follow-ups, employee updates, discussions",
 }

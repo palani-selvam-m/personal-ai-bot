@@ -1,6 +1,6 @@
 # TL Agent (prototype)
 
-Ask questions about your Gmail, ERP and Teams data. One user, no login, read-only.
+Ask questions about your Gmail, ERP and Teams data. Read-only prototype that runs on one computer.
 
 ## Run
 
@@ -20,12 +20,42 @@ Ask questions about your Gmail, ERP and Teams data. One user, no login, read-onl
    ```
 4. Open http://localhost:5173.
 
+## Sign in (off by default)
+
+Set `ONBOARDING_ENABLED=true` in `.env` and restart the backend to turn this on. While it is off,
+there is no sign-in or setup page, and the app has one user as described below.
+Signed-in users and their encrypted tokens are kept in `backend/data/app.db` (SQLite).
+
+When on, the first page asks you to **Sign in with Google**. This uses the Gmail client below and the same
+redirect URI, and reads only your email address. Each user's connections are stored separately.
+`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` must be in `.env`, because signing in comes first.
+
+A fixed `ERP_MCP_TOKEN` or `ERP_MCP_COMMAND` is not used for signed-in users, as it would give
+everyone the same ERP account. The local Teams connector holds one account, so only one user of
+the computer can connect Teams at a time.
+
+## Sign in and mail with Microsoft
+
+With onboarding on, users can also sign in with an office Microsoft account and connect Outlook.
+An administrator registers an app once in Microsoft Entra: single tenant, platform Web, redirect URI
+`http://localhost:8000/api/connections/outlook/callback`, delegated permissions `openid`, `profile`,
+`offline_access`, `User.Read` and `Mail.Read`. Put `MS_TENANT_ID`, `MS_CLIENT_ID` and
+`MS_CLIENT_SECRET` in `.env`.
+
+## Requests between people
+
+One person's bot asks about another through `container.bot_requests` (or `POST /api/requests`). The
+rules are in `domain/policies/access.py`: nobody reads upwards, and messages and mail stay closed
+until their owner shares them. The **Requests** page holds approvals and sharing choices. The
+hierarchy is a sample in `infrastructure/org/sample_directory.py` until ERP supplies it, and no bot
+answers yet: pass a `Responder` to `BotRequests`.
+
 ## Connect the sources
 
 **Gmail.** In Google Cloud Console: enable the Gmail API, set up the consent screen in Testing
 status with your address as a test user, create a *Web application* OAuth client with redirect URI
-`http://localhost:8000/api/connections/gmail/callback`, enter the ID and secret under Gmail in the app,
-save, and click Sign in with Google. In Testing status the sign-in expires after about 7 days.
+`http://localhost:8000/api/connections/gmail/callback`, put the ID and secret in `.env`,
+save, and click Sign in with Google (with onboarding on, click Connect Gmail and pick the account). In Testing status the sign-in expires after about 7 days.
 
 **ERP.** Enter the MCP URL (streamable HTTP) under ERP, save, and click **Connect to ERP** to sign
 in on the ERP's own page (OAuth; the app registers itself the first time). Then click **Choose
@@ -47,7 +77,7 @@ is stored in `%APPDATA%\teams-personal-mcp\`.
 
 ## Share with ngrok
 
-The app has **no login**: anyone with the URL can ask about your data. Always add a password
+With onboarding off the app has **no login**: anyone with the URL can ask about your data. Always add a password
 (8 characters or more):
 ```
 ngrok http 5173 --basic-auth "demo:choose-a-strong-password"

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Current state
 
-Working single-user prototype: Gmail (OAuth), ERP and Teams (MCP), ERP OAuth sign-in (`erp_oauth.py`), a LangGraph agent, `/api/ask` and a React chat page. No login or database. Connections are set up in the UI and stored as encrypted files in `backend/data/`; connection routes are limited to local requests (`local_only.py`), because the app may be tunnelled without auth. Setup is in `README.md`. Gmail and Teams sign-in work against the real services; ERP sign-in and answering with real OpenAI and Jev are not yet confirmed.
+Working single-user prototype: Gmail (OAuth), ERP and Teams (MCP), ERP OAuth sign-in (`erp_oauth.py`), a LangGraph agent, `/api/ask` and a React chat page. Google sign-in, a setup page and per-user connections (`container.workspace`) are behind `ONBOARDING_ENABLED`, off by default; then there is no login. Signed-in users and their tokens are in SQLite (`persistence/database.py`). Requests between people go through `BotRequests`, with rules in `domain/policies/access.py`. Connections are set up in the UI and stored as encrypted files in `backend/data/`; connection routes are limited to local requests (`local_only.py`), because the app may be tunnelled without auth. Setup is in `README.md`. Gmail and Teams sign-in work against the real services; ERP sign-in and answering with real OpenAI and Jev are not yet confirmed.
 
 ## Commands
 

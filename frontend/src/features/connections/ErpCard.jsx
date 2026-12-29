@@ -3,8 +3,7 @@ import { apiDelete, apiPost, apiPut } from "../../shared/api/client.js";
 import { openTab } from "../../shared/utils/openTab.js";
 import { GearIcon, PlugIcon, TrashIcon } from "../../shared/components/Icons.jsx";
 
-// The ERP redirects back to localhost, so sign in on the machine running the app.
-export const ERP_START = "http://localhost:8000/api/connections/erp/start";
+export const ERP_START = "/api/connections/erp/start";
 
 export default function ErpCard({ me, status, email, tools, signedIn, savedUrl, run }) {
   const [url, setUrl] = useState(savedUrl);

@@ -310,7 +310,7 @@ def build_assistant(
 
 
 def build_container(settings: Settings | None = None) -> Container:
-    settings = settings or Settings()
+    settings = (settings or Settings()).for_hosting()
     vault = Vault(settings.database_url)
     if vault.configured:
         store = user_store(settings, vault, APP)

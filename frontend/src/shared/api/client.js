@@ -39,7 +39,7 @@ export async function apiStream(path, data, onEvent, signal) {
       const event = JSON.parse(line);
       if (event.type === "error") throw new Error(event.detail);
       if (event.type === "done") return event;
-      onEvent(event);
+      if (event.type !== "ping") onEvent(event); // a ping only keeps the connection open
     }
   }
 }

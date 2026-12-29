@@ -13,8 +13,7 @@ import { RobotFace } from "../../shared/components/Robot.jsx";
 import { agentName } from "../../shared/utils/agentName.js";
 import "./setup.css";
 
-// The providers redirect back to localhost, so sign in on the machine running the app.
-const LOGIN_START = "http://localhost:8000/api/auth";
+const LOGIN_START = "/api/auth";
 
 const STEPS = ["Sign in", "Confirm ERP", "Connect"];
 

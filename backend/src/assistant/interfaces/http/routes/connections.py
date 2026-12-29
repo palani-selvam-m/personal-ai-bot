@@ -11,6 +11,7 @@ from assistant.container import Container, Workspace
 from assistant.domain.errors import DomainError
 from assistant.infrastructure.errors import explain
 from assistant.infrastructure.sources.mcp import is_read_only
+from assistant.interfaces.http.middleware.access import is_trusted, require_trusted
 from assistant.interfaces.http.middleware.current_user import (
     STATE_COOKIE,
     CurrentUser,
@@ -20,10 +21,9 @@ from assistant.interfaces.http.middleware.current_user import (
     tie_to_browser,
     visitor,
 )
-from assistant.interfaces.http.middleware.local_only import is_local, require_local
 
 router = APIRouter(prefix="/connections")
-local = [Depends(require_local)]
+trusted = [Depends(require_trusted)]
 
 
 class GoogleClient(BaseModel):
@@ -82,7 +82,7 @@ async def _erp_status(user: Workspace, editable: bool) -> dict:
 
 @router.get("")
 async def status(request: Request, user: CurrentUser) -> dict:
-    editable = is_local(request)
+    editable = is_trusted(request)
 
     gmail = "connected" if user.gmail.connected else "disconnected"
     if not user.gmail.configured:
@@ -118,7 +118,7 @@ async def status(request: Request, user: CurrentUser) -> dict:
     return {"editable": editable, "erp_url": erp_url, "user_name": user_name, "items": items}
 
 
-@router.get("/erp/photo", dependencies=local)
+@router.get("/erp/photo", dependencies=trusted)
 async def erp_photo(user: CurrentUser) -> Response:
     photo = await user.mcp.user_photo() if "erp" in user.mcp.configured else None
     if not photo:
@@ -128,7 +128,7 @@ async def erp_photo(user: CurrentUser) -> Response:
     return Response(content, media_type=kind, headers=headers)
 
 
-@router.put("/gmail/config", status_code=204, dependencies=local)
+@router.put("/gmail/config", status_code=204, dependencies=trusted)
 def gmail_config(
     body: GoogleClient, user: CurrentUser
 ) -> None:
@@ -136,7 +136,7 @@ def gmail_config(
     user.gmail.disconnect()
 
 
-@router.get("/gmail/start", dependencies=local)
+@router.get("/gmail/start", dependencies=trusted)
 def gmail_start(user: CurrentUser) -> RedirectResponse:
     return RedirectResponse(user.gmail.authorization_url())
 
@@ -161,6 +161,15 @@ async def _start_session(request: Request, login, state: str, code: str) -> Redi
     return response
 
 
+def _failed(home: str, provider: str, failure: Exception) -> RedirectResponse:
+    logging.getLogger("assistant").warning(
+        "%s sign-in failed: %s", provider, type(failure).__name__
+    )
+    known = isinstance(failure, DomainError)
+    said = str(failure)[:300] if known else f"The {provider} sign-in failed. Try again."
+    return RedirectResponse(f"{home}/?{urlencode({'error': said})}")
+
+
 async def _signed_in(request: Request) -> Workspace:
     try:
         return await current_workspace(request)
@@ -168,14 +177,14 @@ async def _signed_in(request: Request) -> Workspace:
         raise DomainError(str(error.detail)) from error
 
 
-@router.get("/outlook/start", dependencies=local)
+@router.get("/outlook/start", dependencies=trusted)
 def outlook_start(user: CurrentUser) -> RedirectResponse:
     if user.outlook is None:
         raise DomainError("Outlook needs onboarding to be on.")
     return RedirectResponse(user.outlook.authorization_url())
 
 
-@router.get("/outlook/callback", dependencies=local)
+@router.get("/outlook/callback", dependencies=trusted)
 async def outlook_callback(
     request: Request, state: str = "", code: str = "", error: str = ""
 ) -> RedirectResponse:
@@ -193,18 +202,16 @@ async def outlook_callback(
         await asyncio.to_thread(user.outlook.finish, state, code)
         return RedirectResponse(f"{home}/?connected=1")
     except Exception as failure:
-        kind = type(failure).__name__
-        logging.getLogger("assistant").warning("Microsoft sign-in failed: %s", kind)
-        return RedirectResponse(f"{home}/?{urlencode({'error': str(failure)[:300]})}")
+        return _failed(home, "Microsoft", failure)
 
 
-@router.delete("/outlook", status_code=204, dependencies=local)
+@router.delete("/outlook", status_code=204, dependencies=trusted)
 def outlook_disconnect(user: CurrentUser) -> None:
     if user.outlook:
         user.outlook.disconnect()
 
 
-@router.get("/gmail/callback", dependencies=local)
+@router.get("/gmail/callback", dependencies=trusted)
 async def gmail_callback(
     request: Request, state: str = "", code: str = "", error: str = ""
 ) -> RedirectResponse:
@@ -220,43 +227,42 @@ async def gmail_callback(
         await asyncio.to_thread(user.gmail.finish, state, code)
         return RedirectResponse(f"{home}/?connected=1")
     except Exception as failure:
-        logging.getLogger("assistant").warning("Google sign-in failed: %s", type(failure).__name__)
-        return RedirectResponse(f"{home}/?{urlencode({'error': str(failure)[:300]})}")
+        return _failed(home, "Google", failure)
 
 
-@router.delete("/gmail", status_code=204, dependencies=local)
+@router.delete("/gmail", status_code=204, dependencies=trusted)
 def gmail_disconnect(user: CurrentUser) -> None:
     user.gmail.disconnect()
 
 
-@router.put("/erp", status_code=204, dependencies=local)
+@router.put("/erp", status_code=204, dependencies=trusted)
 def erp_save(
     body: ErpServer, user: CurrentUser
 ) -> None:
     user.config.save_erp(body.url, body.token)
 
 
-@router.get("/erp/tools", dependencies=local)
+@router.get("/erp/tools", dependencies=trusted)
 async def erp_tools(user: CurrentUser) -> list[dict]:
     if "erp" not in user.mcp.configured:
         return []
     return _describe(await user.mcp.all_tools("erp"), user.mcp.allowed_names("erp"))
 
 
-@router.put("/erp/tools", status_code=204, dependencies=local)
+@router.put("/erp/tools", status_code=204, dependencies=trusted)
 def erp_allow(
     body: ErpTools, user: CurrentUser
 ) -> None:
     user.config.save_erp_tools(body.allowed)
 
 
-@router.delete("/erp", status_code=204, dependencies=local)
+@router.delete("/erp", status_code=204, dependencies=trusted)
 def erp_delete(user: CurrentUser) -> None:
     user.config.delete_erp()
     user.erp_oauth.forget()
 
 
-@router.get("/erp/start", dependencies=local)
+@router.get("/erp/start", dependencies=trusted)
 async def erp_start(request: Request) -> RedirectResponse:
     """For confirming who someone is, and for connecting the ERP again later."""
     container = request.app.state.container
@@ -277,11 +283,11 @@ async def erp_start(request: Request) -> RedirectResponse:
     except DomainError as error:
         return _back(container, error=str(error))
     response = RedirectResponse(url)
-    tie_to_browser(response, state)
+    tie_to_browser(response, request, state)
     return response
 
 
-@router.get("/erp/callback", dependencies=local)
+@router.get("/erp/callback", dependencies=trusted)
 async def erp_callback(
     request: Request, state: str = "", code: str = "", error: str = ""
 ) -> RedirectResponse:
@@ -320,21 +326,21 @@ def _back(container: Container, **said: str) -> RedirectResponse:
     return RedirectResponse(f"{container.settings.frontend_origin}/{query}")
 
 
-@router.post("/erp/signout", status_code=204, dependencies=local)
+@router.post("/erp/signout", status_code=204, dependencies=trusted)
 def erp_signout(user: CurrentUser) -> None:
     user.erp_oauth.sign_out()
 
 
-@router.post("/teams/login", dependencies=local)
+@router.post("/teams/login", dependencies=trusted)
 async def teams_login(user: CurrentUser) -> dict:
     return await user.teams.start_login()
 
 
-@router.get("/teams/login", dependencies=local)
+@router.get("/teams/login", dependencies=trusted)
 def teams_login_state(user: CurrentUser) -> dict:
     return user.teams.login
 
 
-@router.delete("/teams", status_code=204, dependencies=local)
+@router.delete("/teams", status_code=204, dependencies=trusted)
 async def teams_logout(user: CurrentUser) -> None:
     await user.teams.logout()

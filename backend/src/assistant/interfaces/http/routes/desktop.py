@@ -2,10 +2,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from assistant.interfaces.http.middleware.access import require_trusted
 from assistant.interfaces.http.middleware.current_user import CurrentUser, start_session
-from assistant.interfaces.http.middleware.local_only import require_local
 
-router = APIRouter(prefix="/auth/desktop", dependencies=[Depends(require_local)])
+router = APIRouter(prefix="/auth/desktop", dependencies=[Depends(require_trusted)])
 
 
 class Allow(BaseModel):

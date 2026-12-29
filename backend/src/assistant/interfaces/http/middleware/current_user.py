@@ -32,6 +32,7 @@ async def visitor(request: Request) -> Visitor:
 def start_session(response: Response, request: Request, user_id: str) -> None:
     _set(
         response,
+        request,
         SESSION_COOKIE,
         request.app.state.container.sessions.create(user_id),
         MAX_AGE_SECONDS,
@@ -42,17 +43,18 @@ def start_session(response: Response, request: Request, user_id: str) -> None:
 def start_confirming(response: Response, request: Request, login: Login) -> None:
     """Whoever was signed in before is signed out: this may be somebody else."""
     cookie = request.app.state.container.sessions.create_login(login)
-    _set(response, LOGIN_COOKIE, cookie, CONFIRM_WITHIN)
+    _set(response, request, LOGIN_COOKIE, cookie, CONFIRM_WITHIN)
     response.delete_cookie(SESSION_COOKIE)
 
 
-def tie_to_browser(response: Response, state: str) -> None:
+def tie_to_browser(response: Response, request: Request, state: str) -> None:
     """So that a sign-in can only be finished in the browser that started it."""
-    _set(response, STATE_COOKIE, state, 900)
+    _set(response, request, STATE_COOKIE, state, 900)
 
 
-def _set(response: Response, name: str, value: str, max_age: int) -> None:
-    response.set_cookie(name, value, max_age=max_age, httponly=True, samesite="lax")
+def _set(response: Response, request: Request, name: str, value: str, max_age: int) -> None:
+    hosted = bool(request.app.state.container.settings.public_url)
+    response.set_cookie(name, value, max_age=max_age, httponly=True, samesite="lax", secure=hosted)
 
 
 async def current_workspace(request: Request) -> Workspace:

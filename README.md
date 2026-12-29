@@ -242,15 +242,6 @@ npm start
 - `TL_AGENT_URL` sets another address than `http://localhost:5173`.
 - Tests: `npm test`.
 
-**An installer for others**, with the address of your app in it:
-```
-cd desktop
-npm run build -- https://agent.example.com
-```
-Signed-in people on Windows then see **Get the robot** on the welcome screen, and **Get the Desktop Robot**
-in their profile menu. Make it again when the address or anything in `desktop/` changes, not when the
-pages change. It is about 110 MB and not signed, so Windows warns about an unknown publisher.
-
 ## Check answer quality
 
 ```
@@ -261,6 +252,56 @@ Asks the real model 45 questions about a made-up company, 3 times each, and chec
 takes a few minutes and uses OpenAI credits. Answers are saved in `backend/exports/evals/`. Use
 `--case NAME` and `--repeat N` for a smaller or more thorough run.
 
+## Host it for your team
+
+Your colleagues then use the app in their browser, each with their own sign-in. It keeps running on this
+computer, which must stay on; Cloudflare Tunnel leads people to it without opening your network. Check
+first that your company allows this data to be reached from the internet.
+
+1. You need a domain in your Cloudflare account. The free `trycloudflare.com` addresses change at every
+   start, so signing in would stop working.
+2. In Cloudflare, create a tunnel (Zero Trust → Networks → Tunnels), install `cloudflared` on this
+   computer as the page shows, and add a public hostname, such as `agent.example.com`, that leads to
+   `http://localhost:8000`. Leave the "HTTP Host Header" setting empty. Turn on **Always Use HTTPS**.
+3. In `.env`:
+   ```
+   PUBLIC_URL=https://agent.example.com
+   ONBOARDING_ENABLED=true
+   ADMIN_EMAILS=the ERP emails of those who may change the team chart
+   ```
+4. In Google Cloud, add this redirect URI to the client, next to the old one:
+   `https://agent.example.com/api/connections/gmail/callback`. For Microsoft, the same with `outlook`.
+5. Build the pages and start the app, without `--reload`. `npm run dev` is not needed.
+   ```
+   cd frontend
+   npm run build
+   cd ..\backend
+   .venv\Scripts\python -m uvicorn assistant.interfaces.http.app:app --port 8000
+   ```
+
+- After changing the pages, run `npm run build` again.
+- Sign in at the public address, also on this computer.
+- Everything asks for a sign-in there, requests from other websites are refused, and technical errors are
+  only in the log. For one more lock, put Cloudflare Access in front for the emails of your team.
+- While the Google app is in Testing, each person must be on its list of test users, and connects
+  Gmail again after about 7 days.
+- `/a2a`, through which the assistants talk, cannot be reached from outside.
+
+**To try it without a domain:** a free ngrok account has one address that stays the same. Use it as
+`PUBLIC_URL`, add its redirect URI as in step 4, build and start as in step 5, and run
+`ngrok http 8000 --url https://your-name.ngrok-free.dev --inspect=false`. A browser shows a page of
+ngrok first; press **Visit Site**.
+
+**The floating robot for everyone:** make its installer once, with your address in it:
+```
+cd desktop
+npm install
+npm run build -- https://agent.example.com
+```
+Signed-in people on Windows then see **Get the robot** on the welcome screen, and **Get the Desktop Robot**
+in their profile menu. Make it again when the address or anything in `desktop/` changes, not when the
+pages change. It is about 110 MB and not signed, so Windows warns about an unknown publisher.
+
 ## Share with ngrok
 
 With onboarding off the app has **no login**: anyone with the URL can ask about your data. Always add a password
@@ -268,7 +309,8 @@ With onboarding off the app has **no login**: anyone with the URL can ask about 
 ```
 ngrok http 5173 --basic-auth "demo:choose-a-strong-password"
 ```
-Connections can only be changed on your own machine, so set them up on localhost first.
+Connections can only be changed on your own machine, so set them up on localhost first. This is for a
+quick look only. For your team, see "Host it for your team" above.
 
 ## Data
 

@@ -7,8 +7,8 @@ from pydantic import BaseModel, Field
 from assistant.application.ports.requests import Member
 from assistant.domain.policies.access import MAX_TEXT, SHARING_DEFAULTS, RequestType, Sharing
 from assistant.domain.policies.team_chart import ROLES, Chart
+from assistant.interfaces.http.middleware.access import require_trusted
 from assistant.interfaces.http.middleware.current_user import CurrentUser
-from assistant.interfaces.http.middleware.local_only import require_local
 
 
 def require_onboarding(request: Request) -> None:
@@ -17,7 +17,7 @@ def require_onboarding(request: Request) -> None:
 
 
 router = APIRouter(
-    prefix="/requests", dependencies=[Depends(require_onboarding), Depends(require_local)]
+    prefix="/requests", dependencies=[Depends(require_onboarding), Depends(require_trusted)]
 )
 _refreshing: set[asyncio.Task] = set()
 

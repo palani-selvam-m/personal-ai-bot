@@ -1,3 +1,5 @@
+"""From where the app may be used. Who someone is, is decided by the sign-in, in current_user.py."""
+
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request
@@ -24,19 +26,39 @@ def is_local(request: Request) -> bool:
     return origin is None or urlsplit(origin).hostname in LOCAL
 
 
-def require_local(request: Request) -> None:
-    if not is_local(request):
+def is_hosted(request: Request) -> bool:
+    """At the address in PUBLIC_URL, and from a page of that address. Sign-in is required there."""
+    public = request.app.state.container.settings.public_url
+    if not public or request.headers.get("host", "").lower() != urlsplit(public).netloc.lower():
+        return False
+    origin = request.headers.get("origin")
+    if origin is not None:
+        return origin.lower() == public.lower()
+    # A browser says where a change comes from. Reading and coming back from a sign-in may lack it.
+    return (
+        request.method in ("GET", "HEAD")
+        or request.headers.get("sec-fetch-site", "same-origin") == "same-origin"
+    )
+
+
+def is_trusted(request: Request) -> bool:
+    return is_local(request) or is_hosted(request)
+
+
+def require_trusted(request: Request) -> None:
+    if not is_trusted(request):
         raise HTTPException(403, "This is only available on the computer running the app.")
 
 
-class LocalOnly:
-    """The same for a part of the app that has no FastAPI routes."""
+class Only:
+    """The same for the whole app, or a part of it that has no FastAPI routes."""
 
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, allowed=is_local) -> None:
         self._app = app
+        self._allowed = allowed
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and not is_local(Request(scope)):
+        if scope["type"] == "http" and not self._allowed(Request(scope)):
             await JSONResponse({"detail": "Not available here."}, 403)(scope, receive, send)
             return
         await self._app(scope, receive, send)

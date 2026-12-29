@@ -3,8 +3,7 @@ import { apiDelete, apiPut } from "../../shared/api/client.js";
 import { openTab } from "../../shared/utils/openTab.js";
 import { GearIcon, PlugIcon } from "../../shared/components/Icons.jsx";
 
-// Google redirects back to localhost, so sign in on the machine running the app.
-const GMAIL_START = "http://localhost:8000/api/connections/gmail/start";
+const GMAIL_START = "/api/connections/gmail/start";
 
 // Used while onboarding is off: one user, and the Google client can be entered here.
 export default function GmailCard({ status, run }) {

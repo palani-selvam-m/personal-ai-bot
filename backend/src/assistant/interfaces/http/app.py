@@ -12,7 +12,8 @@ from assistant.container import Container, build_container
 from assistant.domain.errors import DomainError
 from assistant.infrastructure.a2a.client import ADDRESS
 from assistant.infrastructure.a2a.server import routes as a2a_routes
-from assistant.interfaces.http.middleware.local_only import LocalOnly
+from assistant.interfaces.http.middleware.access import Only, is_trusted
+from assistant.interfaces.http.pages import Pages
 from assistant.interfaces.http.routes import (
     actions,
     admin,
@@ -43,7 +44,9 @@ def create_app(container: Container | None = None) -> FastAPI:
         await container.postgres.close()
         await asyncio.to_thread(container.vault.close)
 
-    app = FastAPI(title="TL Agent", lifespan=lifespan)
+    hosted = bool(container.settings.public_url)
+    docs = {"openapi_url": None} if hosted else {}  # nobody outside needs the list of addresses
+    app = FastAPI(title="TL Agent", lifespan=lifespan, **docs)
     app.state.container = container
     app.add_middleware(
         CORSMiddleware,
@@ -57,9 +60,9 @@ def create_app(container: Container | None = None) -> FastAPI:
         return JSONResponse({"detail": str(error)}, status_code=400)
 
     @app.exception_handler(Exception)
-    async def unexpected(_: Request, error: Exception) -> JSONResponse:
+    async def unexpected(request: Request, error: Exception) -> JSONResponse:
         logging.getLogger("assistant").exception("Request failed")
-        return JSONResponse({"detail": f"{type(error).__name__}: {error}"}, status_code=500)
+        return JSONResponse({"detail": ask.spoken(error, request)}, status_code=500)
 
     for module in (
         health,
@@ -77,8 +80,11 @@ def create_app(container: Container | None = None) -> FastAPI:
         app.include_router(module.router, prefix="/api")
     if container.settings.onboarding_enabled:  # without sign-in there is nobody else to ask
         entrance = a2a_routes(container.orchestrator, container.passes, ADDRESS)
-        app.router.routes.append(Mount("/a2a", app=LocalOnly(Router(entrance))))
+        app.router.routes.append(Mount("/a2a", app=Only(Router(entrance))))
         container.network.connect(app)
+    if hosted:
+        app.add_middleware(Only, allowed=is_trusted)
+        app.router.routes.append(Mount("/", app=Pages(container.settings.pages_dir)))
     return app
 
 

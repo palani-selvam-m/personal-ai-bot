@@ -239,6 +239,13 @@ def test_nothing_is_asked_when_nothing_is_shared(company):
     assert (company.bots.asked, asked.jobs) == ([], [])
 
 
+def test_what_is_switched_off_is_named_as_the_reason(company):
+    company.store.choices[ID[ELI]] = {TEAMS: Sharing.OFF}
+    asked = company.ask(KARTHIK, QUESTION, "Eli")
+    assert any("Teams is set to" in w and "Eli" in w for w in asked.warnings)
+    assert all("teams" not in sources for *_, sources in company.bots.asked)
+
+
 def test_without_jev_people_must_be_named(tmp_path):
     company = Company(tmp_path, PretendJev(configured=False))
     assert "Tell me the name" in company.ask(KARTHIK).said[0].text

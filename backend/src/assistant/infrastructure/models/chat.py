@@ -1,7 +1,10 @@
 """The model behind the answers: OpenAI, or Gemini while AI_PROVIDER=gemini."""
 
+from typing import Any
+
 from langchain_core.language_models import BaseChatModel
 from langchain_core.rate_limiters import InMemoryRateLimiter
+from langchain_core.tools import BaseTool
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_google_genai.chat_models import GoogleGenerativeAIError, GoogleRateLimitError
 from openai import APIError
@@ -18,6 +21,31 @@ FREE_PACE = InMemoryRateLimiter(
 MODEL_ERRORS = (APIError, GoogleGenerativeAIError)
 
 
+def with_items(schema: Any) -> Any:
+    """Gemini refuses the whole request if any list does not say what it holds. Some ERP tools
+    leave that out."""
+    if isinstance(schema, list):
+        return [with_items(part) for part in schema]
+    if not isinstance(schema, dict):
+        return schema
+    schema = {key: with_items(value) for key, value in schema.items()}
+    if schema.get("type") == "array" and not schema.get("items"):
+        schema["items"] = {"type": "string"}
+    return schema
+
+
+class Gemini(ChatGoogleGenerativeAI):
+    def bind_tools(self, tools, *args, **kwargs):
+        # Copies, only for describing them: the originals are the ones that run.
+        tools = [
+            tool.model_copy(update={"args_schema": with_items(tool.args_schema)})
+            if isinstance(tool, BaseTool) and isinstance(tool.args_schema, dict)
+            else tool
+            for tool in tools
+        ]
+        return super().bind_tools(tools, *args, **kwargs)
+
+
 def missing_key(settings: Settings) -> str:
     """The name of the setting without which nothing can be answered, or ""."""
     if settings.ai_provider == "gemini":
@@ -27,7 +55,7 @@ def missing_key(settings: Settings) -> str:
 
 def chat_model(settings: Settings) -> BaseChatModel:
     if settings.ai_provider == "gemini":
-        return ChatGoogleGenerativeAI(
+        return Gemini(
             model=settings.gemini_model,
             api_key=settings.gemini_api_key,
             timeout=60,

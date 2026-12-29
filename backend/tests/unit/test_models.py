@@ -3,6 +3,7 @@
 import asyncio
 
 import pytest
+from langchain_core.tools import StructuredTool
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_google_genai.chat_models import (
     ChatGoogleGenerativeAIError,
@@ -39,6 +40,27 @@ def test_the_missing_key_is_named():
 def test_gemini_accepts_the_plan_with_everything_in_it():
     schema = supervise.plan_schema(["mail", "erp", "teams"], ["1"], True, True, True, True)
     chat_model(settings(**GEMINI)).with_structured_output(schema)
+
+
+def test_gemini_is_told_what_every_list_holds():
+    """As the ERP describes `or_filters`: without this, Gemini refuses every ERP question."""
+    schema = {
+        "type": "object",
+        "properties": {
+            "or_filters": {"type": "array", "items": {"type": "array"}},
+            "fields": {"type": "array", "items": {"type": "integer"}},
+        },
+    }
+
+    async def run(**args):
+        return args
+
+    tool = StructuredTool(name="get_list", description="x", args_schema=schema, coroutine=run)
+    bound = chat_model(settings(**GEMINI)).bind_tools([tool]).kwargs["tools"][0]
+    found = bound["function"]["parameters"]["properties"]
+    assert found["or_filters"]["items"]["items"] == {"type": "string"}
+    assert found["fields"]["items"] == {"type": "integer"}
+    assert "items" not in tool.args_schema["properties"]["or_filters"]["items"]
 
 
 def test_texts_are_not_compared_with_other_numbers():

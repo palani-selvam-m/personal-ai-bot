@@ -63,8 +63,12 @@ class Orchestrator:
         warnings = [f"{LABELS[t]} is not connected." for t in open_ if not _sources(t, connected)]
         open_ = [t for t in open_ if _sources(t, connected)]
         asks = [t for t in asks if _sources(t, connected)]
-        if asks:
-            asks = await self._responder.useful(question, asks)
+        # Here the asker is above the owner, so what is denied is what the owner switched off.
+        off = [t for t, o in outcomes.items() if o is Outcome.DENIED]
+        if asks or off:
+            useful = await self._responder.useful(question, [*asks, *off])
+            asks = [t for t in asks if t in useful]
+            warnings += [f"{LABELS[t]} is set to “Never share”." for t in off if t in useful]
         if not open_:
             outcome = Outcome.NEEDS_OWNER if asks else "not_connected"
             await self._store.record(requester, owner, RequestType.QUESTION, outcome)

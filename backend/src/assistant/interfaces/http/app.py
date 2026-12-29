@@ -20,6 +20,7 @@ from assistant.interfaces.http.routes import (
     auth,
     connections,
     conversations,
+    desktop,
     health,
     jobs,
     memories,
@@ -63,6 +64,7 @@ def create_app(container: Container | None = None) -> FastAPI:
     for module in (
         health,
         auth,
+        desktop,
         connections,
         memories,
         conversations,

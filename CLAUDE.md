@@ -34,6 +34,8 @@ Memory tables: `.venv/Scripts/python -m assistant.interfaces.cli.migrate` create
 
 Frontend, from `frontend/`: `npm install`, `npm run dev` (port 5173, proxies `/api` to 8000), `npm run build`. No frontend lint or tests yet.
 
+Floating robot, from `desktop/`: `npm install`, `npm start` (needs the app running), `npm test`, `npm run build -- https://address` (the installer that `/api/auth/desktop/installer` hands out to signed-in people).
+
 One developer is building this.
 
 ## Documents
@@ -116,6 +118,8 @@ Streaming: nodes send `Progress`, `TextDelta` and `TextReset` through LangGraph'
 Saved chats keep the records behind an answer in `messages.sources`, sealed like the text and deleted with it.
 
 Frontend (`frontend/src/`): `app/` is the frame (`Shell`, `Rail`, `Header`), `features/` has one folder per page or subject, `shared/` the rest. Plain CSS without a framework: the three themes (`warm`, `obsidian`, `slate`) are variables in `app/tokens.css`, so use those and never fixed colours; each feature has its own CSS file. `app/useRoute.js` maps addresses to pages (`/chat`, `/actions`, `/memory`, `/connections`, `/team`; `/admin` still leads to `/team`). `Chat` stays mounted on every page, so that a running answer survives leaving it. The number on Action Center is only what needs the user's click: approvals, unconfirmed follow-ups and colleagues' questions. `COMPANY_NAME` is a setting, because the repository is public. The assistant is named after the user's role on the chart (`shared/utils/agentName.js`), so never write "TL Agent" on a page.
+
+Floating robot (`desktop/`, Electron): a thin window onto the web app, with no logic or keys of its own. `windows.js` has two windows: the transparent robot (`/robot`, clicks pass through beside it) and one chat window that is small or full, so a running answer survives the change. Pages reach it only through `preload.cjs`; `shared/utils/desktop.js` is `null` in a browser. `Shell` reports the name, the number waiting and whether it is busy, never content. Only the app's own address loads there; all else, also connecting accounts, opens in the browser. Sign-in (`features/desktop/`, `security/desktop_links.py`): the window makes a secret and sends its hash to the browser, the user presses Allow, and the browser hands a one-time code to `127.0.0.1`, so a link from somebody else signs nobody in. Content protection hides both windows from screenshots, also yours when testing.
 
 The prompts say whom the assistant works for (`described` in `agent/state.py`), from `Container.role_of`, read for every question. It is only wording: a role in a prompt never decides what someone may see or do.
 

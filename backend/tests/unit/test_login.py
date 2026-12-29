@@ -22,6 +22,7 @@ SIGNED_OUT = {
     "may_edit_chart": False,
     "role": "",
     "company": "",
+    "desktop_app": False,
 }
 ONBOARDING_OFF = {**SIGNED_OUT, "enabled": False, "step": "ready"}
 GOOGLE = {"google_client_id": "id", "google_client_secret": "secret"}

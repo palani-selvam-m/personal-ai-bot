@@ -17,3 +17,6 @@ vendor/
 # Internal notes and planning documents, kept local
 docs/
 plan_docs/
+
+# Made by the installer build
+desktop/address.json

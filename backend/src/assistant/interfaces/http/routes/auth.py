@@ -37,6 +37,7 @@ async def me(request: Request, response: Response) -> dict:
         "may_edit_chart": False,
         "role": "",
         "company": container.settings.company_name,
+        "desktop_app": False,
     }
     if not container.settings.onboarding_enabled:
         return {**nobody, "step": "ready"}
@@ -58,6 +59,7 @@ async def me(request: Request, response: Response) -> dict:
         "logins": await asyncio.to_thread(container.vault.logins, user.id),
         "setup_done": user.setup_done,
         "may_edit_chart": may_edit_chart(container.settings, user),
+        "desktop_app": container.settings.installer.is_file(),
         "role": ROLES.get(await container.role_of(user.id), ""),
     }
 

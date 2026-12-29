@@ -11,7 +11,7 @@ import {
 import PageLink from "../shared/components/PageLink.jsx";
 import ProfileMenu from "./ProfileMenu.jsx";
 
-export default function Rail({ me, name, page, go, counts, history, onSignOut }) {
+export default function Rail({ me, name, page, go, counts, history, onRobot, onSignOut }) {
   const { waiting, memories, sources } = counts;
   const live = sources?.filter((s) => s.on).length;
   const items = [
@@ -52,7 +52,7 @@ export default function Rail({ me, name, page, go, counts, history, onSignOut })
           <p className="trust">
             <ShieldIcon /> Zero silent writes • Approval-gated
           </p>
-          <ProfileMenu me={me} name={name} go={go} onSignOut={onSignOut} />
+          <ProfileMenu me={me} name={name} go={go} onRobot={onRobot} onSignOut={onSignOut} />
         </div>
       </div>
     </aside>

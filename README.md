@@ -221,6 +221,36 @@ Good to know:
 - The first start downloads a small Temporal server (about 120 MB) to `backend/data/temporal/`. Set
   `TEMPORAL_ADDRESS` to use a server of your own.
 
+## The floating robot
+
+A small robot that floats over all apps on Windows. A click opens a small chat beside it, Expand opens
+the full app in its own window. It is a window onto the running app, so start that first (see "Run").
+
+```
+cd desktop
+npm install
+npm start
+```
+
+- The first time, press **Continue in browser** and then **Allow**. From then on it is your own
+  assistant, with your chats, memory and connections. The Allow page shows which account that will be
+  and lets you use another. Later sign-ins or sign-outs in a browser do not change the robot. With sign-in off, it opens straight away.
+- Drag it anywhere. Point at it for two buttons: hide (its icon next to the clock brings it back) and quit. **Ctrl + Shift + Space** opens and closes the chat.
+- Right-click it, or its icon next to the clock, for its size, Start with Windows, Sign out and Quit.
+- It is hidden from screen sharing and screenshots. The same menu switches that off.
+- It cannot see your screen or other apps. Approving and sending still need your click.
+- `TL_AGENT_URL` sets another address than `http://localhost:5173`.
+- Tests: `npm test`.
+
+**An installer for others**, with the address of your app in it:
+```
+cd desktop
+npm run build -- https://agent.example.com
+```
+Signed-in people on Windows then see **Get the robot** on the welcome screen, and **Get the Desktop Robot**
+in their profile menu. Make it again when the address or anything in `desktop/` changes, not when the
+pages change. It is about 110 MB and not signed, so Windows warns about an unknown publisher.
+
 ## Check answer quality
 
 ```

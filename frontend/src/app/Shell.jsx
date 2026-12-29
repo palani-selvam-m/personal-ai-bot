@@ -4,6 +4,9 @@ import { useActions } from "../features/actions/useActions.js";
 import Chat from "../features/chat/Chat.jsx";
 import Connections from "../features/connections/Connections.jsx";
 import { sourcesOf, useConnections } from "../features/connections/useConnections.js";
+import GetRobot, { canGetRobot } from "../features/desktop/GetRobot.jsx";
+import SmallBar from "../features/desktop/SmallBar.jsx";
+import WindowButtons from "../features/desktop/WindowButtons.jsx";
 import { useJobs } from "../features/jobs/useJobs.js";
 import Memory from "../features/memory/Memory.jsx";
 import { useMemories } from "../features/memory/useMemories.js";
@@ -12,6 +15,7 @@ import TeamChart from "../features/team/TeamChart.jsx";
 import { apiGet, apiPost } from "../shared/api/client.js";
 import BrandBar from "../shared/components/BrandBar.jsx";
 import { agentName } from "../shared/utils/agentName.js";
+import { desktop, useDesktop } from "../shared/utils/desktop.js";
 import { useSidebar } from "../shared/utils/useShell.js";
 import Header from "./Header.jsx";
 import Rail from "./Rail.jsx";
@@ -21,7 +25,10 @@ const newChat = () => ({ id: crypto.randomUUID(), messages: [] });
 
 // Everything once the user is ready to chat. `me.enabled` says whether there is a sign-in.
 export default function Shell({ me, look, error, onCloseError, onSignOut, onChart }) {
-  const [page, go] = useRoute();
+  const [route, go] = useRoute();
+  const view = useDesktop();
+  const small = view !== null && view.mode !== "full"; // the floating assistant's small chat
+  const page = small ? "chat" : route;
   const [open, toggleRail, closeDrawer] = useSidebar();
   const [chat, setChat] = useState(newChat);
   const [answers, setAnswers] = useState(0);
@@ -30,6 +37,9 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
   const onAction = useCallback(() => setDecided((n) => n + 1), []);
   const onAnswer = useCallback(() => setAnswers((n) => n + 1), []);
   const onMemory = useCallback(() => setTaught((n) => n + 1), []);
+  const [answering, setAnswering] = useState(false);
+  const [robotShown, setRobotShown] = useState(false);
+  const onRobot = canGetRobot(me) ? () => setRobotShown(true) : null;
   const busy = useRef(false); // whether an answer is being written in the open chat
 
   // A chat gets a new version when messages were added to it from outside, which shows it afresh.
@@ -48,6 +58,7 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
   const requests = useRequests(me.enabled);
   const agent = agentName(me.role);
   const jobs = useJobs(agent, (job) => {
+    desktop?.report({ note: "A follow-up has a result" });
     onAnswer();
     onAction();
     if (job.conversation_id === chat.id && !busy.current) loadChat(chat.id).catch(() => {});
@@ -68,6 +79,7 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
   const name = connections.data?.user_name || me.name;
 
   function show(next) {
+    if (small && next !== "chat") desktop.do("expand"); // the other pages need the room
     go(next);
     closeDrawer();
   }
@@ -92,24 +104,35 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
   useEffect(() => {
     document.title = waiting ? `(${waiting}) ${agent}` : agent;
   }, [waiting, agent]);
+  useEffect(() => desktop?.report({ agent, waiting, busy: answering }), [agent, waiting, answering]);
 
   return (
-    <div className="app">
-      <BrandBar name={agent} company={me.company} {...look} />
+    <div className={`app${small ? " small" : ""}`}>
+      {small ? (
+        <SmallBar name={agent} waiting={waiting} onNew={startChat} onWaiting={() => show("actions")} />
+      ) : (
+        <BrandBar name={agent} company={me.company} {...look}>{view && <WindowButtons />}</BrandBar>
+      )}
+      {robotShown && <GetRobot onClose={() => setRobotShown(false)} />}
       <div className={`shell${open ? " open" : ""}`}>
-        <Rail
-          me={me}
-          name={name}
-          page={page}
-          go={show}
-          counts={{ waiting, memories: memories.items.length, sources }}
-          history={{ version: answers, current: chat.id, marked, onOpen: openChat, onNew: startChat }}
-          onSignOut={onSignOut}
-        />
+        {!small && (
+          <Rail
+            me={me}
+            name={name}
+            page={page}
+            go={show}
+            counts={{ waiting, memories: memories.items.length, sources }}
+            history={{ version: answers, current: chat.id, marked, onOpen: openChat, onNew: startChat }}
+            onRobot={onRobot}
+            onSignOut={onSignOut}
+          />
+        )}
         <div className="backdrop" onClick={toggleRail} aria-hidden="true" />
         <div className="workspace">
-          <Header page={page} go={show} open={open} onToggle={toggleRail} sources={sources}
-            rules={rules} waiting={waiting} />
+          {!small && (
+            <Header page={page} go={show} open={open} onToggle={toggleRail} sources={sources}
+              rules={rules} waiting={waiting} />
+          )}
           {error && (
             <p className="notice error banner with-icon" role="alert">
               {error} <button className="link" onClick={onCloseError}>Close</button>
@@ -127,6 +150,8 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
               onAction={onAction}
               jobs={jobs}
               busyRef={busy}
+              onBusy={setAnswering}
+              onRobot={onRobot}
               userName={name}
               sources={sources}
               rules={rules}

@@ -24,8 +24,19 @@ class Settings(BaseSettings):
 
     openai_api_key: str = ""
     openai_model: str = "gpt-6-luna"
+    openai_embedding_model: str = "text-embedding-3-small"  # 1536 numbers, as in the database
     typesafe_api_key: str = ""
     jev_model: str = "jev-latest"
+
+    # PostgreSQL with pgvector. Without it, nothing is remembered.
+    database_url: str = ""
+    # Whose memory, chats and jobs these are while onboarding is off. With it on: the email.
+    owner: str = "local"
+
+    # Follow-ups. Without an address, a small Temporal server is started inside the app.
+    timezone: str = "Asia/Kolkata"
+    temporal_address: str = ""
+    temporal_port: int = 7239
 
     # Microsoft app registration, for office accounts. The tenant must be the company's own.
     ms_tenant_id: str = ""

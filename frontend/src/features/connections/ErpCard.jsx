@@ -65,13 +65,14 @@ export default function ErpCard({ status, email, signedIn, savedUrl, run }) {
       {tools && (
         <>
           <fieldset>
-            <legend>Tick only tools that read data</legend>
+            <legend>What the assistant may look up</legend>
             {tools.map((t) => (
               <label key={t.name} title={t.description}>
-                <input type="checkbox" checked={t.allowed} onChange={() => toggle(t.name)} />
+                <input type="checkbox" checked={t.allowed} disabled={!t.read_only}
+                  onChange={() => toggle(t.name)} />
                 {t.name}
                 <small>
-                  {t.read_only ? "" : "May change data. "}
+                  {t.read_only ? "" : "Changes data, so never given to the assistant. "}
                   {t.description}
                 </small>
               </label>

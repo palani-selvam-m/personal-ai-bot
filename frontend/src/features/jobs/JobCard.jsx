@@ -1,0 +1,167 @@
+import { useState } from "react";
+import { apiPost } from "../../shared/api/client.js";
+
+export const STATUS = {
+  running: "Running",
+  done: "Done",
+  failed: "Failed",
+  cancelled: "Cancelled",
+  dismissed: "Dismissed",
+  expired: "Expired",
+};
+const DAYS = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
+const HEADINGS = {
+  ask: "Ask and wait for replies",
+  watch: "Watch and tell me",
+  schedule: "Repeat every week",
+};
+
+export const when = (time) =>
+  new Date(time).toLocaleString(undefined, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+function Field({ name, children }) {
+  return (
+    <div className="field">
+      <dt>{name}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
+// Everything that was understood, so that the user sees exactly what will happen.
+export function JobDetails({ job }) {
+  const d = job.details;
+  if (job.kind === "ask")
+    return (
+      <dl>
+        <Field name="Message">
+          <q>{d.message}</q>
+        </Field>
+        {d.reminders.map((r) => (
+          <Field key={r.at} name="Reminder">
+            <q>{r.text}</q>
+            <span className="muted">{when(r.at)}, only if there is no reply</span>
+          </Field>
+        ))}
+        <Field name="Give up">{when(d.deadline)}</Field>
+      </dl>
+    );
+  if (job.kind === "watch")
+    return (
+      <dl>
+        <Field name={d.doctype}>
+          <code>{d.record}</code> {d.title}
+          {d.person && <span className="muted">{d.person}</span>}
+        </Field>
+        <Field name={d.only_at_end ? "Is it in" : "Tell me when in"}>
+          {d.targets.join(" or ") || "any other state"}
+          <span className="muted">Now: {d.from_state}</span>
+        </Field>
+        <Field name={d.only_at_end ? "Look once" : "Stop"}>{when(d.until)}</Field>
+      </dl>
+    );
+  return (
+    <dl>
+      <Field name="Request">
+        <q>{d.question}</q>
+      </Field>
+      <Field name="Every">
+        {d.days.map((day) => DAYS[day]).join(", ")} at {d.time}
+      </Field>
+    </dl>
+  );
+}
+
+// Work the assistant prepared. Nothing is sent or started until the button is pressed.
+export default function JobCard({ job, onChange }) {
+  const [unticked, setUnticked] = useState(() => new Set());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const waiting = job.status === "waiting";
+  const people = job.kind === "ask" ? job.details.people : [];
+  const chosen = people.filter((p) => !unticked.has(p.chat_id));
+
+  function toggle(id) {
+    const next = new Set(unticked);
+    if (!next.delete(id)) next.add(id);
+    setUnticked(next);
+  }
+
+  async function decide(path, data) {
+    setBusy(true);
+    setError("");
+    try {
+      await apiPost(`/jobs/${job.id}/${path}`, data);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      await onChange();
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="approval job" aria-label={HEADINGS[job.kind]}>
+      <header>
+        <strong>{HEADINGS[job.kind]}</strong>
+        {waiting ? (
+          <span className="muted">Not started yet</span>
+        ) : (
+          <span className={`badge ${job.status}`}>{STATUS[job.status]}</span>
+        )}
+      </header>
+      {people.length > 0 && (
+        <div className="people">
+          {people.map((p) => (
+            <label key={p.chat_id}>
+              {waiting && (
+                <input
+                  type="checkbox"
+                  checked={!unticked.has(p.chat_id)}
+                  disabled={busy}
+                  onChange={() => toggle(p.chat_id)}
+                />
+              )}
+              {p.name}
+            </label>
+          ))}
+        </div>
+      )}
+      <JobDetails job={job} />
+      {error && <p className="notice error">{error}</p>}
+      {waiting && (
+        <footer>
+          <span className="muted">
+            {job.kind === "ask"
+              ? "These messages are sent as you, in Teams."
+              : "This sends nothing to anyone. It works while this app is running."}
+          </span>
+          <button disabled={busy} onClick={() => decide("dismiss", {})}>
+            Dismiss
+          </button>
+          <button
+            className="primary"
+            disabled={busy || (job.kind === "ask" && !chosen.length)}
+            onClick={() => {
+              // Asked here, because browsers only allow it right after a click.
+              if ("Notification" in window && Notification.permission === "default")
+                Notification.requestPermission();
+              decide(
+                "confirm",
+                job.kind === "ask" ? { chat_ids: chosen.map((p) => p.chat_id) } : {},
+              );
+            }}
+          >
+            {busy ? "Working…" : job.kind === "ask" ? `Confirm and send to ${chosen.length}` : "Confirm"}
+          </button>
+        </footer>
+      )}
+    </section>
+  );
+}

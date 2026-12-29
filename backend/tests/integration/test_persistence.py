@@ -1,0 +1,409 @@
+"""Needs a throwaway PostgreSQL server with pgvector; skipped without one. For example:
+
+docker run -d -e POSTGRES_PASSWORD=test -p 127.0.0.1:54329:5432 pgvector/pgvector:pg17
+TEST_DATABASE_URL=postgresql://postgres:test@127.0.0.1:54329/postgres
+
+Each test gets a new database there, so DATABASE_URL and its data are never touched.
+"""
+
+import asyncio
+import os
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import asyncpg
+import pytest
+
+from assistant.application.ports.jobs import ChatMessage
+from assistant.domain.entities.action import Action, Outcome
+from assistant.domain.entities.conversation import SavedMessage
+from assistant.domain.entities.job import Ask, Job, Person, Reminder, Schedule, Watch
+from assistant.domain.entities.memory import Memory
+from assistant.domain.errors import DomainError
+from assistant.infrastructure.persistence import postgres as postgres_module
+from assistant.infrastructure.persistence.actions import PostgresActions
+from assistant.infrastructure.persistence.conversations import PostgresConversations
+from assistant.infrastructure.persistence.jobs import PostgresJobRegistry, PostgresJobs
+from assistant.infrastructure.persistence.memories import PostgresMemories
+from assistant.infrastructure.persistence.postgres import Postgres
+
+SERVER = os.environ.get("TEST_DATABASE_URL", "")
+needs_server = pytest.mark.skipif(not SERVER, reason="TEST_DATABASE_URL is not set")
+
+
+class Embedder:
+    """Points each text in the direction of the first word it knows."""
+
+    def __init__(self):
+        self.asked = []
+
+    async def __call__(self, text):
+        self.asked.append(text)
+        vector = [0.001] * 1536
+        for i, word in enumerate(("saturday", "invoice", "crash")):
+            if word in text.lower():
+                vector[i] = 1.0
+        return vector
+
+
+def with_database(test):
+    async def run():
+        name = f"test_{uuid.uuid4().hex}"
+        admin = await asyncpg.connect(SERVER)
+        await admin.execute(f'create database "{name}"')
+        database = Postgres(f"{SERVER.rsplit('/', 1)[0]}/{name}")
+        try:
+            assert await database.migrate() == [
+                "001_memory.sql",
+                "002_actions.sql",
+                "003_jobs.sql",
+            ]
+            assert await database.migrate() == []
+            await test(database)
+        finally:
+            await database.close()
+            await admin.execute(f'drop database "{name}"')
+            await admin.close()
+
+    asyncio.run(run())
+
+
+@needs_server
+def test_memories_are_kept_changed_and_deleted():
+    async def test(database):
+        memories = PostgresMemories(database, "asha", Embedder())
+        rule = await memories.add(Memory("rule", " Reply in short sentences. "))
+        fact = await memories.add(Memory("fact", "Ravi leads testing."))
+        assert (rule.text, bool(rule.id)) == ("Reply in short sentences.", True)
+        changed = await memories.update(Memory("fact", "John leads testing.", id=fact.id))
+        assert await memories.all() == [changed, rule]
+        await memories.delete(rule.id)
+        assert await memories.all() == [changed]
+        with pytest.raises(DomainError, match="no longer exists"):
+            await memories.update(rule)
+        with pytest.raises(DomainError, match="title"):
+            await memories.add(Memory("playbook", "1. Look."))
+
+    with_database(test)
+
+
+@needs_server
+def test_recall_gives_every_rule_but_only_the_closest_facts_and_whole_playbooks():
+    async def test(database):
+        embedder = Embedder()
+        memories = PostgresMemories(database, "asha", embedder)
+        steps = "\n".join(f"{i}. Check item {i}." for i in range(1, 60))
+        await memories.add(Memory("rule", "Pending Review is not overdue."))
+        await memories.add(Memory("playbook", steps, "Saturday review", "approving Saturdays"))
+        await memories.add(Memory("fact", "Invoice numbers start with INV."))
+        embedder.asked.clear()
+        assert len(await memories.recall("anything")) == 3
+        assert embedder.asked == []  # everything fits, so nothing had to be compared
+
+        for i in range(8):
+            await memories.add(Memory("fact", f"Crash number {i}."))
+        found = await memories.recall("What do invoices start with?")
+        facts = [m.text for m in found if m.kind == "fact"]
+        assert facts[0] == "Invoice numbers start with INV."
+        assert len(facts) == 8
+        assert [m.text for m in found if m.kind == "rule"] == ["Pending Review is not overdue."]
+        assert [m.text for m in found if m.kind == "playbook"] == [steps]
+
+    with_database(test)
+
+
+@needs_server
+def test_users_cannot_reach_each_others_data():
+    async def test(database):
+        mine = PostgresMemories(database, "asha", Embedder())
+        theirs = PostgresMemories(database, "ravi", Embedder())
+        secret = await mine.add(Memory("fact", "Mine."))
+        assert await theirs.all() == await theirs.recall("Mine.") == []
+        await theirs.delete(secret.id)
+        with pytest.raises(DomainError):
+            await theirs.update(Memory("fact", "Changed.", id=secret.id))
+        assert await mine.all() == [secret]
+
+        chat = str(uuid.uuid4())
+        my_chats = PostgresConversations(database, "asha")
+        their_chats = PostgresConversations(database, "ravi")
+        await my_chats.append(chat, [SavedMessage("user", "Hi")])
+        with pytest.raises(DomainError):
+            await their_chats.messages(chat)
+        with pytest.raises(DomainError):
+            await their_chats.append(chat, [SavedMessage("user", "Added")])
+        await their_chats.delete(chat)
+        assert await their_chats.all() == []
+        assert await my_chats.messages(chat) == [SavedMessage("user", "Hi")]
+
+    with_database(test)
+
+
+@needs_server
+def test_chats_are_kept_in_order_and_deleted_after_30_days():
+    async def test(database):
+        chats = PostgresConversations(database, "asha")
+        old, new = str(uuid.uuid4()), str(uuid.uuid4())
+        reply = SavedMessage("assistant", "A", ["get_list"], ["w"], [str(uuid.uuid4())])
+        first = [SavedMessage("user", "x " * 90), reply]
+        second = [SavedMessage("user", "More?"), SavedMessage("assistant", "No.")]
+        await chats.append(old, first)
+        await chats.append(new, first)
+        await chats.append(new, second)
+        assert await chats.messages(new) == first + second
+
+        async def age(chat, days):
+            async with database.connection() as db:
+                await db.execute(
+                    "update conversations set updated_at = now() - make_interval(days => $2) "
+                    "where id = $1",
+                    uuid.UUID(chat),
+                    days,
+                )
+
+        await age(old, 29)
+        assert [c.id for c in await chats.all()] == [new, old]
+        await age(old, 31)
+        (left,) = await chats.all()
+        assert (left.id, len(left.title)) == (new, 80)
+        async with database.connection() as db:
+            assert await db.fetchval("select count(*) from messages") == 4
+
+    with_database(test)
+
+
+def suggestion(record):
+    return Action(
+        doctype="Task",
+        record=record,
+        decision="approve",
+        title="Login tests (due 2026-12-05)",
+        person="Ravi",
+        from_state="Pending Review",
+        to_state="Completed",
+        modified="2026-12-05 10:00:00",
+        reason="Says what was tested.",
+        needs_attention=True,
+    )
+
+
+@needs_server
+def test_an_action_can_be_claimed_only_once_and_only_by_its_owner():
+    async def test(database):
+        actions = PostgresActions(database, "asha")
+        theirs = PostgresActions(database, "ravi")
+        first, second = await actions.add([suggestion("T-1"), suggestion("T-2")])
+        ids = [first.id, second.id]
+        assert (first.status, first.needs_attention, first.person) == ("waiting", True, "Ravi")
+        assert await theirs.get(ids) == await theirs.claim(ids) == await theirs.recent() == []
+        await theirs.dismiss(ids)
+
+        both = await asyncio.gather(actions.claim([first.id]), actions.claim([first.id]))
+        assert sorted(len(claimed) for claimed in both) == [0, 1]
+        await actions.dismiss([first.id])  # too late
+        await actions.finish(first.id, Outcome("done", "Now Completed."))
+        await actions.finish(first.id, Outcome("failed", "Late."))
+        await actions.dismiss([second.id])
+        assert await actions.claim(ids) == []
+        kept = [(a.status, a.result) for a in await actions.get(ids)]
+        assert kept == [("done", "Now Completed."), ("dismissed", "")]
+        assert [a.id for a in await actions.recent()] == ids[::-1]
+
+    with_database(test)
+
+
+@needs_server
+def test_old_and_replaced_suggestions_cannot_be_confirmed():
+    async def test(database):
+        actions = PostgresActions(database, "asha")
+
+        async def age(action, column, hours):
+            async with database.connection() as db:
+                await db.execute(
+                    f"update actions set {column} = now() - make_interval(hours => $2) "
+                    "where id = $1",
+                    uuid.UUID(action.id),
+                    hours,
+                )
+
+        (replaced,) = await actions.add([suggestion("T-1")])
+        (newer,) = await actions.add([suggestion("T-1")])
+        assert await actions.claim([replaced.id]) == []
+        await age(newer, "created_at", 25)
+        assert await actions.claim([newer.id]) == []
+        (cut_off,) = await actions.add([suggestion("T-2")])
+        await actions.claim([cut_off.id])
+        await age(cut_off, "decided_at", 1)
+        stored = await actions.get([replaced.id, newer.id, cut_off.id])
+        assert [a.status for a in stored] == ["dismissed", "expired", "unknown"]
+
+    with_database(test)
+
+
+SOON = datetime(2027, 1, 4, 11, tzinfo=UTC)
+RAVI = Person("Ravi Kumar", "19:ravi")
+QUESTION = Ask([RAVI], "How far is it?", SOON + timedelta(days=1), [Reminder(SOON, "Any news?")])
+
+
+@needs_server
+def test_a_job_is_kept_started_once_and_ended_once():
+    async def test(database):
+        jobs, theirs = PostgresJobs(database, "asha"), PostgresJobs(database, "ravi")
+        chat = str(uuid.uuid4())
+        watch = Watch("Task", "T-1", "Login", "Ravi", "Working", ["Completed"], SOON)
+        weekly = Schedule("What is overdue?", ["mon"], "10:00")
+        details = [QUESTION, watch, weekly]
+        added = await jobs.add([Job("A job", d) for d in details], chat)
+        assert [j.details for j in added] == details
+        assert {(j.status, j.conversation_id) for j in added} == {("waiting", chat)}
+        first, second, _ = added
+        assert await theirs.get([first.id]) == await theirs.recent() == []
+        assert not await theirs.claim(first)
+        assert not await theirs.close(first.id, "dismissed")
+
+        both = await asyncio.gather(jobs.claim(first), jobs.claim(first))
+        assert sorted(both) == [False, True]
+        assert [j.id for j in await jobs.running()] == [first.id]
+        assert not await jobs.close(first.id, "dismissed")  # too late
+        assert not await jobs.close(second.id, "cancelled")  # it never ran
+        await jobs.note(first.id, "0 of 1 replied")
+        assert await jobs.close(first.id, "done", "Ravi says: Friday.")
+        assert not await jobs.close(first.id, "cancelled")
+        (ended,) = await jobs.get([first.id])
+        assert (ended.status, ended.result, ended.unseen) == ("done", "Ravi says: Friday.", True)
+        await jobs.seen([first.id])
+        assert not (await jobs.get([first.id]))[0].unseen
+
+        async with database.connection() as db:
+            await db.execute("update jobs set created_at = now() - interval '25 hours'")
+        assert not await jobs.claim(second)
+        assert (await jobs.get([second.id]))[0].status == "expired"
+
+    with_database(test)
+
+
+@needs_server
+def test_a_message_is_claimed_once_and_only_while_the_job_runs():
+    async def test(database):
+        jobs = PostgresJobs(database, "asha")
+        (job,) = await jobs.add([Job("Ask", QUESTION)], None)
+
+        async def claim(step):
+            return await jobs.claim_message(job.id, RAVI, step, "How far is it?", SOON)
+
+        assert not await claim(0)  # not confirmed
+        await jobs.claim(job)
+        assert not await PostgresJobs(database, "ravi").claim_message(job.id, RAVI, 0, "x", SOON)
+        assert sorted(await asyncio.gather(claim(0), claim(0))) == [False, True]
+        await jobs.settle_message(job.id, RAVI, 0, "sent")
+        await jobs.settle_message(job.id, RAVI, 0, "failed", "late")
+        replies = [ChatMessage("1", False, "Friday", SOON + timedelta(minutes=5))]
+        await jobs.add_replies(job.id, RAVI, replies)
+        await jobs.add_replies(job.id, RAVI, replies)
+        (kept,) = await jobs.get([job.id])
+        assert [(m.state, m.text, m.note) for m in kept.messages] == [
+            ("sent", "How far is it?", ""),
+            ("received", "Friday", ""),
+        ]
+        await jobs.close(job.id, "cancelled")
+        assert not await claim(1)
+
+    with_database(test)
+
+
+@needs_server
+def test_other_database_users_see_nothing():
+    """Supabase's public API reads as such a user."""
+
+    async def test(database):
+        await PostgresMemories(database, "asha", Embedder()).add(Memory("fact", "Private."))
+        role = f"visitor_{uuid.uuid4().hex}"
+        async with database.connection() as db:
+            await db.execute(
+                f"create role {role}; grant select on all tables in schema public to {role}; "
+                f"set local role {role}"
+            )
+            for table in (
+                "memories",
+                "conversations",
+                "messages",
+                "actions",
+                "jobs",
+                "job_messages",
+                "schema_migrations",
+            ):
+                assert await db.fetchval(f"select count(*) from {table}") == 0
+            await db.execute(
+                f"reset role; revoke all on all tables in schema public from {role}; "
+                f"drop role {role}"
+            )
+
+    with_database(test)
+
+
+@needs_server
+def test_missing_tables_say_what_to_run():
+    async def run():
+        database = Postgres(f"{SERVER.rsplit('/', 1)[0]}/template1")
+        try:
+            with pytest.raises(DomainError, match="cli.migrate"):
+                await PostgresMemories(database, "asha", Embedder()).all()
+        finally:
+            await database.close()
+
+    asyncio.run(run())
+
+
+def test_an_unreachable_database_is_not_tried_again_at_once(monkeypatch):
+    tries = []
+
+    async def refuse(*args, **kwargs):
+        tries.append(1)
+        raise ConnectionRefusedError("refused")
+
+    monkeypatch.setattr(postgres_module.asyncpg, "create_pool", refuse)
+    memories = PostgresMemories(Postgres("postgresql://u:hidden@localhost/x"), "asha", Embedder())
+
+    async def run():
+        for _ in range(3):
+            with pytest.raises(DomainError, match="could not be reached: refused"):
+                await memories.recall("x")
+
+    asyncio.run(run())
+    assert len(tries) == 1
+
+
+def test_a_malformed_address_is_not_repeated_in_the_error():
+    async def run():
+        with pytest.raises(DomainError) as caught:
+            await Postgres("postgresql://u:hidden@host:not-a-port/x").migrate()
+        assert "hidden" not in str(caught.value)
+
+    asyncio.run(run())
+
+
+def test_remote_databases_are_always_encrypted():
+    encryption = postgres_module._encryption
+    assert encryption("postgresql://u:p@db.example.com/x") == {"ssl": "require"}
+    assert encryption("postgresql://u:p@localhost/x") == {}
+
+
+@needs_server
+def test_the_scheduler_finds_whose_job_it_is():
+    @with_database
+    async def test(database):
+        details = Schedule("Overdue?", ["mon"], "10:00")
+        for owner in ("asha@example.com", "ravi@example.com"):
+            store = PostgresJobs(database, owner)
+            [job] = await store.add([Job("Weekly", details)], None)
+            await store.add([Job("Never confirmed", details)], None)
+            assert await store.claim(job)
+
+        registry = PostgresJobRegistry(database)
+        running = await registry.running()
+        assert [job.title for job in running] == ["Weekly", "Weekly"]
+        owners = [await registry.owner(job.id) for job in running]
+        assert owners == ["asha@example.com", "ravi@example.com"]
+        assert await registry.owner(str(uuid.uuid4())) is None
+        # Each user still sees only their own.
+        assert await PostgresJobs(database, owners[0]).get([running[1].id]) == []

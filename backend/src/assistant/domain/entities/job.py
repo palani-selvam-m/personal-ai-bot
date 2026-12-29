@@ -1,0 +1,88 @@
+"""Work that goes on after the answer: asking people, watching a record, repeating a question."""
+
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Literal
+
+Status = Literal["waiting", "running", "done", "failed", "cancelled", "dismissed", "expired"]
+MessageState = Literal["sending", "sent", "failed", "unknown", "received"]
+Weekday = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+
+@dataclass(frozen=True)
+class Person:
+    name: str  # as Teams shows it
+    chat_id: str  # their one-to-one chat with the user
+
+
+@dataclass(frozen=True)
+class Reminder:
+    at: datetime
+    text: str
+
+
+@dataclass(frozen=True)
+class Ask:
+    """Sends the message to each person, reminds those who stay silent, and reports the replies."""
+
+    people: list[Person]
+    message: str
+    deadline: datetime
+    reminders: list[Reminder] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Watch:
+    """Reads one ERP record from time to time and tells the user when its state is right."""
+
+    doctype: str
+    record: str
+    title: str
+    person: str
+    from_state: str
+    targets: list[str]  # any of these; empty means any other state
+    until: datetime
+    only_at_end: bool = False  # look once, at `until`
+
+
+@dataclass(frozen=True)
+class Schedule:
+    """Asks the assistant the same question every week."""
+
+    question: str
+    days: list[Weekday]
+    time: str  # "10:00", in the user's time zone
+
+
+Details = Ask | Watch | Schedule
+
+
+@dataclass(frozen=True)
+class JobMessage:
+    """One message sent for a job, or received in reply."""
+
+    chat_id: str
+    person: str
+    text: str
+    state: MessageState
+    at: datetime
+    step: int = 0  # 0 is the question, 1 and up the reminders
+    note: str = ""  # why it was not sent
+
+
+@dataclass(frozen=True)
+class Job:
+    """Prepared by the assistant. It only starts once the user confirms it on the page."""
+
+    title: str
+    details: Details
+    status: Status = "waiting"
+    progress: str = ""  # how it is going, for the user
+    result: str = ""  # what came of it, or of the latest run
+    unseen: bool = False  # there is a result the user has not looked at
+    messages: list[JobMessage] = field(default_factory=list)
+    conversation_id: str = ""
+    id: str = ""
+    created_at: datetime | None = None
+    decided_at: datetime | None = None
+    finished_at: datetime | None = None

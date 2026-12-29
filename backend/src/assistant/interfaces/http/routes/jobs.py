@@ -1,0 +1,64 @@
+from dataclasses import asdict
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query, Request
+from pydantic import BaseModel, Field
+
+from assistant.domain.entities.job import Job
+from assistant.domain.policies.jobs import MAX_IN_ANSWER, MAX_PEOPLE
+from assistant.interfaces.http.middleware.current_user import CurrentUser
+from assistant.interfaces.http.middleware.local_only import require_local
+
+# require_local also refuses requests that another website makes from this computer's browser.
+router = APIRouter(prefix="/jobs", dependencies=[Depends(require_local)])
+
+
+class Confirmed(BaseModel):
+    chat_ids: Annotated[list[str], Field(max_length=MAX_PEOPLE)] | None = None
+
+
+class Seen(BaseModel):
+    ids: Annotated[list[UUID], Field(min_length=1, max_length=100)]
+
+
+def as_dict(job: Job) -> dict:
+    return {**asdict(job), "kind": type(job.details).__name__.lower()}
+
+
+@router.get("")
+async def list_jobs(
+    request: Request,
+    user: CurrentUser,
+    ids: Annotated[list[UUID] | None, Query(max_length=MAX_IN_ANSWER)] = None,
+) -> dict:
+    """The latest ones, or those asked for."""
+    if not user.jobs.configured:
+        return {"configured": False, "items": [], "problem": ""}
+    found = await (user.jobs.get([str(i) for i in ids]) if ids else user.jobs.recent())
+    return {
+        "configured": True,
+        "items": [as_dict(job) for job in found],
+        "problem": request.app.state.container.scheduler.problem,
+    }
+
+
+@router.post("/{job_id}/confirm")
+async def confirm(job_id: UUID, body: Confirmed, user: CurrentUser) -> dict:
+    manage = user.manage_jobs
+    return as_dict(await manage.confirm(str(job_id), body.chat_ids))
+
+
+@router.post("/{job_id}/dismiss")
+async def dismiss(job_id: UUID, user: CurrentUser) -> dict:
+    return as_dict(await user.manage_jobs.dismiss(str(job_id)))
+
+
+@router.post("/{job_id}/cancel")
+async def cancel(job_id: UUID, user: CurrentUser) -> dict:
+    return as_dict(await user.manage_jobs.cancel(str(job_id)))
+
+
+@router.post("/seen", status_code=204)
+async def seen(body: Seen, user: CurrentUser) -> None:
+    await user.jobs.seen([str(i) for i in body.ids])

@@ -1,9 +1,7 @@
 import { useEffect, useState } from "react";
-import Chat from "../features/chat/Chat.jsx";
-import Connections from "../features/connections/Connections.jsx";
-import Requests from "../features/requests/Requests.jsx";
 import Setup from "../features/setup/Setup.jsx";
 import { apiGet, apiPost, apiPut } from "../shared/api/client.js";
+import Assistant from "./Assistant.jsx";
 import "./app.css";
 
 // Google sign-in errors come back in the address.
@@ -17,7 +15,6 @@ export default function App() {
   const [me, setMe] = useState(null);
   const [done, setDone] = useState(false);
   const [error, setError] = useState(SIGN_IN_ERROR || "");
-  const [page, setPage] = useState("chat");
 
   useEffect(() => {
     apiGet("/auth/me")
@@ -53,35 +50,7 @@ export default function App() {
       {me && !ready && (
         <Setup email={me.email} onSignOut={signOut} onDone={finishSetup} />
       )}
-      {ready && (
-        <div className="shell">
-          <aside className="sidebar">
-            <div className="brand">
-              <span className="logo">TL</span>
-              <div>
-                <h1>TL Agent</h1>
-                <p>{me.email || "Your work assistant"}</p>
-              </div>
-            </div>
-            {me.enabled && (
-              <div className="row">
-                <button onClick={() => setPage(page === "chat" ? "requests" : "chat")}>
-                  {page === "chat" ? "Requests" : "Chat"}
-                </button>
-                <button onClick={() => setDone(false)}>Setup</button>
-                <button onClick={signOut}>Sign out</button>
-              </div>
-            )}
-            <Connections email={me.email} />
-            <p className="footnote">Read-only. Answers can be wrong, so check the sources.</p>
-          </aside>
-          {/* The chat stays mounted so that the conversation survives a visit to Requests. */}
-          <div className="page" hidden={page !== "chat"}>
-            <Chat />
-          </div>
-          {page === "requests" && <Requests />}
-        </div>
-      )}
+      {ready && <Assistant me={me} onSetup={() => setDone(false)} onSignOut={signOut} />}
     </>
   );
 }

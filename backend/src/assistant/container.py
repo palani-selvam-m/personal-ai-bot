@@ -1,33 +1,68 @@
 """Connects adapters to ports."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
+from datetime import datetime
+from functools import partial
+from threading import Lock
+from zoneinfo import ZoneInfo
 
+from assistant.application.ports.actions import ActionStorePort
+from assistant.application.ports.conversations import ConversationPort
+from assistant.application.ports.jobs import JobStorePort
+from assistant.application.ports.memory import MemoryPort
 from assistant.application.use_cases.ask_agent import AskAgent
 from assistant.application.use_cases.bot_requests import BotRequests
+from assistant.application.use_cases.decide_actions import DecideActions
+from assistant.application.use_cases.manage_jobs import ManageJobs
+from assistant.application.use_cases.run_jobs import RunEveryonesJobs, RunJobs
 from assistant.config import Settings
 from assistant.domain.errors import DomainError
 from assistant.infrastructure.agent.graph import LangGraphAgent
+from assistant.infrastructure.agent.summarise import SummariseReplies
 from assistant.infrastructure.models.jev import JevRouter
+from assistant.infrastructure.models.openai import embed
 from assistant.infrastructure.org.sample_directory import SampleDirectory
+from assistant.infrastructure.persistence.actions import PostgresActions
+from assistant.infrastructure.persistence.conversations import PostgresConversations
 from assistant.infrastructure.persistence.database import Database, DbTokenStore
+from assistant.infrastructure.persistence.jobs import PostgresJobRegistry, PostgresJobs
+from assistant.infrastructure.persistence.memories import PostgresMemories
+from assistant.infrastructure.persistence.postgres import Postgres
 from assistant.infrastructure.persistence.request_store import SqliteRequestStore
+from assistant.infrastructure.scheduler.runtime import Scheduler
 from assistant.infrastructure.security.connection_config import (
     ConnectionConfig,
     UserConnectionConfig,
 )
 from assistant.infrastructure.security.sessions import Sessions
 from assistant.infrastructure.security.token_store import TokenStore
+from assistant.infrastructure.sources.erp_actions import ErpActionRunner, ErpRecords
 from assistant.infrastructure.sources.erp_oauth import ErpOAuth
 from assistant.infrastructure.sources.gmail import Gmail
 from assistant.infrastructure.sources.google_login import GoogleLogin
 from assistant.infrastructure.sources.mcp import McpSources, UserMcpSources
 from assistant.infrastructure.sources.microsoft import MicrosoftClient, MicrosoftLogin, Outlook
 from assistant.infrastructure.sources.teams_auth import TeamsAuth
+from assistant.infrastructure.sources.teams_messages import TeamsMessenger
 
 
 @dataclass
-class Workspace:
-    """One signed-in user's connections and agent."""
+class Assistant:
+    """What one user asked, taught and started. Nothing in it reaches another user's."""
+
+    memories: MemoryPort
+    conversations: ConversationPort
+    actions: ActionStorePort
+    jobs: JobStorePort
+    ask_agent: AskAgent
+    decide_actions: DecideActions
+    manage_jobs: ManageJobs
+    run_jobs: RunJobs
+
+
+@dataclass(kw_only=True)
+class Workspace(Assistant):
+    """One user's connections and assistant."""
 
     email: str
     gmail: Gmail
@@ -35,15 +70,16 @@ class Workspace:
     teams: TeamsAuth
     erp_oauth: ErpOAuth
     config: ConnectionConfig
-    ask_agent: AskAgent
     outlook: Outlook | None = None  # only for signed-in users
 
 
-@dataclass
-class Container:
+@dataclass(kw_only=True)
+class Container(Assistant):
     settings: Settings
     store: TokenStore
-    database: Database
+    database: Database  # sign-ins and connections: SQLite
+    postgres: Postgres  # memory, chats, approvals and follow-ups
+    scheduler: Scheduler
     # Records with no single user, such as who holds Teams.
     records: DbTokenStore
     config: ConnectionConfig
@@ -52,34 +88,37 @@ class Container:
     microsoft: MicrosoftClient
     microsoft_login: MicrosoftLogin
     jev: JevRouter
-    # Not tied to a user: used by the CLI, and by the HTTP routes while onboarding is off.
+    # These and the inherited fields are not tied to a user: used by the CLI, and by the HTTP
+    # routes while onboarding is off.
     gmail: Gmail
     erp_oauth: ErpOAuth
     mcp: McpSources
     teams: TeamsAuth
-    ask_agent: AskAgent
     request_store: SqliteRequestStore
     # Pass a responder here when the bots are connected.
     bot_requests: BotRequests
     _workspaces: dict[str, Workspace] = field(default_factory=dict)
+    _building: Lock = field(default_factory=Lock)
 
     def shared_workspace(self) -> Workspace:
         """The single user's connections, used while onboarding is off."""
         return Workspace(
-            "",
-            self.gmail,
-            self.mcp,
-            self.teams,
-            self.erp_oauth,
-            self.config,
-            self.ask_agent,
+            email="",
+            gmail=self.gmail,
+            mcp=self.mcp,
+            teams=self.teams,
+            erp_oauth=self.erp_oauth,
+            config=self.config,
+            **{f.name: getattr(self, f.name) for f in fields(Assistant)},
         )
 
     def workspace(self, email: str) -> Workspace:
-        # Cached because sign-ins in progress are held in these objects.
-        if email not in self._workspaces:
-            self._workspaces[email] = self._build_workspace(email)
-        return self._workspaces[email]
+        # Cached because sign-ins in progress are held in these objects. The page asks for several
+        # things at once, and two copies would renew the same sign-in against each other.
+        with self._building:
+            if email not in self._workspaces:
+                self._workspaces[email] = self._build_workspace(email)
+            return self._workspaces[email]
 
     def teams_owner(self) -> str:
         return (self.records.load("teams_owner") or {}).get("email", "")
@@ -105,10 +144,63 @@ class Container:
         erp_oauth = ErpOAuth(store, settings.erp_redirect_uri)
         mcp = UserMcpSources(settings, config, erp_oauth, lambda: self.teams_owner() == email)
         outlook = Outlook(self.microsoft, store)
-        agent = LangGraphAgent(settings, gmail, mcp, self.jev, outlook)
-        return Workspace(
-            email, gmail, mcp, TeamsAuth(mcp), erp_oauth, config, AskAgent(agent), outlook
+        assistant = build_assistant(
+            settings, self.postgres, self.scheduler, self.jev, email, gmail, mcp, outlook
         )
+        return Workspace(
+            email=email,
+            gmail=gmail,
+            mcp=mcp,
+            teams=TeamsAuth(mcp),
+            erp_oauth=erp_oauth,
+            config=config,
+            outlook=outlook,
+            **vars(assistant),
+        )
+
+    def jobs_of(self, owner: str) -> RunJobs | None:
+        """For work in the background. Jobs from the other mode wait until it is back."""
+        single = owner == self.settings.owner
+        if self.settings.onboarding_enabled:
+            return None if single else self.workspace(owner).run_jobs
+        return self.run_jobs if single else None
+
+
+def build_assistant(
+    settings: Settings,
+    postgres: Postgres,
+    scheduler: Scheduler,
+    jev: JevRouter,
+    owner: str,
+    gmail: Gmail,
+    mcp: McpSources,
+    outlook: Outlook | None = None,
+) -> Assistant:
+    memories = PostgresMemories(postgres, owner, partial(embed, settings))
+    conversations = PostgresConversations(postgres, owner)
+    actions = PostgresActions(postgres, owner)
+    jobs = PostgresJobs(postgres, owner)
+    zone = ZoneInfo(settings.timezone)
+    agent = LangGraphAgent(settings, gmail, mcp, jev, memories, outlook)
+    ask_agent = AskAgent(agent, conversations, actions, jobs)
+    return Assistant(
+        memories=memories,
+        conversations=conversations,
+        actions=actions,
+        jobs=jobs,
+        ask_agent=ask_agent,
+        decide_actions=DecideActions(actions, ErpActionRunner(mcp)),
+        manage_jobs=ManageJobs(jobs, scheduler, lambda: datetime.now(zone)),
+        run_jobs=RunJobs(
+            jobs,
+            TeamsMessenger(mcp),
+            ErpRecords(mcp),
+            SummariseReplies(settings),
+            ask_agent,
+            conversations,
+            zone,
+        ),
+    )
 
 
 def build_container(settings: Settings | None = None) -> Container:
@@ -119,26 +211,34 @@ def build_container(settings: Settings | None = None) -> Container:
     gmail = Gmail(settings, config, store)
     erp_oauth = ErpOAuth(store, settings.erp_redirect_uri)
     mcp = McpSources(settings, config, erp_oauth)
-    agent = LangGraphAgent(settings, gmail, mcp, jev)
     microsoft = MicrosoftClient(settings)
     database = Database(settings.data_dir / "app.db")
     request_store = SqliteRequestStore(database)
-    return Container(
-        settings,
-        store,
-        database,
-        DbTokenStore(database, settings.data_dir),
-        config,
-        Sessions(store),
-        GoogleLogin(settings, config),
-        microsoft,
-        MicrosoftLogin(microsoft),
-        jev,
-        gmail,
-        erp_oauth,
-        mcp,
-        TeamsAuth(mcp),
-        AskAgent(agent),
-        request_store,
-        BotRequests(SampleDirectory(), request_store),
+    postgres = Postgres(settings.database_url)
+    registry = PostgresJobRegistry(postgres)
+    # The scheduler finds each job's owner in the container, which is made after it.
+    everyones = RunEveryonesJobs(registry, lambda owner: container.jobs_of(owner))
+    scheduler = Scheduler(settings, registry, everyones)
+    assistant = build_assistant(settings, postgres, scheduler, jev, settings.owner, gmail, mcp)
+    container = Container(
+        settings=settings,
+        store=store,
+        database=database,
+        postgres=postgres,
+        scheduler=scheduler,
+        records=DbTokenStore(database, settings.data_dir),
+        config=config,
+        sessions=Sessions(store),
+        login=GoogleLogin(settings, config),
+        microsoft=microsoft,
+        microsoft_login=MicrosoftLogin(microsoft),
+        jev=jev,
+        gmail=gmail,
+        erp_oauth=erp_oauth,
+        mcp=mcp,
+        teams=TeamsAuth(mcp),
+        request_store=request_store,
+        bot_requests=BotRequests(SampleDirectory(), request_store),
+        **vars(assistant),
     )
+    return container

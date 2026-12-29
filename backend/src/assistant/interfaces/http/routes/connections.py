@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from assistant.container import Workspace
 from assistant.domain.errors import DomainError
+from assistant.infrastructure.sources.mcp import is_read_only
 from assistant.interfaces.http.middleware.current_user import (
     STATE_COOKIE,
     CurrentUser,
@@ -50,8 +51,8 @@ def _describe(tools: list, allowed: set[str] | None = None) -> list[dict]:
         {
             "name": tool.name,
             "description": (tool.description or "").strip().split("\n")[0][:200],
-            "allowed": allowed is None or tool.name in allowed,
-            "read_only": bool((tool.metadata or {}).get("readOnlyHint")),
+            "allowed": allowed is None or (tool.name in allowed and is_read_only(tool)),
+            "read_only": allowed is None or is_read_only(tool),
         }
         for tool in tools
     ]

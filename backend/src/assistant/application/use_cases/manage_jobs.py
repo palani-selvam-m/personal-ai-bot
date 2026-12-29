@@ -1,0 +1,57 @@
+from collections.abc import Callable
+from dataclasses import replace
+from datetime import datetime
+
+from assistant.application.ports.jobs import JobStorePort, SchedulerPort
+from assistant.domain.entities.job import Ask, Job
+from assistant.domain.errors import DomainError
+from assistant.domain.policies.jobs import MAX_RUNNING, check
+
+
+class ManageJobs:
+    """What the user does with prepared and running jobs, from the page."""
+
+    def __init__(
+        self, store: JobStorePort, scheduler: SchedulerPort, now: Callable[[], datetime]
+    ) -> None:
+        self._store = store
+        self._scheduler = scheduler
+        self._now = now
+
+    async def confirm(self, job_id: str, chat_ids: list[str] | None = None) -> Job:
+        """Starts it. `chat_ids` are the people still ticked, for a job that asks people."""
+        self._scheduler.require_ready()
+        job = await self._get(job_id)
+        if job.status != "waiting":
+            return job
+        if isinstance(job.details, Ask) and chat_ids is not None:
+            people = [p for p in job.details.people if p.chat_id in chat_ids]
+            job = replace(job, details=replace(job.details, people=people))
+        check(job.details, self._now())
+        if len(await self._store.running()) >= MAX_RUNNING:
+            raise DomainError(f"{MAX_RUNNING} follow-ups are already running. Cancel one first.")
+        if await self._store.claim(job):
+            try:
+                await self._scheduler.start(job)
+            except Exception as error:
+                await self._store.release(job_id)
+                raise DomainError(f"It could not be started. Nothing was done. {error}") from error
+        return await self._get(job_id)
+
+    async def dismiss(self, job_id: str) -> Job:
+        if (await self._get(job_id)).status == "waiting":
+            await self._store.close(job_id, "dismissed")
+        return await self._get(job_id)
+
+    async def cancel(self, job_id: str) -> Job:
+        job = await self._get(job_id)
+        # From here on nothing more is sent, even if the scheduler cannot be told.
+        if job.status == "running" and await self._store.close(job_id, "cancelled"):
+            await self._scheduler.cancel(job)
+        return await self._get(job_id)
+
+    async def _get(self, job_id: str) -> Job:
+        found = await self._store.get([job_id])
+        if not found:
+            raise DomainError("That follow-up no longer exists.")
+        return found[0]

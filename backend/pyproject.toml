@@ -15,7 +15,11 @@ dependencies = [
     "langgraph",
     "langchain",
     "langchain-openai",
+    "openai",
     "langchain-mcp-adapters",
+    "asyncpg",
+    "temporalio",
+    "tzdata",  # Windows has no time zones of its own
     "google-api-python-client",
     "google-auth-oauthlib",
 ]
@@ -26,8 +30,12 @@ dev = ["pytest", "ruff", "import-linter"]
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+"assistant.infrastructure.persistence" = ["migrations/*.sql"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]  # for evals
 
 [tool.ruff]
 line-length = 100
@@ -53,4 +61,4 @@ layers = [
 name = "Core has no framework imports"
 type = "forbidden"
 source_modules = ["assistant.domain", "assistant.application"]
-forbidden_modules = ["fastapi", "langgraph", "supabase", "sqlalchemy"]
+forbidden_modules = ["fastapi", "langgraph", "supabase", "sqlalchemy", "asyncpg", "temporalio"]

@@ -24,4 +24,4 @@ def is_local(request: Request) -> bool:
 
 def require_local(request: Request) -> None:
     if not is_local(request):
-        raise HTTPException(403, "Connections can only be changed on the computer running the app.")
+        raise HTTPException(403, "This is only available on the computer running the app.")

@@ -1,0 +1,354 @@
+"""What a running job does each time it is woken up. No model decides any of it.
+
+A step looks at what is stored and at the clock, does what is due, and says when to come back. So
+it does not matter how often it runs, or whether the app was stopped in between.
+"""
+
+import logging
+from collections.abc import Awaitable, Callable
+from datetime import datetime, timedelta, tzinfo
+
+from assistant.application.ports.conversations import ConversationPort
+from assistant.application.ports.jobs import (
+    ChatMessage,
+    ChatsPort,
+    JobRegistryPort,
+    JobStorePort,
+    MessengerPort,
+    RecordPort,
+    Refused,
+    SummaryPort,
+)
+from assistant.domain.entities.answer import Answer
+from assistant.domain.entities.conversation import SavedMessage
+from assistant.domain.entities.job import Ask, Job, JobMessage, Person, Schedule, Watch
+from assistant.domain.errors import DomainError
+from assistant.domain.policies.jobs import (
+    CHECK_RECORD,
+    CHECK_REPLIES,
+    REMINDER_GAP,
+    START_WITHIN,
+    next_sending_time,
+    spoken_time,
+)
+
+CLOCKS_DIFFER = timedelta(minutes=2)  # between this computer and Teams, at most
+KEEP_TRYING = timedelta(hours=1)  # to read the last replies, after the deadline
+SENT = ("sent", "unknown")  # they may have got it, so they may reply
+
+
+class RunEveryonesJobs:
+    """Runs each job as the user who started it, with only that user's data and connections."""
+
+    def __init__(
+        self, registry: JobRegistryPort, jobs_of: Callable[[str], "RunJobs | None"]
+    ) -> None:
+        self._registry = registry
+        self._jobs_of = jobs_of  # None for someone who cannot use the app at the moment
+
+    async def step(self, job_id: str, now: datetime) -> datetime | None:
+        jobs = await self._find(job_id)
+        return await jobs.step(job_id, now) if jobs else None
+
+    async def run_schedule(self, job_id: str, now: datetime) -> None:
+        if jobs := await self._find(job_id):
+            await jobs.run_schedule(job_id, now)
+
+    async def _find(self, job_id: str) -> "RunJobs | None":
+        owner = await self._registry.owner(job_id)
+        return self._jobs_of(owner) if owner else None
+
+
+class RunJobs:
+    def __init__(
+        self,
+        store: JobStorePort,
+        messenger: MessengerPort,
+        records: RecordPort,
+        summarise: SummaryPort,
+        ask: Callable[..., Awaitable[Answer]],
+        conversations: ConversationPort,
+        zone: tzinfo,
+    ) -> None:
+        self._store = store
+        self._messenger = messenger
+        self._records = records
+        self._summarise = summarise
+        self._ask = ask
+        self._conversations = conversations
+        self._zone = zone
+
+    async def step(self, job_id: str, now: datetime) -> datetime | None:
+        """Does what is due. Returns when to look again, or None if the job is over."""
+        now = now.astimezone(self._zone)
+        job = await self._load(job_id)
+        if job is None:
+            return None
+        if isinstance(job.details, Watch):
+            return await self._watch(job, job.details, now)
+        if isinstance(job.details, Ask):
+            return await self._follow_up(job, job.details, now)
+        return None
+
+    async def run_schedule(self, job_id: str, now: datetime) -> None:
+        job = await self._load(job_id)
+        if job is None or not isinstance(job.details, Schedule):
+            return
+        when = spoken_time(now.astimezone(self._zone))
+        try:
+            # It may prepare approvals, which then wait for the user. It cannot start other jobs.
+            answer = await self._ask(
+                job.details.question, [], job.conversation_id or None, can_act=True
+            )
+        except Exception as error:
+            await self._store.ran(job_id, f"The run on {when} failed: {_text(error)}")
+            return
+        await self._store.ran(job_id, answer.text)
+        await self._store.note(job_id, f"Last run: {when}")
+
+    async def _load(self, job_id: str) -> Job | None:
+        found = await self._store.get([job_id])
+        return found[0] if found and found[0].status == "running" else None
+
+    # Watching a record
+
+    async def _watch(self, job: Job, watch: Watch, now: datetime) -> datetime | None:
+        over = now >= watch.until
+        if watch.only_at_end and not over:
+            return watch.until
+        name = f"{watch.record} ({watch.title})"
+        try:
+            state = await self._records.state(watch)
+        except Exception as error:
+            problem = f"{spoken_time(now)}: could not read the ERP. {_text(error)}"
+            if now >= watch.until + KEEP_TRYING:
+                await self._finish(job, "failed", f"I could not check {name}. {_text(error)}")
+                return None
+            await self._store.note(job.id, problem)
+            return now + CHECK_RECORD
+
+        met = is_met(watch, state.states)
+        if met and not watch.only_at_end:
+            await self._finish(job, "done", f"{name} is now in **{state}**.")
+        elif over:
+            wanted = " or ".join(watch.targets) or "another state"
+            verdict = "It is" if met else "It is not"
+            await self._finish(
+                job, "done", f"{verdict} in {wanted}: {name} is in **{state}**, {spoken_time(now)}."
+            )
+        else:
+            await self._store.note(job.id, f"{spoken_time(now)}: still in {state}")
+            return min(now + CHECK_RECORD, watch.until)
+        return None
+
+    # Asking people
+
+    async def _follow_up(self, job: Job, ask: Ask, now: datetime) -> datetime | None:
+        try:
+            async with self._messenger.open() as chats:
+                await self._send(job, ask, 0, ask.people, chats, now)
+                job = await self._collect(job, chats, now)
+                if job is None:
+                    return None
+                step = _due_reminder(ask, now)
+                silent = _to_remind(job, ask)
+                if step and silent and now < ask.deadline and next_sending_time(now) == now:
+                    ready = [p for p in silent if now >= _last_sent(job, p) + REMINDER_GAP]
+                    await self._send(job, ask, step, ready, chats, now)
+        except Exception as error:
+            reason = _text(error)
+            if _never_sent(job, ask) and now > job.decided_at + START_WITHIN:
+                await self._finish(
+                    job, "failed", f"Nothing was sent, because Teams could not be used. {reason}"
+                )
+                return None
+            if now < ask.deadline + KEEP_TRYING:
+                await self._store.note(job.id, f"{spoken_time(now)}: problem with Teams. {reason}")
+                return now + CHECK_REPLIES
+            job = await self._load(job.id) or job
+            await self._finish_ask(job, ask, f"The latest replies could not be read: {reason}")
+            return None
+
+        job = await self._load(job.id)
+        if job is None:
+            return None
+        waiting_for = [p for p in ask.people if _state(job, p, 0) in SENT]
+        if not waiting_for:
+            why = "; ".join(dict.fromkeys(m.note for m in job.messages if m.note))
+            await self._finish(job, "failed", f"No message was sent. {why}")
+            return None
+        silent = _silent(job, ask)
+        last = max((m.at for m in job.messages if m.state == "received"), default=None)
+        # People often write "Hi" first, so wait a little for the rest.
+        settled = not silent and last and now >= last + CHECK_REPLIES
+        if settled or now >= ask.deadline:
+            await self._finish_ask(job, ask)
+            return None
+
+        upcoming = [r.at for r in ask.reminders if r.at > now]
+        if step := _due_reminder(ask, now):
+            if any(_state(job, p, step) is None for p in _to_remind(job, ask)):
+                upcoming.append(next_sending_time(now))
+        note = f"{len(waiting_for) - len(silent)} of {len(waiting_for)} replied"
+        if upcoming and _to_remind(job, ask):
+            note += f", next reminder {spoken_time(min(upcoming))}"
+        await self._store.note(job.id, note)
+        moments = [now + CHECK_REPLIES, ask.deadline, *upcoming]
+        return min(m for m in moments if m > now)
+
+    async def _send(
+        self,
+        job: Job,
+        ask: Ask,
+        step: int,
+        people: list[Person],
+        chats: ChatsPort,
+        now: datetime,
+    ) -> None:
+        text = ask.message if step == 0 else ask.reminders[step - 1].text
+        for person in people:
+            state = _state(job, person, step)
+            if state == "sending":  # the app stopped before it knew the result
+                sent = next(
+                    m for m in job.messages if (m.chat_id, m.step) == (person.chat_id, step)
+                )
+                found = await self._find(chats, person, text, sent.at)
+                await self._store.settle_message(
+                    job.id,
+                    person,
+                    step,
+                    "sent" if found else "unknown",
+                    "" if found else "The app stopped while sending. Check the chat in Teams.",
+                )
+            if state is not None:
+                continue
+            if not await self._store.claim_message(job.id, person, step, text, now):
+                continue
+            if step == 0 and now > job.decided_at + START_WITHIN:
+                note = "Not sent: too much time had passed since you confirmed it."
+                await self._store.settle_message(job.id, person, step, "failed", note)
+                continue
+            try:
+                await chats.send(person.chat_id, text)
+                outcome = "sent", ""
+            except Refused as error:
+                outcome = "failed", f"Teams refused: {error}"
+            except Exception as error:
+                outcome = "unknown", f"Teams did not confirm it. Check the chat. {_text(error)}"
+            if outcome[0] == "unknown":
+                try:
+                    if await self._find(chats, person, text, now):
+                        outcome = "sent", ""
+                except Exception as error:
+                    logging.getLogger("assistant").warning("Looking for a sent message: %s", error)
+            await self._store.settle_message(job.id, person, step, *outcome)
+
+    @staticmethod
+    async def _find(
+        chats: ChatsPort, person: Person, text: str, sent: datetime
+    ) -> ChatMessage | None:
+        found = await chats.messages(person.chat_id, sent - CLOCKS_DIFFER)
+        return next((m for m in found if m.mine and _same(m.text, text)), None)
+
+    async def _collect(self, job: Job, chats: ChatsPort, now: datetime) -> Job | None:
+        """Stores new replies: whatever a person wrote after the question."""
+        job = await self._load(job.id)
+        if job is None:
+            return None
+        for message in job.messages:
+            if message.step or message.state not in SENT:
+                continue
+            found = await chats.messages(message.chat_id, message.at - CLOCKS_DIFFER)
+            asked = next((m.at for m in found if m.mine and _same(m.text, message.text)), None)
+            replies = [m for m in found if not m.mine and m.at > (asked or message.at)]
+            person = Person(message.person, message.chat_id)
+            await self._store.add_replies(job.id, person, replies)
+        return await self._load(job.id)
+
+    async def _finish_ask(self, job: Job, ask: Ask, problem: str = "") -> None:
+        if any(m.state == "received" for m in job.messages):
+            try:
+                result = await self._summarise(job)
+            except Exception as error:
+                logging.getLogger("assistant").warning("Summarising replies: %s", error)
+                result = plain_summary(job)
+        else:
+            result = plain_summary(job)
+        await self._finish(job, "done", f"{result}\n\n{problem}".strip())
+
+    async def _finish(self, job: Job, status: str, result: str) -> None:
+        if not await self._store.close(job.id, status, result):
+            return
+        if not job.conversation_id:
+            return
+        text = f"**Follow-up: {job.title}**\n\n{result}"
+        try:
+            await self._conversations.append(
+                job.conversation_id, [SavedMessage("assistant", text)]
+            )
+        except DomainError as error:  # it is still shown under Follow-ups
+            logging.getLogger("assistant").warning("A result is not in its chat: %s", error)
+
+
+def is_met(watch: Watch, states: list[str]) -> bool:
+    if watch.targets:
+        return bool({t.lower() for t in watch.targets} & {s.lower() for s in states})
+    return " / ".join(states) != watch.from_state
+
+
+def plain_summary(job: Job) -> str:
+    lines = []
+    for person in job.details.people:
+        state = _state(job, person, 0)
+        said = [
+            m.text for m in job.messages if m.chat_id == person.chat_id and m.state == "received"
+        ]
+        if said:
+            lines.append(f"- **{person.name}** replied: " + " / ".join(said))
+        elif state in SENT:
+            lines.append(f"- **{person.name}** did not reply.")
+        else:
+            lines.append(f"- **{person.name}** was not asked, because the message was not sent.")
+    return "\n".join(lines)
+
+
+def _state(job: Job, person: Person, step: int) -> str | None:
+    for m in job.messages:
+        if m.chat_id == person.chat_id and m.step == step and m.state != "received":
+            return m.state
+    return None
+
+
+def _silent(job: Job, ask: Ask) -> list[Person]:
+    replied = {m.chat_id for m in job.messages if m.state == "received"}
+    return [p for p in ask.people if _state(job, p, 0) in SENT and p.chat_id not in replied]
+
+
+def _to_remind(job: Job, ask: Ask) -> list[Person]:
+    """Nobody is reminded of a question they may never have got."""
+    return [p for p in _silent(job, ask) if _state(job, p, 0) == "sent"]
+
+
+def _never_sent(job: Job, ask: Ask) -> bool:
+    return all(_state(job, p, 0) is None for p in ask.people)
+
+
+def _last_sent(job: Job, person: Person) -> datetime:
+    mine: list[JobMessage] = [
+        m for m in job.messages if m.chat_id == person.chat_id and m.state != "received"
+    ]
+    return max(m.at for m in mine)
+
+
+def _due_reminder(ask: Ask, now: datetime) -> int:
+    """The latest one that is due. An earlier one that was missed is left out."""
+    return max((i for i, r in enumerate(ask.reminders, 1) if r.at <= now), default=0)
+
+
+def _same(shown: str, sent: str) -> bool:
+    """Teams changes spacing and formatting marks, so only letters and digits are compared."""
+    return [c for c in shown if c.isalnum()] == [c for c in sent if c.isalnum()]
+
+
+def _text(error: Exception) -> str:
+    return str(error) or type(error).__name__

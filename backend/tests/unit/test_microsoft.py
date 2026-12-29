@@ -10,7 +10,7 @@ from langchain_core.messages import AIMessage
 from assistant.config import Settings
 from assistant.container import build_container
 from assistant.domain.errors import DomainError
-from assistant.infrastructure.agent import graph
+from assistant.infrastructure.agent.nodes import specialist, supervise
 from assistant.infrastructure.security.token_store import TokenStore
 from assistant.infrastructure.sources.microsoft import MicrosoftClient, MicrosoftLogin, Outlook
 from assistant.interfaces.http.app import create_app
@@ -102,8 +102,17 @@ def test_the_agent_gets_the_outlook_tools(tmp_path, monkeypatch):
             bound.extend(tool.name for tool in tools)
             return self
 
+    class FakeSupervisor:
+        def with_structured_output(self, schema):
+            return self
+
+        async def ainvoke(self, messages):
+            task = {"specialist": "communication", "task": "new mail"}
+            return supervise.Plan(assignments=[task], needs_followup=False)
+
     reply = iter([AIMessage(content="done")])
-    monkeypatch.setattr(graph, "ChatOpenAI", lambda **_: FakeModel(messages=reply))
+    monkeypatch.setattr(supervise, "chat_model", lambda _: FakeSupervisor())
+    monkeypatch.setattr(specialist, "chat_model", lambda _: FakeModel(messages=reply))
     settings = Settings(_env_file=None, data_dir=tmp_path, openai_api_key="test", **MS)
     user = build_container(settings).workspace("tl@company.com")
     user.outlook._tokens.save("outlook", {"email": "tl@company.com"})

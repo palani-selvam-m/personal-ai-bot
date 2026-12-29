@@ -1,6 +1,9 @@
+import json
+from dataclasses import asdict
 from datetime import timedelta
 from uuid import UUID
 
+from assistant.domain.entities.answer import Source
 from assistant.domain.entities.conversation import Conversation, SavedMessage
 from assistant.domain.errors import DomainError
 from assistant.infrastructure.persistence.postgres import Postgres
@@ -41,7 +44,7 @@ class PostgresConversations:
     async def messages(self, conversation_id: str) -> list[SavedMessage]:
         async with self._database.connection(self._user_id) as db:
             rows = await db.fetch(
-                "select m.role, m.content, m.tools_used, m.warnings, m.actions, m.jobs "
+                "select m.role, m.content, m.tools_used, m.warnings, m.actions, m.jobs, m.sources "
                 "from messages m "
                 "join conversations c on c.id = m.conversation_id "
                 "where c.user_id = $1 and c.id = $2 order by m.id",
@@ -58,6 +61,7 @@ class PostgresConversations:
                 warnings=[self._cipher.open(w) for w in row["warnings"]],
                 actions=list(map(str, row["actions"])),
                 jobs=list(map(str, row["jobs"])),
+                sources=self._opened(row["sources"]),
             )
             for row in rows
         ]
@@ -80,8 +84,8 @@ class PostgresConversations:
                 raise DomainError("That chat cannot be used.")
             await db.executemany(
                 "insert into messages "
-                "(conversation_id, role, content, tools_used, warnings, actions, jobs) "
-                "values ($1, $2, $3, $4, $5, $6, $7)",
+                "(conversation_id, role, content, tools_used, warnings, actions, jobs, sources) "
+                "values ($1, $2, $3, $4, $5, $6, $7, $8)",
                 [
                     (
                         found,
@@ -91,6 +95,7 @@ class PostgresConversations:
                         [self._cipher.seal(w) for w in m.warnings],
                         list(map(UUID, m.actions)),
                         list(map(UUID, m.jobs)),
+                        self._sealed(m.sources),
                     )
                     for m in messages
                 ],
@@ -103,6 +108,14 @@ class PostgresConversations:
                 self._user_id,
                 UUID(conversation_id),
             )
+
+    def _sealed(self, sources: list[Source]) -> str:
+        if not sources:
+            return ""
+        return self._cipher.seal(json.dumps([asdict(s) for s in sources]))
+
+    def _opened(self, sealed: str) -> list[Source]:
+        return [Source(**s) for s in json.loads(self._cipher.open(sealed) or "[]")]
 
     async def _delete_old(self, db) -> None:
         await db.execute(

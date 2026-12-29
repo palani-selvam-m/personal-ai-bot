@@ -119,7 +119,7 @@ def ask(monkeypatch):
         agent = run.agent(*plans, mcp=mcp, jev=jev, memory=memory)
         return asyncio.run(agent.ask("status?", list(history), can_teach))
 
-    def agent(*plans, mcp=None, jev=None, memory=None):
+    def agent(*plans, mcp=None, jev=None, memory=None, role=None):
         run.supervisor, run.writer, run.mcp = FakeSupervisor(*plans), FakeWriter(), mcp or FakeMcp()
         monkeypatch.setattr(supervise, "chat_model", lambda _: run.supervisor)
         monkeypatch.setattr(write, "chat_model", lambda _: run.writer)
@@ -128,7 +128,7 @@ def ask(monkeypatch):
         )
         settings = Settings(_env_file=None, openai_api_key="test")
         sources = FakeGmail(), run.mcp, jev or FakeJev()
-        return LangGraphAgent(settings, *sources, memory, user_id=FakeMemory.USER)
+        return LangGraphAgent(settings, *sources, memory, user_id=FakeMemory.USER, role=role)
 
     run.agent = agent
     return run
@@ -529,3 +529,22 @@ def test_a_weekly_request_is_prepared_and_not_carried_out(ask):
     answer = run_follow_up(ask, follow_up("schedule", schedule=[{**weekly, "time": "10"}]), True)
     assert answer.jobs == []
     assert "The time must look like" in answer.warnings[0]
+
+
+@pytest.mark.parametrize(
+    ("role", "said"),
+    [("tl", "a Team Lead"), ("employee", "a team member"), ("", "someone at a company")],
+)
+def test_the_assistant_knows_whom_it_works_for(ask, role, said):
+    """The chart is asked for every question, so a new role counts from the next one on."""
+    now = {"role": "ceo"}
+
+    async def on_the_chart():
+        return now["role"]
+
+    agent = ask.agent(plan(), role=on_the_chart)
+    now["role"] = role
+    asyncio.run(agent.ask("hello", []))
+    prompt = ask.writer.sent[0]["content"]
+    assert f"assistant for {said}" in prompt
+    assert "CEO" not in prompt

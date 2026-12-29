@@ -3,76 +3,60 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { apiPost, apiStream } from "../../shared/api/client.js";
 import {
-  BotIcon,
   ChartIcon,
   ChatIcon,
   CheckIcon,
-  ErpLogo,
-  FlagIcon,
-  GmailLogo,
-  OutlookLogo,
-  PlugIcon,
-  PlusIcon,
+  ClipboardIcon,
+  MailIcon,
   ReplyIcon,
   SearchIcon,
   SendIcon,
   StopIcon,
-  TasksIcon,
   TeamIcon,
-  TeamsLogo,
 } from "../../shared/components/Icons.jsx";
+import PageLink from "../../shared/components/PageLink.jsx";
+import Robot, { RobotFace } from "../../shared/components/Robot.jsx";
 import ActionCard from "../actions/ActionCard.jsx";
 import ChatJobs from "../jobs/ChatJobs.jsx";
 import Learned from "../memory/Learned.jsx";
-import Message from "./Message.jsx";
+import Message, { MARKDOWN } from "./Message.jsx";
+import "./chat.css";
 
 const SUGGESTIONS = [
-  { source: "gmail", mail: true, Icon: null, text: "Summarise my emails from the last 3 days" },
-  { source: "gmail", Icon: ReplyIcon, text: "Which client mails are waiting for my reply?" },
-  { source: "gmail", Icon: FlagIcon, text: "What commitments did we make to clients this week?" },
-  { source: "erp", Icon: TasksIcon, text: "Which of my tasks are pending or overdue?" },
+  { source: "mail", Icon: MailIcon, text: "Summarise my emails from the last 3 days" },
+  { source: "mail", look: "amber", Icon: ReplyIcon, text: "Which client mails are waiting for my reply?" },
+  { source: "erp", Icon: ClipboardIcon, text: "Which of my tasks are pending or overdue?" },
   { source: "erp", Icon: ChartIcon, text: "What is the status of my projects?" },
   { source: "teams", Icon: ChatIcon, text: "Which Teams messages need a follow-up from me?" },
   { source: "teams", Icon: TeamIcon, text: "What did my team discuss on Teams today?" },
 ];
 
-const MAIL = {
-  gmail: { name: "gmail", label: "Gmail", Logo: GmailLogo },
-  outlook: { name: "outlook", label: "Outlook", Logo: OutlookLogo },
-};
-
-const SOURCES = [
-  { name: "erp", label: "ERP", Logo: ErpLogo },
-  { name: "teams", label: "Teams", Logo: TeamsLogo },
-];
-
-// Up to six, taking one from each connected source in turn.
+// Two, from different sources if more than one is connected.
 function suggestionsFor(sources) {
   // Outlook is asked about mail in the same words as Gmail.
-  const kinds = [...new Set(sources.map((name) => (name === "outlook" ? "gmail" : name)))];
-  const groups = kinds.map((name) => SUGGESTIONS.filter((s) => s.source === name));
-  return [0, 1, 2, 3, 4, 5]
+  const kinds = new Set(
+    sources.filter((s) => s.on).map((s) => (/^(erp|teams)$/.test(s.name) ? s.name : "mail")),
+  );
+  const groups = [...kinds].map((name) => SUGGESTIONS.filter((s) => s.source === name));
+  return [0, 1]
     .flatMap((i) => groups.map((group) => group[i]))
     .filter(Boolean)
-    .slice(0, 6);
+    .slice(0, 2);
 }
 
 function greeting() {
-  const hour = new Date().getHours();
+  const hour = new Date().getHours(); // where the user is
+  if (hour < 5 || hour >= 22) return "Working late";
   if (hour < 12) return "Good morning";
   return hour < 17 ? "Good afternoon" : "Good evening";
 }
 
-// Answers are built from other people's text, so never load remote images from
-// them: an image address could carry data out.
-const MARKDOWN = {
-  img: ({ alt }) => <span>[image: {alt}]</span>,
-  a: ({ href, children }) => (
-    <a href={href} target="_blank" rel="noreferrer" title={href}>
-      {children}
-    </a>
-  ),
-};
+// What the robot says, one after the other as it is clicked.
+function sayings(name, on) {
+  const live = on?.length ? `${on.length} ${on.length === 1 ? "source" : "sources"} live ✓` : "";
+  const hi = name ? `Hi ${name.split(" ")[0]}! 👋` : "Hi! 👋";
+  return [hi, "Ready to help! ⚡", live, "What shall we check?"].filter(Boolean);
+}
 
 function Working({ steps }) {
   const [seconds, setSeconds] = useState(0);
@@ -120,13 +104,13 @@ export default function Chat({
   onAction,
   jobs,
   busyRef,
+  shown,
   userName,
-  connected,
-  mail = "gmail",
-  onNew,
+  sources,
+  rules,
+  go,
 }) {
   const [messages, setMessages] = useState(chat.messages);
-  const MailLogo = MAIL[mail].Logo;
   const [question, setQuestion] = useState("");
   const [live, setLive] = useState(null); // the answer being made: { steps, text }
   const busy = live !== null;
@@ -140,12 +124,13 @@ export default function Chat({
 
   useEffect(() => () => running.current?.abort(), []);
 
-  // The box grows with the text, up to the max-height set in the CSS.
+  // The box grows with the text, up to the max-height set in the CSS. It has no size while hidden.
   useLayoutEffect(() => {
+    if (!shown) return;
     const box = input.current;
     box.style.height = "auto";
     box.style.height = `${box.scrollHeight}px`;
-  }, [question]);
+  }, [question, shown]);
 
   useEffect(() => {
     if (messages.length) end.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -247,51 +232,34 @@ export default function Chat({
     }
   }
 
+  const on = sources?.filter((s) => s.on);
   return (
-    <main className={`chat${messages.length === 0 ? " empty" : ""}`}>
+    <main className="chat">
       <div className="scroll" ref={scroller} onScroll={onScroll}>
         <div className="column">
           {messages.length === 0 && (
             <div className="welcome">
-              <span className="hero">
-                <BotIcon />
-              </span>
-              <h2>
+              <Robot says={sayings(userName, on)} />
+              <h1>
                 {greeting()}
-                {userName && `, ${userName}`}, welcome to TL Agent
-              </h2>
+                {userName && `, ${userName}`}
+              </h1>
               <p>
-                Ask about your projects, mail or messages. I look through your connected
-                sources and tell you where each answer came from.
+                Ask once across your ERP, mail and Teams. Every answer shows its source records, and
+                any change waits for your confirmation.
               </p>
-              <ul className="source-strip" aria-label="Sources">
-                {[MAIL[mail], ...SOURCES].map(({ name, label, Logo }) => {
-                  const on = connected?.includes(name);
-                  return (
-                    <li key={name} className={on ? "on" : ""}>
-                      <Logo /> {label}
-                      {connected && (
-                        <span className="state">
-                          {on ? <CheckIcon /> : <PlugIcon />}
-                          {on ? "Connected" : "Not connected"}
-                        </span>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-              {connected?.length === 0 && (
-                <p className="notice">Connect a source in the sidebar to start asking.</p>
+              {on?.length === 0 && (
+                <p className="notice">
+                  Nothing is connected yet, so there is nothing to look in.{" "}
+                  <PageLink to="connections" go={go}>Connect a source</PageLink>
+                </p>
               )}
               <div className="suggestions">
                 {/* Placeholders keep the layout still while connections load. */}
-                {!connected &&
-                  [0, 1, 2, 3].map((i) => <span key={i} className="placeholder" />)}
-                {suggestionsFor(connected || []).map((s) => (
-                  <button key={s.text} onClick={() => send(s.text)}>
-                    <span className={`tile ${s.mail ? "logo-tile" : s.source}`}>
-                      {s.mail ? <MailLogo /> : <s.Icon />}
-                    </span>
+                {!on && [0, 1].map((i) => <span key={i} className="placeholder" />)}
+                {suggestionsFor(sources || []).map((s) => (
+                  <button key={s.text} onClick={() => send(s.text)} disabled={busy}>
+                    <span className={`tile ${s.look || s.source}`}><s.Icon /></span>
                     {s.text}
                   </button>
                 ))}
@@ -303,7 +271,7 @@ export default function Chat({
               key={i}
               message={m}
               busy={busy}
-              photo={userName}
+              name={userName}
               onEdit={() => edit(i)}
               // Only the latest reply can be asked again without disturbing later ones.
               onAgain={i === messages.length - 1 && i > 0 ? () => again(i) : null}
@@ -333,9 +301,7 @@ export default function Chat({
           {busy && !live.text && <Working steps={live.steps} />}
           {busy && live.text && (
             <div className="turn bot">
-              <span className="avatar" aria-hidden="true">
-                <BotIcon />
-              </span>
+              <span className="speaker" aria-hidden="true"><RobotFace alive /></span>
               <article className="message assistant">
                 <Markdown remarkPlugins={[remarkGfm]} components={MARKDOWN}>
                   {live.text}
@@ -347,55 +313,39 @@ export default function Chat({
         </div>
       </div>
       <form className="composer" onSubmit={submit}>
-        <div className="column">
-          <div className={`searchbar${busy ? " busy" : ""}`}>
-            <span className="searchbar-icon">
-              <SearchIcon />
+        <div className="composer-row">
+          <textarea
+            ref={input}
+            value={question}
+            onChange={(e) => setQuestion(e.target.value)}
+            onKeyDown={onKeyDown}
+            placeholder="Ask about your projects, mail, or messages…"
+            aria-label="Your question"
+            title="Shift+Enter adds a line"
+            maxLength={4000}
+            rows={1}
+          />
+          {/* Separate keys, so a click on Stop can never submit the form. */}
+          {busy ? (
+            <button key="stop" type="button" onClick={() => running.current?.abort()}>
+              Stop <StopIcon />
+            </button>
+          ) : (
+            <button key="send" className="primary" disabled={!question.trim()}>
+              Send <SendIcon />
+            </button>
+          )}
+        </div>
+        <div className="composer-foot">
+          {on && (
+            <span>
+              <span className={`dot${on.length ? "" : " off"}`} />
+              Sources: {on.map((s) => s.label).join(", ") || "none"}
             </span>
-            <textarea
-              ref={input}
-              value={question}
-              onChange={(e) => setQuestion(e.target.value)}
-              onKeyDown={onKeyDown}
-              placeholder="Ask about your projects, mail or messages…"
-              aria-label="Your question"
-              maxLength={4000}
-              rows={1}
-            />
-            {/* Separate keys, so a click on Stop can never submit the form. */}
-            {busy ? (
-              <button
-                key="stop"
-                type="button"
-                className="send"
-                onClick={() => running.current?.abort()}
-                aria-label="Stop"
-                title="Stop"
-              >
-                <StopIcon />
-              </button>
-            ) : (
-              <button
-                key="send"
-                className="send"
-                disabled={!question.trim()}
-                aria-label="Send"
-                title="Send"
-              >
-                <SendIcon />
-              </button>
-            )}
-          </div>
-          <div className="below">
-            <p className="hint">
-              Answers can be wrong, so check the records. Shift+Enter adds a line.
-            </p>
-            {messages.length > 0 && (
-              <button type="button" className="new-chat" onClick={onNew}>
-                <PlusIcon /> New chat
-              </button>
-            )}
-          </div>
+          )}
+          <span>• {rules} {rules === 1 ? "Rule" : "Rules"} Active</span>
+          <span className="spacer" />
+          <span>Answers can be wrong, so check the records</span>
         </div>
       </form>
     </main>

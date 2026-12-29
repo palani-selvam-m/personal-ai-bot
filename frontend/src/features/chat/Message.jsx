@@ -3,8 +3,8 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
   AlertIcon,
-  BotIcon,
   CheckIcon,
+  ChevronIcon,
   CopyIcon,
   EditIcon,
   ErpLogo,
@@ -15,9 +15,9 @@ import {
   TeamsLogo,
   ThumbDownIcon,
   ThumbUpIcon,
-  UserIcon,
 } from "../../shared/components/Icons.jsx";
-import Avatar from "../../shared/components/Avatar.jsx";
+import { RobotFace } from "../../shared/components/Robot.jsx";
+import Initials from "../../shared/components/Initials.jsx";
 
 const LOGOS = { gmail: GmailLogo, outlook: OutlookLogo, erp: ErpLogo, teams: TeamsLogo };
 
@@ -35,7 +35,7 @@ function ToolChip({ name }) {
 
 // Answers are built from other people's text, so never load remote images from
 // them: an image address could carry data out.
-const MARKDOWN = {
+export const MARKDOWN = {
   img: ({ alt }) => <span>[image: {alt}]</span>,
   a: ({ href, children }) => (
     <a href={href} target="_blank" rel="noreferrer" title={href}>
@@ -65,7 +65,7 @@ function Sources({ sources }) {
   return (
     <details className="sources">
       <summary>
-        <RecordsIcon /> Records fetched ({sources.length})
+        <RecordsIcon /> Records fetched ({sources.length}) <ChevronIcon />
       </summary>
       <ul>
         {sources.map((s, i) => {
@@ -93,7 +93,7 @@ function Sources({ sources }) {
 }
 
 // `children` are the cards that belong to this answer: what was learned, suggested or prepared.
-export default function Message({ message: m, busy, onEdit, onAgain, onRate, photo, children }) {
+export default function Message({ message: m, busy, onEdit, onAgain, onRate, name, children }) {
   const [copied, setCopied] = useState(false);
 
   function copy() {
@@ -110,11 +110,7 @@ export default function Message({ message: m, busy, onEdit, onAgain, onRate, pho
           <article className="message user">
             <p>{m.content}</p>
           </article>
-          <span className="avatar you" aria-hidden="true">
-            <Avatar name={photo}>
-              <UserIcon />
-            </Avatar>
-          </span>
+          <Initials name={name || "You"} look="brand" photo={Boolean(name)} />
         </div>
         <div className="msg-tools">
           <Action label="Edit and ask again" onClick={onEdit} disabled={busy}>
@@ -128,8 +124,8 @@ export default function Message({ message: m, busy, onEdit, onAgain, onRate, pho
   const unfinished = m.failed || m.stopped; // never saved, so it can be replaced
   return (
     <div className="turn bot">
-      <span className="avatar" aria-hidden="true">
-        {m.failed ? <AlertIcon /> : <BotIcon />}
+      <span className="speaker" aria-hidden="true">
+        {m.failed ? <AlertIcon /> : <RobotFace />}
       </span>
       <article className={`message assistant${m.failed ? " failed" : ""}`}>
         {m.failed ? (

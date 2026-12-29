@@ -25,6 +25,7 @@ from assistant.domain.policies.access import (
     Sharing,
     decide,
 )
+from assistant.domain.policies.team_chart import ROLES
 from assistant.infrastructure.agent.answer_for_others import refusal
 from assistant.interfaces.http.app import create_app
 from tests.conftest import RealServiceError
@@ -435,6 +436,7 @@ def test_the_owner_sees_and_answers_on_the_page(company):
         page = eli.get("/api/requests").json()
         (item,) = page["pending"]
         assert (item["from"], item["question"]) == ("Karthik V", QUESTION)
+        assert item["from_role"] == ROLES[company.org.now.places[ID[KARTHIK]].role]
         assert page["sharing"] == {
             "task_status": "allow",
             "messages_summary": "ask",
@@ -447,6 +449,7 @@ def test_the_owner_sees_and_answers_on_the_page(company):
         assert eli.post(address, json=body).status_code == 204
         page = eli.get("/api/requests").json()
         assert page["pending"] == []
+        assert page["log"][-1]["role"] == item["from_role"]
         assert page["log"][-1]["outcome"] == "answered" and "Yes." not in json.dumps(page)
 
 

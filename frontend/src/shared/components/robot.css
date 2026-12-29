@@ -1,0 +1,34 @@
+.robot { position: relative; display: inline-block; padding: 0; border: 0; border-radius: 28px; background: none; }
+.robot:hover { background: none; }
+.robot::before { content: ""; position: absolute; inset: -8px; border-radius: 50%; opacity: 0.22; transition: opacity 0.4s;
+  background: radial-gradient(circle, var(--brand-500), transparent 68%); }
+.robot:hover::before { opacity: 0.38; }
+/* Stronger than the rule for icons in buttons, which would shrink both. */
+.robot > svg:not(.line-icon) { position: relative; display: block; width: 144px; height: 152px; overflow: visible; }
+.robot > svg svg:not(.line-icon) { width: 23px; height: 26.6px; }
+.robot-says { position: absolute; z-index: 1; top: -4px; left: calc(50% + 24px); display: flex; align-items: center; gap: 0.4rem;
+  padding: 0.25rem 0.7rem; border-radius: 99px; background: var(--bg-card); color: var(--text-primary);
+  border: 1px solid var(--brand-500); box-shadow: var(--shadow); font-size: 0.78rem; font-weight: 600; white-space: nowrap;
+  animation: robot-says 3.8s ease-in-out infinite; }
+.robot-says i { width: 7px; height: 7px; border-radius: 50%; background: var(--brand-500); }
+.robot-body { stroke: var(--border-strong); }
+.robot-shadow { fill: var(--brand-500); opacity: 0.38; transform-box: fill-box; transform-origin: center;
+  animation: robot-shadow 3.4s ease-in-out infinite; }
+.robot-float { animation: robot-float 3.4s ease-in-out infinite; }
+.robot-left-arm { transform-origin: 44px 86px; animation: robot-sway 3.4s ease-in-out infinite; }
+.robot-right-arm { transform-origin: 96px 86px; animation: robot-wave 3.8s ease-in-out infinite; }
+.robot-right-arm.fast { animation: robot-wave 1.1s ease-in-out 2; }
+.robot-eyes { transform-box: fill-box; transform-origin: center; animation: robot-blink 4.6s infinite; }
+@keyframes robot-float { 50% { transform: translateY(-7px); } }
+@keyframes robot-shadow { 50% { transform: scale(0.82); opacity: 0.18; } }
+@keyframes robot-sway { 50% { transform: rotate(6deg); } }
+@keyframes robot-wave {
+  12% { transform: rotate(-34deg); }
+  24% { transform: rotate(14deg); }
+  36% { transform: rotate(-30deg); }
+  48% { transform: rotate(10deg); }
+  60%, 100% { transform: rotate(0deg); }
+}
+@keyframes robot-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
+@keyframes robot-says { 15% { transform: translateY(-3px) scale(1.05); } 30% { transform: none; } }
+@media (max-width: 760px) { .robot > svg:not(.line-icon) { width: 116px; height: 122px; } }

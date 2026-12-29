@@ -16,6 +16,7 @@ import pytest
 
 from assistant.application.ports.jobs import ChatMessage
 from assistant.domain.entities.action import Action, Outcome
+from assistant.domain.entities.answer import Source
 from assistant.domain.entities.conversation import SavedMessage
 from assistant.domain.entities.job import Ask, Colleague, Job, Person, Reminder, Schedule, Watch
 from assistant.domain.entities.memory import Memory
@@ -79,6 +80,7 @@ def with_database(test):
                 "005_connections.sql",
                 "006_identity.sql",
                 "007_org_chart.sql",
+                "008_ui.sql",
             ]
             assert await database.migrate() == []
             async with database.system_connection() as db:
@@ -142,6 +144,44 @@ def test_recall_gives_every_rule_but_only_the_closest_facts_and_whole_playbooks(
 
 
 @needs_server
+def test_what_is_switched_off_is_kept_but_not_recalled():
+    async def test(database):
+        embedder = Embedder()
+        memories = memories_of(database, "asha", embedder)
+        rule = await memories.add(Memory("rule", "Be brief.", origin="chat"))
+        for i in range(9):
+            fact = await memories.add(Memory("fact", f"Crash number {i}."))
+        assert (rule.active, rule.origin, bool(rule.created_at)) == (True, "chat", True)
+        embedder.asked.clear()
+        for memory in (rule, fact):
+            await memories.switch(memory.id, False)
+        found = await memories.recall("crash")
+        assert [m.kind for m in found] == ["fact"] * 8 and fact.id not in {m.id for m in found}
+        assert embedder.asked == []  # the eight that are left all fit
+        assert len(await memories.all()) == 10
+        changed = await memories.update(Memory("rule", "Be very brief.", id=rule.id))
+        assert (changed.active, changed.origin) == (False, "chat")  # editing keeps both
+        await memories.switch(rule.id, True)
+        assert "Be very brief." in {m.text for m in await memories.recall("crash")}
+
+    with_database(test)
+
+
+@needs_server
+def test_an_action_knows_the_chat_it_was_suggested_in():
+    async def test(database):
+        actions = PostgresActions(database, ID["asha"])
+        first, second = await actions.add([suggestion("T-1"), suggestion("T-2")])
+        chat = str(uuid.uuid4())
+        reply = SavedMessage("assistant", "Two.", actions=[first.id])
+        await chats_of(database, "asha").append(chat, [SavedMessage("user", "Tasks?"), reply])
+        found = {a.id: a.conversation_id for a in await actions.recent()}
+        assert found == {first.id: chat, second.id: ""}
+
+    with_database(test)
+
+
+@needs_server
 def test_users_cannot_reach_each_others_data():
     async def test(database):
         mine = memories_of(database, "asha")
@@ -173,7 +213,10 @@ def test_chats_are_kept_in_order_and_deleted_after_30_days():
     async def test(database):
         chats = chats_of(database, "asha")
         old, new = str(uuid.uuid4()), str(uuid.uuid4())
-        reply = SavedMessage("assistant", "A", ["get_list"], ["w"], [str(uuid.uuid4())])
+        records = [Source("erp", "T-1", "Working", "https://erp/T-1"), Source("gmail", "Hi")]
+        reply = SavedMessage(
+            "assistant", "A", ["get_list"], ["w"], [str(uuid.uuid4())], sources=records
+        )
         first = [SavedMessage("user", "x " * 90), reply]
         second = [SavedMessage("user", "More?"), SavedMessage("assistant", "No.")]
         await chats.append(old, first)

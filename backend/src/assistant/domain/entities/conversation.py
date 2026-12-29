@@ -1,6 +1,8 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from assistant.domain.entities.answer import Source
+
 
 @dataclass(frozen=True)
 class Conversation:
@@ -17,3 +19,4 @@ class SavedMessage:
     warnings: list[str] = field(default_factory=list)
     actions: list[str] = field(default_factory=list)  # IDs of those suggested with it
     jobs: list[str] = field(default_factory=list)  # the same for follow-ups
+    sources: list[Source] = field(default_factory=list)  # records fetched for it

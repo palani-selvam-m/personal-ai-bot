@@ -1,0 +1,42 @@
+/* The three themes. Muted text, amber text and the dark theme's button are a little stronger
+   than in the design, so that small text stays readable. */
+:root {
+  color-scheme: light;
+  --bg-base: #faf8f6; --bg-card: #fff; --bg-elevated: #fffdfb; --bg-subtle: #f3efea;
+  --text-primary: #181311; --text-secondary: #574b45; --text-muted: #75675f;
+  --border-subtle: #e8e0d8; --border-strong: #d5c8bd; --field-line: #96877c;
+  --brand-50: #fff3ed; --brand-500: #e84e24; --brand-600: #c83e18; --brand-700: #a33011;
+  --brand-text: #b93814;
+  --dot-color: rgb(200 62 24 / 13%); --header-bar-bg: #141110;
+  --ok-bg: #e4f6ec; --ok-text: #0b6b45; --ok-dot: #10b07a;
+  --warn-bg: #fff3dc; --warn-line: #eac27a; --warn-text: #8a4b00; --warn-solid: #b45309;
+  --bad-bg: #fef1f0; --bad-line: #f8c9c5; --bad-text: #b42318;
+  --mail-bg: #fdeceb; --mail-text: #c5221f; --teams-bg: #efedfe; --teams-text: #4f46b8;
+  --shadow: 0 1px 2px rgb(24 19 17 / 5%); --shadow-big: 0 18px 48px rgb(24 19 17 / 20%);
+  --mono: "JetBrains Mono Variable", ui-monospace, Consolas, monospace;
+  font-family: "Inter Variable", Inter, system-ui, "Segoe UI", sans-serif;
+  font-size: 15px; color: var(--text-primary);
+}
+:root[data-theme="obsidian"] {
+  color-scheme: dark;
+  --bg-base: #0d0e12; --bg-card: #15171e; --bg-elevated: #1c1f28; --bg-subtle: #222632;
+  --text-primary: #f2f3f7; --text-secondary: #a7aebf; --text-muted: #8e97ad;
+  --border-subtle: #262a38; --border-strong: #383e52; --field-line: #656d86;
+  --brand-50: rgb(232 78 36 / 15%); --brand-500: #f25c33; --brand-600: #cf4218; --brand-700: #b83813;
+  --brand-text: #ff8661;
+  --dot-color: rgb(242 92 51 / 8%); --header-bar-bg: #08090c;
+  --ok-bg: #10291f; --ok-text: #5fd3a2; --ok-dot: #10b981;
+  --warn-bg: #2d2210; --warn-line: #6b4d16; --warn-text: #fbbf4e; --warn-solid: #b45309;
+  --bad-bg: #321a1a; --bad-line: #6b2b2b; --bad-text: #ff9c94;
+  --mail-bg: #331a1c; --mail-text: #ff8a80; --teams-bg: #211f43; --teams-text: #aaa5ff;
+  --shadow: 0 1px 2px rgb(0 0 0 / 40%); --shadow-big: 0 18px 48px rgb(0 0 0 / 60%);
+}
+:root[data-theme="slate"] {
+  --bg-base: #f4f6fa; --bg-card: #fff; --bg-elevated: #fff; --bg-subtle: #ebeef5;
+  --text-primary: #131b2e; --text-secondary: #47546e; --text-muted: #5e6b85;
+  --border-subtle: #dce2ee; --border-strong: #c2cce0; --field-line: #7d8aa5;
+  --brand-50: #fff2f0; --brand-500: #dc382c; --brand-600: #b92b20; --brand-700: #962017;
+  --brand-text: #b92b20;
+  --dot-color: rgb(71 84 110 / 10%); --header-bar-bg: #131b2e;
+  --shadow: 0 1px 2px rgb(19 27 46 / 5%); --shadow-big: 0 18px 48px rgb(19 27 46 / 22%);
+}

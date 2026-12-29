@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, fields
 from datetime import datetime
 from functools import partial
@@ -205,6 +206,7 @@ class Container(Assistant):
             mcp,
             outlook,
             ask_people,
+            partial(self.role_of, user.id),
         )
         return Workspace(
             identity=user,
@@ -216,6 +218,16 @@ class Container(Assistant):
             outlook=outlook,
             **vars(assistant),
         )
+
+    async def role_of(self, user_id: str) -> str:
+        """The role on the team chart. It is only for wording, so not knowing it is no error."""
+        if not self.org.configured:
+            return ""
+        try:
+            place = (await self.org.chart()).places.get(user_id)
+        except DomainError:
+            return ""
+        return place.role if place else ""
 
     def read_connections(self, user_id: str = "") -> None:
         """Waits for the database here, in a thread, so that later uses do not hold up others."""
@@ -259,6 +271,7 @@ def build_assistant(
     mcp: McpSources,
     outlook: Outlook | None = None,
     ask_people: AskPeople | None = None,
+    role: Callable[[], Awaitable[str]] | None = None,
 ) -> Assistant:
     cipher = keys.of(user_id)
     memories = PostgresMemories(postgres, user_id, partial(embed, settings), cipher)
@@ -266,7 +279,9 @@ def build_assistant(
     actions = PostgresActions(postgres, user_id)
     jobs = PostgresJobs(postgres, user_id, cipher)
     zone = ZoneInfo(settings.timezone)
-    agent = LangGraphAgent(settings, gmail, mcp, jev, memories, outlook, ask_people, user_id)
+    agent = LangGraphAgent(
+        settings, gmail, mcp, jev, memories, outlook, ask_people, user_id, role
+    )
     ask_agent = AskAgent(agent, conversations, actions, jobs)
     return Assistant(
         memories=memories,

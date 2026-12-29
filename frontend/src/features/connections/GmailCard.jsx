@@ -1,12 +1,7 @@
 import { useState } from "react";
 import { apiDelete, apiPut } from "../../shared/api/client.js";
 import { openTab } from "../../shared/utils/openTab.js";
-import {
-  CheckIcon,
-  GearIcon,
-  GmailLogo,
-  UnplugIcon,
-} from "../../shared/components/Icons.jsx";
+import { GearIcon, PlugIcon } from "../../shared/components/Icons.jsx";
 
 // Google redirects back to localhost, so sign in on the machine running the app.
 const GMAIL_START = "http://localhost:8000/api/connections/gmail/start";
@@ -27,28 +22,31 @@ export default function GmailCard({ status, run }) {
 
   return (
     <>
-      {status === "disconnected" && (
-        <button className="primary button" onClick={() => openTab(GMAIL_START)}>
-          <GmailLogo /> Sign in with Google
-        </button>
-      )}
-      {status === "connected" && (
-        <button className="quiet" onClick={() => run(() => apiDelete("/connections/gmail"))}>
-          <UnplugIcon /> Disconnect
-        </button>
-      )}
+      <div className="source-line">
+        <p className="muted">Searches and reads mail. Sending is not possible.</p>
+        {status === "disconnected" && (
+          <button className="primary" onClick={() => openTab(GMAIL_START)}>
+            <PlugIcon /> Sign in with Google
+          </button>
+        )}
+        {status === "connected" && (
+          <button className="link danger" onClick={() => run(() => apiDelete("/connections/gmail"))}>
+            Disconnect
+          </button>
+        )}
+      </div>
       <details open={status === "not_configured"}>
         <summary>
           <GearIcon /> Google client settings
         </summary>
         <form onSubmit={save}>
           <input value={clientId} onChange={(e) => setClientId(e.target.value)}
-            placeholder="Client ID" required />
+            placeholder="Client ID" aria-label="Client ID" required />
           <input type="password" value={secret} onChange={(e) => setSecret(e.target.value)}
-            placeholder="Client secret" autoComplete="off" required />
-          <button className="primary">
-            <CheckIcon /> Save
-          </button>
+            placeholder="Client secret" aria-label="Client secret" autoComplete="off" required />
+          <div className="end">
+            <button className="primary">Save</button>
+          </div>
         </form>
       </details>
     </>

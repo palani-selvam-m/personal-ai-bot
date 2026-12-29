@@ -5,7 +5,6 @@ import {
   CopyIcon,
   LogOutIcon,
   PlugIcon,
-  UnplugIcon,
 } from "../../shared/components/Icons.jsx";
 
 export default function TeamsCard({ status, email, run, reload }) {
@@ -17,9 +16,14 @@ export default function TeamsCard({ status, email, run, reload }) {
   // Pick up a sign-in already in progress, for example after a page reload.
   useEffect(() => {
     if (status === "disconnected") {
-      apiGet("/connections/teams/login").then(setLogin).catch(() => {});
+      apiGet("/connections/teams/login")
+        .then((found) => {
+          setLogin(found);
+          if (found.state === "connected") reload(); // it finished while this page was closed
+        })
+        .catch(() => {});
     }
-  }, [status]);
+  }, [status, reload]);
 
   useEffect(() => {
     if (!pending) return undefined;
@@ -45,31 +49,34 @@ export default function TeamsCard({ status, email, run, reload }) {
 
   if (status === "connected") {
     return (
-      <button
-        className="quiet"
-        onClick={() => run(() => apiDelete("/connections/teams")).then(() => setLogin(null))}
-      >
-        <UnplugIcon /> Disconnect
-      </button>
+      <div className="source-line">
+        <p className="muted">Reads chats. A message is only sent after your “Confirm and send”.</p>
+        <button
+          className="link danger"
+          onClick={() => run(() => apiDelete("/connections/teams")).then(() => setLogin(null))}
+        >
+          Disconnect
+        </button>
+      </div>
     );
   }
 
   return (
     <>
       {!pending && (
-        <>
+        <div className="source-line">
           <p className="muted">
             For personal Microsoft accounts only.{email && " One user per computer for now."}
           </p>
           <button className="primary" disabled={starting} onClick={connect}>
             <PlugIcon /> {starting ? "Getting a code…" : "Connect personal Teams"}
           </button>
-        </>
+        </div>
       )}
       {pending && (
         <div className="device-login">
           <p className="muted">1. Copy this code</p>
-          <div className="row">
+          <div>
             <code className="device-code">{login.code}</code>
             <button
               onClick={() => navigator.clipboard.writeText(login.code).then(() => setCopied(true))}

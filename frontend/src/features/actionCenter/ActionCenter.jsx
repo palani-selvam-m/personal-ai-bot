@@ -1,0 +1,210 @@
+import { useRef, useState } from "react";
+import { apiPut } from "../../shared/api/client.js";
+import PageLink from "../../shared/components/PageLink.jsx";
+import Tabs from "../../shared/components/Tabs.jsx";
+import ActionCard, { ActionLine } from "../actions/ActionCard.jsx";
+import Followup from "../jobs/Followup.jsx";
+import JobCard from "../jobs/JobCard.jsx";
+import Question from "../requests/Question.jsx";
+import { CHOICES, NAMES, OUTCOMES } from "../requests/names.js";
+import "./actionCenter.css";
+
+const AT_ONCE = 20; // one card can confirm this many at most
+
+// One card per chat, so that each can lead back to where it was suggested.
+function cardsOf(actions) {
+  const chats = new Map();
+  for (const action of actions) {
+    const key = action.conversation_id;
+    chats.set(key, [...(chats.get(key) ?? []), action.id]);
+  }
+  return [...chats].flatMap(([chat, ids]) =>
+    Array.from({ length: Math.ceil(ids.length / AT_ONCE) }, (_, i) => ({
+      chat,
+      ids: ids.slice(i * AT_ONCE, (i + 1) * AT_ONCE),
+    })),
+  );
+}
+
+function Sharing({ sharing, run }) {
+  return (
+    <section className="card stack">
+      <div>
+        <h2>Privacy boundaries</h2>
+        <p className="muted">
+          What your assistant may tell the people above you on the team chart. “Always share” answers
+          at once, without asking you. Your memory and your chats with the assistant are never used.
+        </p>
+      </div>
+      {Object.entries(sharing).map(([request, choice]) => (
+        <label key={request} className="choice">
+          {NAMES[request] || request}
+          <select
+            value={choice}
+            onChange={(e) =>
+              run(() => apiPut("/requests/sharing", { request, choice: e.target.value }))
+            }
+          >
+            {Object.entries(CHOICES).map(([value, label]) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
+          </select>
+        </label>
+      ))}
+    </section>
+  );
+}
+
+function Past({ title, count, children }) {
+  return (
+    <details className="card past">
+      <summary>
+        <h2>{title}</h2> <span className="badge">{count}</span>
+      </summary>
+      {count ? children : <p className="muted">Nothing yet.</p>}
+    </details>
+  );
+}
+
+// Everything that waits for the user, from all chats and colleagues, and what became of the rest.
+export default function ActionCenter({ go, actions, version, onAction, jobs, requests, onOpenChat }) {
+  const [tab, setTab] = useState("all");
+  const [failed, setFailed] = useState("");
+  const [done, setDone] = useState("");
+  const seen = useRef(new Set()); // decided here just now: they stay, so that the result is seen
+
+  const waitingActions = actions.items.filter((a) => a.status === "waiting");
+  waitingActions.forEach((a) => seen.current.add(a.id));
+  const cards = cardsOf(actions.items.filter((a) => seen.current.has(a.id)));
+  const decided = actions.items.filter((a) => a.status !== "waiting" && !seen.current.has(a.id));
+  const waitingJobs = jobs.items.filter((j) => j.status === "waiting");
+  const running = jobs.items.filter((j) => j.status === "running");
+  const ended = jobs.items.filter((j) => ["done", "failed", "cancelled"].includes(j.status));
+  const { data } = requests;
+  const pending = data?.pending ?? [];
+  const all = waitingActions.length + pending.length + waitingJobs.length;
+
+  async function run(action, message = "") {
+    setFailed("");
+    setDone("");
+    try {
+      await action();
+      setDone(message);
+    } catch (e) {
+      setFailed(e.message);
+    }
+    await requests.refresh();
+  }
+
+  const openChat = (id) => onOpenChat(id).catch((e) => setFailed(e.message));
+  const toChat = (id) =>
+    id && (
+      <button className="link brand" onClick={() => openChat(id)}>Open in Chat →</button>
+    );
+  const shows = (name) => tab === "all" || tab === name;
+  const list = (some) => (
+    <ul className="follows">
+      {some.map((j) => (
+        <Followup key={j.id} job={j} onChange={jobs.refresh} onOpenChat={openChat} />
+      ))}
+    </ul>
+  );
+  const problems = [failed, actions.error, jobs.error, requests.error].filter(Boolean);
+  const nothing = {
+    all: all === 0 && !cards.length,
+    actions: !cards.length,
+    questions: !pending.length,
+    jobs: !waitingJobs.length && !running.length,
+  }[tab];
+
+  return (
+    <main className="canvas">
+      <div className="canvas-inner">
+        <div className="page-title">
+          <div>
+            <h1>Action Center &amp; Requests</h1>
+            <p>Everything waiting for your explicit confirmation: ERP changes, colleague questions and follow-ups.</p>
+          </div>
+          <PageLink to="chat" go={go} className="button">← Back to Chat</PageLink>
+        </div>
+        <Tabs label="Show" value={tab} onChange={setTab} items={[
+          ["all", `All Waiting (${all})`],
+          ["actions", `ERP Approvals (${waitingActions.length})`],
+          data && ["questions", `Colleague Questions (${pending.length})`],
+          ["jobs", `Active Follow-ups (${waitingJobs.length + running.length})`],
+        ].filter(Boolean)} />
+
+        {problems.map((text) => (
+          <p key={text} className="notice error" role="alert">{text}</p>
+        ))}
+        {done && <p className="notice ok" role="status">{done}</p>}
+        {jobs.problem && shows("jobs") && <p className="notice">{jobs.problem}</p>}
+        {nothing && (
+          <div className="card nothing">
+            <strong>Nothing is waiting for you.</strong>
+            <p className="muted">
+              Ask in the chat to approve tasks, ask someone in Teams or watch a record. What needs
+              your confirmation then appears here.
+            </p>
+          </div>
+        )}
+
+        {shows("questions") && pending.map((r) => <Question key={r.id} item={r} run={run} />)}
+        {shows("actions") && cards.map(({ chat, ids }) => (
+          <ActionCard key={ids[0]} ids={ids} version={version} onChange={onAction} extra={toChat(chat)} />
+        ))}
+        {shows("jobs") && waitingJobs.map((j) => (
+          <JobCard key={j.id} job={j} onChange={jobs.refresh} extra={toChat(j.conversation_id)} />
+        ))}
+        {shows("jobs") && running.length > 0 && (
+          <section className="card stack">
+            <h2>Running follow-ups</h2>
+            {list(running)}
+          </section>
+        )}
+
+        {shows("questions") && data?.configured && <Sharing sharing={data.sharing} run={run} />}
+        {data && !data.configured && shows("questions") && (
+          <p className="notice">Questions between people need the database, which is not set up.</p>
+        )}
+
+        {shows("actions") && (
+          <Past title="Decided changes" count={decided.length}>
+            <ul className="follows">
+              {decided.map((a) => (
+                <li key={a.id} className="action">
+                  <ActionLine action={a}>
+                    {a.result && <span className={`result ${a.status}`}>{a.result}</span>}
+                    <span className="muted">
+                      {new Date(a.decided_at ?? a.created_at).toLocaleString()}
+                    </span>
+                  </ActionLine>
+                </li>
+              ))}
+            </ul>
+          </Past>
+        )}
+        {shows("jobs") && (
+          <Past title={`Finished follow-ups${ended.some((j) => j.unseen) ? " (new)" : ""}`} count={ended.length}>
+            {list(ended)}
+          </Past>
+        )}
+        {shows("questions") && data?.configured && (
+          <Past title="Who asked about you" count={data.log.length}>
+            <ul className="follows">
+              {data.log.map((r, i) => (
+                <li key={i}>
+                  <strong>{r.requester}</strong>
+                  {r.role && <span className="muted"> ({r.role})</span>}: {NAMES[r.request] || r.request},{" "}
+                  {OUTCOMES[r.outcome] || r.outcome.replaceAll("_", " ")}
+                  <br />
+                  <span className="muted">{new Date(r.at).toLocaleString()}</span>
+                </li>
+              ))}
+            </ul>
+          </Past>
+        )}
+      </div>
+    </main>
+  );
+}

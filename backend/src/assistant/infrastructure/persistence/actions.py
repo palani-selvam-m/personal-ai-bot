@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import timedelta
 from uuid import UUID
 
@@ -65,7 +66,18 @@ class PostgresActions:
                 self._user_id,
                 MAX_LISTED,
             )
-        return [_action(row) for row in rows]
+            chats = await db.fetch(
+                "select unnest(m.actions) as action, m.conversation_id from messages m "
+                "join conversations c on c.id = m.conversation_id "
+                "where c.user_id = $1 and m.actions && $2::uuid[]",
+                self._user_id,
+                [row["id"] for row in rows],
+            )
+        chat_of = {str(row["action"]): str(row["conversation_id"]) for row in chats}
+        return [
+            replace(action, conversation_id=chat_of.get(action.id, ""))
+            for action in map(_action, rows)
+        ]
 
     async def get(self, ids: list[str]) -> list[Action]:
         async with self._database.connection(self._user_id) as db:

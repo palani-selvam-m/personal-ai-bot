@@ -1,5 +1,4 @@
 from collections.abc import Awaitable, Callable
-from dataclasses import replace
 from uuid import UUID
 
 from assistant.domain.entities.memory import Memory, checked
@@ -9,7 +8,7 @@ from assistant.infrastructure.security.knowledge_keys import Cipher
 
 MAX_RULES = 30
 CLOSEST = {"fact": 8, "playbook": 3}
-COLUMNS = "id, user_id, kind, title, use_when, content"
+COLUMNS = "id, user_id, kind, title, use_when, content, active, origin, created_at"
 
 Embed = Callable[[str], Awaitable[list[float]]]
 
@@ -31,14 +30,14 @@ class PostgresMemories:
     async def recall(self, question: str) -> list[Memory]:
         async with self._database.connection(self._user_id) as db:
             rows = await db.fetch(
-                f"select {COLUMNS} from memories where user_id = $1 and kind = 'rule' "
+                f"select {COLUMNS} from memories where user_id = $1 and active and kind = 'rule' "
                 "order by updated_at desc limit $2",
                 self._user_id,
                 MAX_RULES,
             )
             counts = await db.fetch(
                 "select kind, count(*) as total from memories "
-                "where user_id = $1 and kind <> 'rule' group by kind",
+                "where user_id = $1 and active and kind <> 'rule' group by kind",
                 self._user_id,
             )
         # While everything fits there is nothing to choose, so no need for an embedding.
@@ -47,7 +46,7 @@ class PostgresMemories:
         async with self._database.connection(self._user_id) as db:
             for row in counts:
                 rows += await db.fetch(
-                    f"select {COLUMNS} from memories where user_id = $1 and kind = $2 "
+                    f"select {COLUMNS} from memories where user_id = $1 and active and kind = $2 "
                     "order by embedding <=> $3::text::vector, updated_at desc limit $4",
                     self._user_id,
                     row["kind"],
@@ -68,26 +67,29 @@ class PostgresMemories:
         memory = checked(memory)
         vector = await self._vector_of(memory)
         async with self._database.connection(self._user_id) as db:
-            new_id = await db.fetchval(
-                "insert into memories (user_id, kind, title, use_when, content, embedding) "
-                "values ($1, $2, $3, $4, $5, $6::text::vector) returning id",
+            row = await db.fetchrow(
+                "insert into memories "
+                "(user_id, kind, title, use_when, content, embedding, active, origin) "
+                f"values ($1, $2, $3, $4, $5, $6::text::vector, $7, $8) returning {COLUMNS}",
                 self._user_id,
                 memory.kind,
                 self._cipher.seal(memory.title),
                 self._cipher.seal(memory.use_when),
                 self._cipher.seal(memory.text),
                 vector,
+                memory.active,
+                memory.origin,
             )
-        return replace(memory, id=str(new_id), user_id=self._user_id)
+        return self._memory(row)
 
     async def update(self, memory: Memory) -> Memory:
         memory = checked(memory)
         vector = await self._vector_of(memory)
         async with self._database.connection(self._user_id) as db:
-            found = await db.fetchval(
+            row = await db.fetchrow(
                 "update memories set kind = $3, title = $4, use_when = $5, content = $6, "
                 "embedding = $7::text::vector, updated_at = now() "
-                "where user_id = $1 and id = $2 returning id",
+                f"where user_id = $1 and id = $2 returning {COLUMNS}",
                 self._user_id,
                 _uuid(memory.id),
                 memory.kind,
@@ -96,9 +98,20 @@ class PostgresMemories:
                 self._cipher.seal(memory.text),
                 vector,
             )
+        if not row:
+            raise DomainError("That memory no longer exists.")
+        return self._memory(row)
+
+    async def switch(self, memory_id: str, active: bool) -> None:
+        async with self._database.connection(self._user_id) as db:
+            found = await db.fetchval(
+                "update memories set active = $3 where user_id = $1 and id = $2 returning id",
+                self._user_id,
+                _uuid(memory_id),
+                active,
+            )
         if not found:
             raise DomainError("That memory no longer exists.")
-        return replace(memory, user_id=self._user_id)
 
     async def delete(self, memory_id: str) -> None:
         async with self._database.connection(self._user_id) as db:
@@ -116,6 +129,9 @@ class PostgresMemories:
             use_when=self._cipher.open(row["use_when"]),
             id=str(row["id"]),
             user_id=str(row["user_id"]),
+            active=row["active"],
+            origin=row["origin"],
+            created_at=row["created_at"],
         )
 
     async def _vector_of(self, memory: Memory) -> str | None:

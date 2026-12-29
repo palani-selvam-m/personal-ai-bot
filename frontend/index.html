@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>TL Agent</title>
+    <title>Work Agent</title>
     <script>
       // Set the theme before the first paint, so dark mode does not flash white.
       (function () {
@@ -12,7 +12,9 @@
           saved = localStorage.getItem("tl-agent:theme");
         } catch (e) {}
         var dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-        document.documentElement.dataset.theme = saved || (dark ? "dark" : "light");
+        var before = { light: "warm", dark: "obsidian" }; // names of earlier versions
+        document.documentElement.dataset.theme =
+          before[saved] || saved || (dark ? "obsidian" : "warm");
       })();
     </script>
   </head>

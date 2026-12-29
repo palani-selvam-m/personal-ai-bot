@@ -7,13 +7,14 @@ from assistant.domain.entities.answer import Progress, TextDelta, TextReset
 from assistant.infrastructure.agent.follow_up import describe
 from assistant.infrastructure.agent.state import (
     AgentState,
+    described,
     findings_text,
     playbook_text,
     taught_text,
 )
 from assistant.infrastructure.models.openai import chat_model
 
-PROMPT = """You are a personal work assistant for a Team Lead. Today is {today}.
+PROMPT = """You are a personal work assistant for {user}. Today is {today}.
 Answer the user's last message from the conversation and the findings of your specialists.
 
 - Merge the findings into one answer: most important first, no repetition, and link facts about
@@ -77,6 +78,7 @@ class WriteNode:
             {
                 "role": "system",
                 "content": PROMPT.format(
+                    user=described(state["role"]),
                     today=date.today().isoformat(),
                     memory=_memory(state),
                     actions=_actions(state),

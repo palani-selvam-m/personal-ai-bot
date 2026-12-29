@@ -1,19 +1,24 @@
+import asyncio
 import logging
 from urllib.parse import urlencode
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 from pydantic import BaseModel, Field
 
-from assistant.container import Workspace
+from assistant.container import Container, Workspace
 from assistant.domain.errors import DomainError
 from assistant.infrastructure.errors import explain
 from assistant.infrastructure.sources.mcp import is_read_only
 from assistant.interfaces.http.middleware.current_user import (
     STATE_COOKIE,
     CurrentUser,
-    signed_in_email,
+    current_workspace,
+    start_confirming,
     start_session,
+    tie_to_browser,
+    visitor,
 )
 from assistant.interfaces.http.middleware.local_only import is_local, require_local
 
@@ -77,7 +82,6 @@ async def _erp_status(user: Workspace, editable: bool) -> dict:
 
 @router.get("")
 async def status(request: Request, user: CurrentUser) -> dict:
-    container = request.app.state.container
     editable = is_local(request)
 
     gmail = "connected" if user.gmail.connected else "disconnected"
@@ -94,13 +98,7 @@ async def status(request: Request, user: CurrentUser) -> dict:
 
     items.append(await _erp_status(user, editable))
 
-    onboarding = container.settings.onboarding_enabled
-    owner = container.teams_owner() if onboarding else ""
-    if owner and owner != user.email:
-        items.append(_item("teams", "unavailable", "Connected by another user of this computer"))
-    elif onboarding and not owner and container.settings.teams_script():
-        items.append(_item("teams", "disconnected"))
-    elif "teams" not in user.mcp.configured:
+    if "teams" not in user.mcp.configured:
         items.append(_item("teams", "not_configured"))
     else:
         try:
@@ -112,7 +110,9 @@ async def status(request: Request, user: CurrentUser) -> dict:
         except Exception as error:
             items.append(_item("teams", "error", explain(error) if editable else ""))
 
-    erp_url = user.config.erp()["url"] if editable else ""
+    # Signed-in users cannot change the ERP address, so they do not need it either.
+    own = not user.identity.employee_id
+    erp_url = user.config.erp()["url"] if editable and own else ""
     # Like the ERP address, the user's name is not shown to remote visitors.
     user_name = await user.mcp.user_name() if editable and "erp" in user.mcp.configured else ""
     return {"editable": editable, "erp_url": erp_url, "user_name": user_name, "items": items}
@@ -130,9 +130,9 @@ async def erp_photo(user: CurrentUser) -> Response:
 
 @router.put("/gmail/config", status_code=204, dependencies=local)
 def gmail_config(
-    body: GoogleClient, request: Request, user: CurrentUser
+    body: GoogleClient, user: CurrentUser
 ) -> None:
-    request.app.state.container.config.save_google(body.client_id, body.client_secret)
+    user.config.save_google(body.client_id, body.client_secret)
     user.gmail.disconnect()
 
 
@@ -141,18 +141,31 @@ def gmail_start(user: CurrentUser) -> RedirectResponse:
     return RedirectResponse(user.gmail.authorization_url())
 
 
-def _start_session(request: Request, login, state: str, code: str) -> RedirectResponse:
-    """Finishes the app sign-in with Google or Microsoft."""
+async def _start_session(request: Request, login, state: str, code: str) -> RedirectResponse:
+    """Finishes the app sign-in with Google or Microsoft. A new account, or one that the ERP can
+    no longer be asked about, first goes to the step where the ERP confirms who it is."""
     container = request.app.state.container
     if request.cookies.get(STATE_COOKIE) != state:
         raise DomainError("Start the sign-in again in this browser.")
-    email = login.finish(state, code)
-    provider = "microsoft" if login is container.microsoft_login else "google"
-    container.database.record_sign_in(email, provider)
+    account = await asyncio.to_thread(login.finish, state, code)
+    user = await asyncio.to_thread(container.vault.opened_by, account)
+    if user:
+        user = await container.still_employed(user, now=True)
     response = RedirectResponse(container.settings.frontend_origin)
-    start_session(response, request, email)
+    if user and user.ready:
+        await asyncio.to_thread(container.vault.signed_in, user.id, account)
+        start_session(response, request, user.id)
+    else:
+        start_confirming(response, request, account)
     response.delete_cookie(STATE_COOKIE)
     return response
+
+
+async def _signed_in(request: Request) -> Workspace:
+    try:
+        return await current_workspace(request)
+    except HTTPException as error:
+        raise DomainError(str(error.detail)) from error
 
 
 @router.get("/outlook/start", dependencies=local)
@@ -163,7 +176,7 @@ def outlook_start(user: CurrentUser) -> RedirectResponse:
 
 
 @router.get("/outlook/callback", dependencies=local)
-def outlook_callback(
+async def outlook_callback(
     request: Request, state: str = "", code: str = "", error: str = ""
 ) -> RedirectResponse:
     """Microsoft returns here for both the app sign-in and the Outlook connection."""
@@ -173,11 +186,11 @@ def outlook_callback(
         if error or not code:
             raise DomainError(f"Microsoft sign-in was not completed: {error or 'no code returned'}")
         if container.microsoft_login.pending(state):
-            return _start_session(request, container.microsoft_login, state, code)
-        email = signed_in_email(request)
-        if not email or not container.settings.onboarding_enabled:
+            return await _start_session(request, container.microsoft_login, state, code)
+        user = await _signed_in(request)
+        if user.outlook is None:
             raise DomainError("Sign in first.")
-        container.workspace(email).outlook.finish(state, code)
+        await asyncio.to_thread(user.outlook.finish, state, code)
         return RedirectResponse(f"{home}/?connected=1")
     except Exception as failure:
         kind = type(failure).__name__
@@ -192,7 +205,7 @@ def outlook_disconnect(user: CurrentUser) -> None:
 
 
 @router.get("/gmail/callback", dependencies=local)
-def gmail_callback(
+async def gmail_callback(
     request: Request, state: str = "", code: str = "", error: str = ""
 ) -> RedirectResponse:
     """Google returns here for both the app sign-in and the Gmail connection."""
@@ -202,15 +215,9 @@ def gmail_callback(
         if error or not code:
             raise DomainError(f"Google sign-in was not completed: {error or 'no code returned'}")
         if container.login.pending(state):
-            return _start_session(request, container.login, state, code)
-        if container.settings.onboarding_enabled:
-            email = signed_in_email(request)
-            if not email:
-                raise DomainError("Sign in first.")
-            user = container.workspace(email)
-        else:
-            user = container.shared_workspace()
-        user.gmail.finish(state, code)
+            return await _start_session(request, container.login, state, code)
+        user = await _signed_in(request)
+        await asyncio.to_thread(user.gmail.finish, state, code)
         return RedirectResponse(f"{home}/?connected=1")
     except Exception as failure:
         logging.getLogger("assistant").warning("Google sign-in failed: %s", type(failure).__name__)
@@ -224,9 +231,9 @@ def gmail_disconnect(user: CurrentUser) -> None:
 
 @router.put("/erp", status_code=204, dependencies=local)
 def erp_save(
-    body: ErpServer, request: Request, user: CurrentUser
+    body: ErpServer, user: CurrentUser
 ) -> None:
-    request.app.state.container.config.save_erp(body.url, body.token)
+    user.config.save_erp(body.url, body.token)
 
 
 @router.get("/erp/tools", dependencies=local)
@@ -238,38 +245,79 @@ async def erp_tools(user: CurrentUser) -> list[dict]:
 
 @router.put("/erp/tools", status_code=204, dependencies=local)
 def erp_allow(
-    body: ErpTools, request: Request, user: CurrentUser
+    body: ErpTools, user: CurrentUser
 ) -> None:
-    request.app.state.container.config.save_erp_tools(body.allowed)
+    user.config.save_erp_tools(body.allowed)
 
 
 @router.delete("/erp", status_code=204, dependencies=local)
-def erp_delete(request: Request, user: CurrentUser) -> None:
+def erp_delete(user: CurrentUser) -> None:
+    user.config.delete_erp()
     user.erp_oauth.forget()
-    request.app.state.container.config.delete_erp()
 
 
 @router.get("/erp/start", dependencies=local)
-def erp_start(user: CurrentUser) -> RedirectResponse:
-    url = user.config.erp()["url"]
-    if not url:
-        raise DomainError("Save the ERP MCP URL first.")
-    return RedirectResponse(user.erp_oauth.start(url))
+async def erp_start(request: Request) -> RedirectResponse:
+    """For confirming who someone is, and for connecting the ERP again later."""
+    container = request.app.state.container
+    if not container.settings.onboarding_enabled:
+        user = await container.single_user()
+        url = user.config.erp()["url"]
+        if not url:
+            raise DomainError("Save the ERP MCP URL first.")
+        return RedirectResponse(await asyncio.to_thread(user.erp_oauth.start, url))
+    try:
+        who = await visitor(request)
+        if not who.login and not who.user:
+            raise DomainError("Sign in first.")
+        try:
+            url, state = await asyncio.to_thread(container.erp_sign_in.start)
+        except httpx.HTTPError as error:
+            raise DomainError("The ERP cannot be reached at the moment. Try later.") from error
+    except DomainError as error:
+        return _back(container, error=str(error))
+    response = RedirectResponse(url)
+    tie_to_browser(response, state)
+    return response
 
 
 @router.get("/erp/callback", dependencies=local)
-def erp_callback(
-    request: Request,
-    user: CurrentUser,
-    state: str = "",
-    code: str = "",
-    error: str = "",
+async def erp_callback(
+    request: Request, state: str = "", code: str = "", error: str = ""
 ) -> RedirectResponse:
-    if error or not code:
-        raise DomainError(f"ERP sign-in was not completed: {error or 'no code returned'}")
-    user.erp_oauth.finish(state, code)
-    home = request.app.state.container.settings.frontend_origin
-    return RedirectResponse(f"{home}/?connected=1")
+    container = request.app.state.container
+    refused = f"ERP sign-in was not completed: {error or 'no code returned'}"
+    if not container.settings.onboarding_enabled:
+        if error or not code:
+            raise DomainError(refused)
+        user = await container.single_user()
+        await asyncio.to_thread(user.erp_oauth.finish, state, code)
+        return _back(container, connected="1")
+    try:
+        if error or not code:
+            raise DomainError(refused)
+        if request.cookies.get(STATE_COOKIE) != state:
+            raise DomainError("Start the ERP sign-in again in this browser.")
+        who = await visitor(request)
+        confirming = not (who.user and who.user.ready)
+        user = await container.confirm(state, code, who.login, who.user)
+    except Exception as failure:
+        logging.getLogger("assistant").warning("ERP sign-in failed: %s", type(failure).__name__)
+        known = isinstance(failure, DomainError)
+        said = str(failure)[:300] if known else "The ERP could not be asked. Try again."
+        response = _back(container, error=said)
+        response.delete_cookie(STATE_COOKIE)
+        return response
+    # From the setup page this is a step in the same tab, otherwise it has a tab of its own.
+    response = _back(container) if confirming else _back(container, connected="1")
+    start_session(response, request, user.id)
+    response.delete_cookie(STATE_COOKIE)
+    return response
+
+
+def _back(container: Container, **said: str) -> RedirectResponse:
+    query = f"?{urlencode(said)}" if said else ""
+    return RedirectResponse(f"{container.settings.frontend_origin}/{query}")
 
 
 @router.post("/erp/signout", status_code=204, dependencies=local)
@@ -278,10 +326,7 @@ def erp_signout(user: CurrentUser) -> None:
 
 
 @router.post("/teams/login", dependencies=local)
-async def teams_login(request: Request, user: CurrentUser) -> dict:
-    container = request.app.state.container
-    if container.settings.onboarding_enabled:
-        await container.claim_teams(user)
+async def teams_login(user: CurrentUser) -> dict:
     return await user.teams.start_login()
 
 
@@ -291,11 +336,5 @@ def teams_login_state(user: CurrentUser) -> dict:
 
 
 @router.delete("/teams", status_code=204, dependencies=local)
-async def teams_logout(request: Request, user: CurrentUser) -> None:
-    container = request.app.state.container
-    onboarding = container.settings.onboarding_enabled
-    if onboarding and container.teams_owner() != user.email:
-        raise DomainError("Teams is not connected by you.")
+async def teams_logout(user: CurrentUser) -> None:
     await user.teams.logout()
-    if onboarding:
-        container.release_teams()

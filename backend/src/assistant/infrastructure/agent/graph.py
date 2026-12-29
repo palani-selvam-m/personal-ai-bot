@@ -8,9 +8,11 @@ from langgraph.types import Send
 from openai import APIError
 
 from assistant.application.ports.memory import MemoryPort
+from assistant.application.use_cases.ask_people import AskPeople
 from assistant.config import Settings
 from assistant.domain.entities.answer import Answer, AnswerEvent, Message
 from assistant.domain.errors import DomainError
+from assistant.infrastructure.agent.nodes.colleagues import ColleaguesNode
 from assistant.infrastructure.agent.nodes.recall import RecallNode
 from assistant.infrastructure.agent.nodes.remember import RememberNode
 from assistant.infrastructure.agent.nodes.route import RouteNode
@@ -28,6 +30,7 @@ from assistant.infrastructure.sources.microsoft import Outlook
 def delegate(state: AgentState) -> list[Send] | str:
     """Starts every assigned specialist, and the saving of what was taught, at the same time."""
     assignments = state["assignments"]
+    people = state.get("people") if not state.get("findings") else []
     shared = {
         key: state[key]
         for key in (
@@ -42,11 +45,16 @@ def delegate(state: AgentState) -> list[Send] | str:
     }
     # As in `write`: a lone finding is the answer.
     shared["is_answer"] = (
-        len(assignments) == 1 and not state["needs_followup"] and not state.get("findings")
+        len(assignments) == 1
+        and not state["needs_followup"]
+        and not state.get("findings")
+        and not people
     )
     work = [Send("specialist", {**shared, "assignment": item}) for item in assignments]
     if state["to_remember"]:
         work.append(Send("remember", {"to_remember": state["to_remember"]}))
+    if people:
+        work.append(Send("colleagues", {"people": people}))
     return work or "write"
 
 
@@ -63,25 +71,31 @@ class LangGraphAgent:
         jev: JevRouter,
         memory: MemoryPort | None = None,
         outlook: Outlook | None = None,
+        ask_people: AskPeople | None = None,
+        user_id: str = "",
     ) -> None:
         self._settings = settings
         self._gmail = gmail
         self._mcp = mcp
         self._outlook = outlook
+        self._ask_people = ask_people
         self._runs: set[asyncio.Task] = set()
 
         builder = StateGraph(AgentState)
         builder.add_node("route", RouteNode(jev))
-        builder.add_node("recall", RecallNode(memory))
+        builder.add_node("recall", RecallNode(memory, user_id))
         builder.add_node("remember", RememberNode(memory))
         builder.add_node("supervise", SuperviseNode(settings))
         builder.add_node("specialist", SpecialistNode(settings, gmail, mcp, outlook))
+        builder.add_node("colleagues", ColleaguesNode(ask_people))
         builder.add_node("write", WriteNode(settings))
         builder.add_edge(START, "route")
         builder.add_edge("route", "recall")
         builder.add_edge("recall", "supervise")
-        builder.add_conditional_edges("supervise", delegate, ["specialist", "remember", "write"])
-        for work in ("specialist", "remember"):
+        builder.add_conditional_edges(
+            "supervise", delegate, ["specialist", "remember", "colleagues", "write"]
+        )
+        for work in ("specialist", "remember", "colleagues"):
             builder.add_conditional_edges(work, after_work, ["supervise", "write"])
         builder.add_edge("write", END)
         self._graph = builder.compile()
@@ -93,8 +107,11 @@ class LangGraphAgent:
         can_teach: bool = False,
         can_act: bool = False,
         can_follow_up: bool = False,
+        can_ask_people: bool = False,
     ) -> Answer:
-        events = self.stream(question, history, can_teach, can_act, can_follow_up)
+        events = self.stream(
+            question, history, can_teach, can_act, can_follow_up, can_ask_people
+        )
         async with aclosing(events):
             async for event in events:
                 if isinstance(event, Answer):
@@ -108,6 +125,7 @@ class LangGraphAgent:
         can_teach: bool = False,
         can_act: bool = False,
         can_follow_up: bool = False,
+        can_ask_people: bool = False,
     ) -> AsyncGenerator[AnswerEvent, None]:
         if not self._settings.openai_api_key:
             raise DomainError("Set OPENAI_API_KEY in .env.")
@@ -122,6 +140,8 @@ class LangGraphAgent:
         messages.append({"role": "user", "content": question})
         state = {"messages": messages, "connected": connected, "can_teach": can_teach}
         state |= {"can_act": can_act, "can_follow_up": can_follow_up}
+        others = bool(self._ask_people and self._ask_people.available)
+        state["can_ask_people"] = can_ask_people and others
         try:
             async with aclosing(self._parts(state)) as parts:
                 async for mode, part in parts:

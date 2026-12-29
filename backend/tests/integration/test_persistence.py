@@ -17,17 +17,23 @@ import pytest
 from assistant.application.ports.jobs import ChatMessage
 from assistant.domain.entities.action import Action, Outcome
 from assistant.domain.entities.conversation import SavedMessage
-from assistant.domain.entities.job import Ask, Job, Person, Reminder, Schedule, Watch
+from assistant.domain.entities.job import Ask, Colleague, Job, Person, Reminder, Schedule, Watch
 from assistant.domain.entities.memory import Memory
 from assistant.domain.errors import DomainError
+from assistant.domain.policies.access import RequestType, Sharing
 from assistant.infrastructure.persistence import postgres as postgres_module
 from assistant.infrastructure.persistence.actions import PostgresActions
 from assistant.infrastructure.persistence.conversations import PostgresConversations
 from assistant.infrastructure.persistence.jobs import PostgresJobRegistry, PostgresJobs
 from assistant.infrastructure.persistence.memories import PostgresMemories
 from assistant.infrastructure.persistence.postgres import Postgres
+from assistant.infrastructure.persistence.requests import PostgresRequests
+from assistant.infrastructure.security.knowledge_keys import KnowledgeKeys
+from assistant.infrastructure.security.token_store import TokenStore
 
 SERVER = os.environ.get("TEST_DATABASE_URL", "")
+ID = {n: str(uuid.uuid5(uuid.NAMESPACE_URL, n)) for n in ("asha", "ravi", "eli", "dev", "karthik")}
+KEYS = KnowledgeKeys(TokenStore(None, "0" * 43 + "="))
 needs_server = pytest.mark.skipif(not SERVER, reason="TEST_DATABASE_URL is not set")
 
 
@@ -46,6 +52,18 @@ class Embedder:
         return vector
 
 
+def memories_of(database, name, embed=None):
+    return PostgresMemories(database, ID[name], embed or Embedder(), KEYS.of(ID[name]))
+
+
+def chats_of(database, name):
+    return PostgresConversations(database, ID[name], KEYS.of(ID[name]))
+
+
+def jobs_of(database, name):
+    return PostgresJobs(database, ID[name], KEYS.of(ID[name]))
+
+
 def with_database(test):
     async def run():
         name = f"test_{uuid.uuid4().hex}"
@@ -57,8 +75,18 @@ def with_database(test):
                 "001_memory.sql",
                 "002_actions.sql",
                 "003_jobs.sql",
+                "004_agents.sql",
+                "005_connections.sql",
+                "006_identity.sql",
             ]
             assert await database.migrate() == []
+            async with database.system_connection() as db:
+                for email, user_id in ID.items():
+                    await db.execute(
+                        "insert into app_users (id, employee_id, erp_user, name) "
+                        "values ($1, $2, $3, $4)",
+                        user_id, f"E-{email}", email, email.title(),
+                    )  # fmt: skip
             await test(database)
         finally:
             await database.close()
@@ -71,7 +99,7 @@ def with_database(test):
 @needs_server
 def test_memories_are_kept_changed_and_deleted():
     async def test(database):
-        memories = PostgresMemories(database, "asha", Embedder())
+        memories = memories_of(database, "asha")
         rule = await memories.add(Memory("rule", " Reply in short sentences. "))
         fact = await memories.add(Memory("fact", "Ravi leads testing."))
         assert (rule.text, bool(rule.id)) == ("Reply in short sentences.", True)
@@ -91,7 +119,7 @@ def test_memories_are_kept_changed_and_deleted():
 def test_recall_gives_every_rule_but_only_the_closest_facts_and_whole_playbooks():
     async def test(database):
         embedder = Embedder()
-        memories = PostgresMemories(database, "asha", embedder)
+        memories = memories_of(database, "asha", embedder)
         steps = "\n".join(f"{i}. Check item {i}." for i in range(1, 60))
         await memories.add(Memory("rule", "Pending Review is not overdue."))
         await memories.add(Memory("playbook", steps, "Saturday review", "approving Saturdays"))
@@ -115,8 +143,8 @@ def test_recall_gives_every_rule_but_only_the_closest_facts_and_whole_playbooks(
 @needs_server
 def test_users_cannot_reach_each_others_data():
     async def test(database):
-        mine = PostgresMemories(database, "asha", Embedder())
-        theirs = PostgresMemories(database, "ravi", Embedder())
+        mine = memories_of(database, "asha")
+        theirs = memories_of(database, "ravi")
         secret = await mine.add(Memory("fact", "Mine."))
         assert await theirs.all() == await theirs.recall("Mine.") == []
         await theirs.delete(secret.id)
@@ -125,8 +153,8 @@ def test_users_cannot_reach_each_others_data():
         assert await mine.all() == [secret]
 
         chat = str(uuid.uuid4())
-        my_chats = PostgresConversations(database, "asha")
-        their_chats = PostgresConversations(database, "ravi")
+        my_chats = chats_of(database, "asha")
+        their_chats = chats_of(database, "ravi")
         await my_chats.append(chat, [SavedMessage("user", "Hi")])
         with pytest.raises(DomainError):
             await their_chats.messages(chat)
@@ -142,7 +170,7 @@ def test_users_cannot_reach_each_others_data():
 @needs_server
 def test_chats_are_kept_in_order_and_deleted_after_30_days():
     async def test(database):
-        chats = PostgresConversations(database, "asha")
+        chats = chats_of(database, "asha")
         old, new = str(uuid.uuid4()), str(uuid.uuid4())
         reply = SavedMessage("assistant", "A", ["get_list"], ["w"], [str(uuid.uuid4())])
         first = [SavedMessage("user", "x " * 90), reply]
@@ -153,7 +181,7 @@ def test_chats_are_kept_in_order_and_deleted_after_30_days():
         assert await chats.messages(new) == first + second
 
         async def age(chat, days):
-            async with database.connection() as db:
+            async with database.system_connection() as db:
                 await db.execute(
                     "update conversations set updated_at = now() - make_interval(days => $2) "
                     "where id = $1",
@@ -166,7 +194,7 @@ def test_chats_are_kept_in_order_and_deleted_after_30_days():
         await age(old, 31)
         (left,) = await chats.all()
         assert (left.id, len(left.title)) == (new, 80)
-        async with database.connection() as db:
+        async with database.system_connection() as db:
             assert await db.fetchval("select count(*) from messages") == 4
 
     with_database(test)
@@ -190,8 +218,8 @@ def suggestion(record):
 @needs_server
 def test_an_action_can_be_claimed_only_once_and_only_by_its_owner():
     async def test(database):
-        actions = PostgresActions(database, "asha")
-        theirs = PostgresActions(database, "ravi")
+        actions = PostgresActions(database, ID["asha"])
+        theirs = PostgresActions(database, ID["ravi"])
         first, second = await actions.add([suggestion("T-1"), suggestion("T-2")])
         ids = [first.id, second.id]
         assert (first.status, first.needs_attention, first.person) == ("waiting", True, "Ravi")
@@ -215,10 +243,10 @@ def test_an_action_can_be_claimed_only_once_and_only_by_its_owner():
 @needs_server
 def test_old_and_replaced_suggestions_cannot_be_confirmed():
     async def test(database):
-        actions = PostgresActions(database, "asha")
+        actions = PostgresActions(database, ID["asha"])
 
         async def age(action, column, hours):
-            async with database.connection() as db:
+            async with database.system_connection() as db:
                 await db.execute(
                     f"update actions set {column} = now() - make_interval(hours => $2) "
                     "where id = $1",
@@ -248,7 +276,7 @@ QUESTION = Ask([RAVI], "How far is it?", SOON + timedelta(days=1), [Reminder(SOO
 @needs_server
 def test_a_job_is_kept_started_once_and_ended_once():
     async def test(database):
-        jobs, theirs = PostgresJobs(database, "asha"), PostgresJobs(database, "ravi")
+        jobs, theirs = jobs_of(database, "asha"), jobs_of(database, "ravi")
         chat = str(uuid.uuid4())
         watch = Watch("Task", "T-1", "Login", "Ravi", "Working", ["Completed"], SOON)
         weekly = Schedule("What is overdue?", ["mon"], "10:00")
@@ -274,7 +302,7 @@ def test_a_job_is_kept_started_once_and_ended_once():
         await jobs.seen([first.id])
         assert not (await jobs.get([first.id]))[0].unseen
 
-        async with database.connection() as db:
+        async with database.system_connection() as db:
             await db.execute("update jobs set created_at = now() - interval '25 hours'")
         assert not await jobs.claim(second)
         assert (await jobs.get([second.id]))[0].status == "expired"
@@ -285,7 +313,7 @@ def test_a_job_is_kept_started_once_and_ended_once():
 @needs_server
 def test_a_message_is_claimed_once_and_only_while_the_job_runs():
     async def test(database):
-        jobs = PostgresJobs(database, "asha")
+        jobs = jobs_of(database, "asha")
         (job,) = await jobs.add([Job("Ask", QUESTION)], None)
 
         async def claim(step):
@@ -293,7 +321,7 @@ def test_a_message_is_claimed_once_and_only_while_the_job_runs():
 
         assert not await claim(0)  # not confirmed
         await jobs.claim(job)
-        assert not await PostgresJobs(database, "ravi").claim_message(job.id, RAVI, 0, "x", SOON)
+        assert not await jobs_of(database, "ravi").claim_message(job.id, RAVI, 0, "x", SOON)
         assert sorted(await asyncio.gather(claim(0), claim(0))) == [False, True]
         await jobs.settle_message(job.id, RAVI, 0, "sent")
         await jobs.settle_message(job.id, RAVI, 0, "failed", "late")
@@ -316,9 +344,9 @@ def test_other_database_users_see_nothing():
     """Supabase's public API reads as such a user."""
 
     async def test(database):
-        await PostgresMemories(database, "asha", Embedder()).add(Memory("fact", "Private."))
+        await memories_of(database, "asha").add(Memory("fact", "Private."))
         role = f"visitor_{uuid.uuid4().hex}"
-        async with database.connection() as db:
+        async with database.system_connection() as db:
             await db.execute(
                 f"create role {role}; grant select on all tables in schema public to {role}; "
                 f"set local role {role}"
@@ -330,6 +358,8 @@ def test_other_database_users_see_nothing():
                 "actions",
                 "jobs",
                 "job_messages",
+                "app_users",
+                "logins",
                 "schema_migrations",
             ):
                 assert await db.fetchval(f"select count(*) from {table}") == 0
@@ -347,7 +377,7 @@ def test_missing_tables_say_what_to_run():
         database = Postgres(f"{SERVER.rsplit('/', 1)[0]}/template1")
         try:
             with pytest.raises(DomainError, match="cli.migrate"):
-                await PostgresMemories(database, "asha", Embedder()).all()
+                await memories_of(database, "asha").all()
         finally:
             await database.close()
 
@@ -362,7 +392,7 @@ def test_an_unreachable_database_is_not_tried_again_at_once(monkeypatch):
         raise ConnectionRefusedError("refused")
 
     monkeypatch.setattr(postgres_module.asyncpg, "create_pool", refuse)
-    memories = PostgresMemories(Postgres("postgresql://u:hidden@localhost/x"), "asha", Embedder())
+    memories = memories_of(Postgres("postgresql://u:hidden@localhost/x"), "asha")
 
     async def run():
         for _ in range(3):
@@ -393,17 +423,85 @@ def test_the_scheduler_finds_whose_job_it_is():
     @with_database
     async def test(database):
         details = Schedule("Overdue?", ["mon"], "10:00")
-        for owner in ("asha@example.com", "ravi@example.com"):
-            store = PostgresJobs(database, owner)
+        for owner in ("asha", "ravi"):
+            store = jobs_of(database, owner)
             [job] = await store.add([Job("Weekly", details)], None)
             await store.add([Job("Never confirmed", details)], None)
             assert await store.claim(job)
 
-        registry = PostgresJobRegistry(database)
+        registry = PostgresJobRegistry(database, KEYS)
         running = await registry.running()
         assert [job.title for job in running] == ["Weekly", "Weekly"]
         owners = [await registry.owner(job.id) for job in running]
-        assert owners == ["asha@example.com", "ravi@example.com"]
+        assert owners == [ID["asha"], ID["ravi"]]
         assert await registry.owner(str(uuid.uuid4())) is None
         # Each user still sees only their own.
-        assert await PostgresJobs(database, owners[0]).get([running[1].id]) == []
+        assert await jobs_of(database, "asha").get([running[1].id]) == []
+
+
+@needs_server
+def test_questions_between_people():
+    async def test(database):
+        store = PostgresRequests(database, KEYS)
+        eli = await store.save_profile(ID["eli"], "Eli", "Designer", ["Banner"])
+        again = await store.save_profile(ID["eli"], "Eli T", "Designer", None)
+        assert (again.bot_id, again.projects) == (eli.bot_id, ["Banner"])
+        assert (await store.profile_of(eli.bot_id)).name == "Eli T"
+        assert await store.profile_of("nonsense") is None
+        assert set(await store.profiles(["eli", "dev"])) == {"eli"}
+        assert (await store.people([ID["eli"]]))[ID["eli"]].email == "eli"
+
+        await store.save_sharing(ID["eli"], RequestType.TASK_STATUS, Sharing.ASK)
+        await store.save_sharing(ID["eli"], RequestType.TASK_STATUS, Sharing.OFF)
+        assert await store.sharing(ID["eli"]) == {RequestType.TASK_STATUS: Sharing.OFF}
+        assert await store.sharing(ID["dev"]) == {}
+
+        ids = [str(uuid.uuid4()) for _ in range(4)]
+        topics = [RequestType.MESSAGES_SUMMARY]
+        made = [await store.create(i, ID["karthik"], ID["eli"], topics, "Late?") for i in ids]
+        assert all(new for _, new in made)
+        same, new = await store.create(ids[0], ID["karthik"], ID["eli"], topics, "Other?")
+        assert (same.question, new) == ("Late?", False)
+        assert len(await store.drafting()) == len(await store.waiting(ID["eli"])) == 4
+        assert await store.waiting(ID["karthik"]) == []
+
+        assert await store.save_draft(ids[0], "Draft", "note")
+        assert not await store.save_draft(ids[0], "Late draft", "")
+        assert not await store.decide(ID["dev"], ids[0], "answered", "x")
+        assert await store.decide(ID["eli"], ids[0], "answered", "No.")
+        assert not await store.decide(ID["eli"], ids[0], "rejected", "")
+        kept = await store.get(ids[0])
+        assert (kept.status, kept.answer, kept.question, kept.draft) == ("answered", "No.", "", "")
+
+        await store.withdraw(ID["dev"], ids[0])
+        assert (await store.get(ids[0])).answer == "No."
+        await store.withdraw(ID["karthik"], ids[0])
+        await store.withdraw(ID["karthik"], ids[1])
+        assert [(await store.get(i)).status for i in ids[:2]] == ["answered", "withdrawn"]
+        assert (await store.get(ids[0])).answer == (await store.get(ids[1])).question == ""
+
+        async with database.system_connection() as db:
+            await db.execute(
+                "update bot_requests set expires_at = now() - interval '1 second' where id = $1",
+                uuid.UUID(ids[2]),
+            )
+        assert not await store.decide(ID["eli"], ids[2], "answered", "Too late")
+        assert [r.id for r in await store.waiting(ID["eli"])] == [ids[3]]
+        late = await store.get(ids[2])
+        assert (late.status, late.question) == ("expired", "")
+
+        await store.record(ID["karthik"], ID["eli"], RequestType.TASK_STATUS, "allowed")
+        (row,) = await store.log_about(ID["eli"])
+        assert (row["requester"], row["request"], row["outcome"]) == (
+            ID["karthik"],
+            "task_status",
+            "allowed",
+        )
+        assert await store.log_about(ID["karthik"]) == []
+
+        jobs = jobs_of(database, "karthik")
+        details = Colleague("Eli", "eli", "Late?", ["messages_summary"], datetime.now(UTC))
+        (job,) = await jobs.add([Job("Ask Eli", details)], None)
+        assert (await jobs.get([job.id]))[0].details == details
+
+    with_database(test)

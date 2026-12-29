@@ -1,6 +1,7 @@
 from operator import add
 from typing import Annotated, Literal, TypedDict
 
+from assistant.application.use_cases.ask_people import PeopleQuestion
 from assistant.domain.entities.action import Action
 from assistant.domain.entities.answer import Source
 from assistant.domain.entities.job import Job
@@ -31,6 +32,8 @@ class AgentState(TypedDict, total=False):
     wants_action: bool  # the user's own message asks for an approval or rejection
     can_follow_up: bool  # whether this user may be offered jobs that go on for days
     follow_up: FollowUp  # the kind the user's own message asks for, if any
+    can_ask_people: bool  # whether this user may have other people's assistants asked
+    people: list[PeopleQuestion]  # what the user's own message asks of them
     memories: list[Memory]  # what the user taught that could matter here
     playbook: Memory | None  # the taught procedure the supervisor chose
     to_remember: list[MemoryChange]
@@ -64,8 +67,12 @@ class SpecialistInput(TypedDict):
 
 def findings_text(findings: list[Finding]) -> str:
     return "\n\n".join(
-        f"[{f['specialist']} specialist, asked to: {f['task']}]\n{f['text']}" for f in findings
+        f"[{_source(f['specialist'])}, asked to: {f['task']}]\n{f['text']}" for f in findings
     )
+
+
+def _source(name: str) -> str:
+    return f"{name} specialist" if name in ("task", "communication") else name
 
 
 def taught_text(memories: list[Memory]) -> str:

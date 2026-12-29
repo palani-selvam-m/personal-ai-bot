@@ -1,0 +1,248 @@
+"""The one door between two people's bots.
+
+`requester` and `owner` passed as the person acting must come from that person's sign-in or from
+the signed pass of the call, never from a message or a model. No model takes part here.
+"""
+
+import asyncio
+import logging
+from uuid import UUID, uuid5
+
+from assistant.application.ports.requests import (
+    BotAnswer,
+    BotRequest,
+    Member,
+    OrgDirectory,
+    Reply,
+    RequestStore,
+    Responder,
+)
+from assistant.domain.errors import DomainError
+from assistant.domain.policies.access import (
+    ANSWER_TIME,
+    LABELS,
+    MAX_TEXT,
+    MAX_WAITING,
+    SOURCES,
+    Outcome,
+    RequestType,
+    decide,
+)
+
+KEYS = UUID("6f6b7f0e-7b0c-4a55-9d2e-0a8f4a7f7c11")
+REFUSED = Reply("refused", "This is not shared with you.")
+log = logging.getLogger("assistant")
+
+
+def request_id_of(requester: str, key: str) -> str:
+    """The same question of the same person always has the same ID, so it exists only once."""
+    return str(uuid5(KEYS, f"{requester}\n{key}"))
+
+
+class Orchestrator:
+    def __init__(self, org: OrgDirectory, store: RequestStore, responder: Responder) -> None:
+        self._org = org
+        self._store = store
+        self._responder = responder
+        self._drafts: set[asyncio.Task] = set()
+
+    # Called by another person's bot
+
+    async def ask(self, requester: str, bot_id: str, question: str) -> Reply:
+        """Answers from what the owner always shares, and names what they decide on."""
+        owner = await self._owner(bot_id)
+        question = _checked(question)
+        outcomes = await self._outcomes(requester, owner)
+        open_ = [t for t, o in outcomes.items() if o is Outcome.ALLOWED]
+        asks = [t for t, o in outcomes.items() if o is Outcome.NEEDS_OWNER]
+        if not open_ and not asks:
+            await self._store.record(requester, owner, RequestType.QUESTION, Outcome.DENIED)
+            return REFUSED
+
+        connected = await self._responder.connected(owner)
+        warnings = [f"{LABELS[t]} is not connected." for t in open_ if not _sources(t, connected)]
+        open_ = [t for t in open_ if _sources(t, connected)]
+        asks = [t for t in asks if _sources(t, connected)]
+        if asks:
+            asks = await self._responder.useful(question, asks)
+        if not open_:
+            outcome = Outcome.NEEDS_OWNER if asks else "not_connected"
+            await self._store.record(requester, owner, RequestType.QUESTION, outcome)
+            return Reply("answered", can_ask=asks, warnings=warnings)
+        try:
+            answer = await self._answer(requester, owner, question, open_)
+        except Exception as error:
+            log.warning("A bot could not answer: %s", type(error).__name__)
+            for topic in open_:
+                await self._store.record(requester, owner, topic, "failed")
+            reason = "took too long" if isinstance(error, TimeoutError) else "could not answer"
+            return Reply("failed", can_ask=asks, warnings=[*warnings, f"The assistant {reason}."])
+        for topic in open_:
+            await self._store.record(requester, owner, topic, Outcome.ALLOWED)
+        return Reply("answered", answer.text, open_, asks, [*warnings, *answer.warnings])
+
+    async def ask_owner(
+        self, requester: str, bot_id: str, question: str, topics: list[RequestType], key: str
+    ) -> Reply:
+        """Puts the question to the owner. Nothing is answered until they press Send."""
+        owner = await self._owner(bot_id)
+        found = await self._mine(requester, owner, key)
+        if found:
+            return _standing(found)
+        question = _checked(question)
+        outcomes = await self._outcomes(requester, owner)
+        topics = [
+            t for t in topics if outcomes.get(t) in (Outcome.NEEDS_OWNER, Outcome.ALLOWED)
+        ]
+        if not topics:
+            await self._store.record(requester, owner, RequestType.QUESTION, Outcome.DENIED)
+            return REFUSED
+        waiting = [r for r in await self._store.waiting(owner) if r.requester == requester]
+        if len(waiting) >= MAX_WAITING:
+            return Reply("refused", f"{MAX_WAITING} of your questions already wait for an answer.")
+        request, new = await self._store.create(
+            request_id_of(requester, key), requester, owner, topics, question
+        )
+        if new:
+            for topic in topics:
+                await self._store.record(requester, owner, topic, Outcome.NEEDS_OWNER)
+            self._start_draft(request)
+        return _standing(request)
+
+    async def standing(self, requester: str, bot_id: str, request_id: str) -> Reply | None:
+        """None for a request that is not there, or is another person's."""
+        owner = await self._owner(bot_id)
+        request = await self._store.get(request_id)
+        if not request or (request.requester, request.owner) != (requester, owner):
+            return None
+        return _standing(request)
+
+    async def withdraw(self, requester: str, request_id: str) -> None:
+        await self._store.withdraw(requester, request_id)
+
+    # Called by the owner, from the page
+
+    async def decide(self, owner: str, request_id: str, send: bool, text: str = "") -> None:
+        """The owner's click on Send or Decline. What is sent is the text they had before them."""
+        text = text.strip()
+        if send and not text:
+            raise DomainError("The answer is empty.")
+        if len(text) > 2 * MAX_TEXT:
+            raise DomainError(f"An answer can have at most {2 * MAX_TEXT} characters.")
+        request = await self._store.get(request_id)
+        status = "answered" if send else "rejected"
+        if not request or not await self._store.decide(
+            owner, request_id, status, text if send else ""
+        ):
+            raise DomainError("That question is not waiting for you.")
+        for topic in request.topics:
+            await self._store.record(request.requester, owner, topic, status)
+
+    # Drafts
+
+    async def resume(self) -> None:
+        """Prepares the drafts that were being written when the app stopped."""
+        if self._store.configured:
+            try:
+                for request in await self._store.drafting():
+                    self._start_draft(request)
+            except DomainError as error:
+                log.warning("Drafts were not resumed: %s", error)
+
+    async def close(self) -> None:
+        for task in self._drafts:
+            task.cancel()
+        await asyncio.gather(*self._drafts, return_exceptions=True)
+
+    def _start_draft(self, request: BotRequest) -> None:
+        task = asyncio.create_task(self._draft(request))
+        self._drafts.add(task)  # the event loop alone would not keep it alive
+        task.add_done_callback(self._drafts.discard)
+
+    async def _draft(self, request: BotRequest) -> None:
+        """Only for the owner's eyes. Without one they can still write the answer themselves."""
+        try:
+            answer = await self._answer(
+                request.requester, request.owner, request.question, request.topics
+            )
+            draft, note = answer.text, " ".join(answer.warnings)
+        except Exception as error:
+            log.warning("No draft: %s", type(error).__name__)
+            draft, note = "", "No draft could be prepared. You can write the answer yourself."
+        try:
+            await self._store.save_draft(request.id, draft, note)
+        except DomainError as error:
+            log.warning("A draft was not saved: %s", error)
+
+    # Shared
+
+    async def _answer(
+        self, requester: str, owner: str, question: str, topics: list[RequestType]
+    ) -> BotAnswer:
+        connected = await self._responder.connected(owner)
+        sources = {s for t in topics for s in _sources(t, connected)}
+        if not sources:
+            raise DomainError("No source is connected.")
+        people = await self._store.people([requester, owner])
+        asker, name = (_name(people.get(person)) for person in (requester, owner))
+        async with asyncio.timeout(ANSWER_TIME.total_seconds()):
+            try:
+                return await self._responder.answer(owner, asker, name, question, sources)
+            except (DomainError, TimeoutError):
+                raise
+            except Exception as error:  # most likely a source that could not be reached
+                log.info("Asking a bot once more: %s", type(error).__name__)
+                return await self._responder.answer(owner, asker, name, question, sources)
+
+    async def _outcomes(self, requester: str, owner: str) -> dict[RequestType, Outcome]:
+        if requester == owner:
+            return {}
+        try:
+            people = await self._store.people([requester, owner])
+            relation = self._org.relation(people[requester].email, people[owner].email)
+            chosen = await self._store.sharing(owner)
+            return {t: decide(relation, t, chosen.get(t)) for t in SOURCES}
+        except Exception as error:  # if the rules cannot be read, nobody gets in
+            log.warning("Access rules could not be read: %s", error)
+            return {}
+
+    async def _owner(self, bot_id: str) -> str:
+        profile = await self._store.profile_of(bot_id)
+        if profile is None:
+            raise DomainError("There is no such assistant.")
+        return profile.owner
+
+    async def _mine(self, requester: str, owner: str, key: str) -> BotRequest | None:
+        request = await self._store.get(request_id_of(requester, key))
+        return request if request and request.owner == owner else None
+
+
+def _sources(topic: RequestType, connected: set[str]) -> set[str]:
+    return set(SOURCES[topic]) & connected
+
+
+def _name(member: Member | None) -> str:
+    return (member and (member.name or member.email)) or "a colleague"
+
+
+def _checked(question: str) -> str:
+    question = question.strip()
+    if not question:
+        raise DomainError("The question is empty.")
+    if len(question) > MAX_TEXT:
+        raise DomainError(f"A question can have at most {MAX_TEXT} characters.")
+    return question
+
+
+def _standing(request: BotRequest) -> Reply:
+    common = {"topics": request.topics, "request_id": request.id}
+    match request.status:
+        case "drafting" | "pending":
+            return Reply("waiting", **common)
+        case "answered":
+            return Reply("answered", request.answer, **common)
+        case "rejected":
+            return Reply("refused", "They declined to answer.", **common)
+        case "expired":
+            return Reply("failed", "They did not answer in time.", **common)
+    return Reply("failed", "The question was withdrawn.", **common)

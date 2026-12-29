@@ -372,15 +372,16 @@ summary .line-icon { vertical-align: -3px; margin: 0 0.2rem; }
 .requests h3 { margin: 0; font-size: 0.95rem; }
 .requests label { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
 .requests select { font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 0.4rem; }
-.waiting { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
-.waiting span { flex: 1; overflow-wrap: anywhere; }
+.request-body { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.7rem 0.9rem; overflow-wrap: anywhere; }
+.requests .request-body label { display: block; padding: 0; font-weight: 600; }
+.request-body textarea { resize: vertical; }
+.request-body p, .requests .request-body .notice { margin: 0; }
 
 /* ---- How those sit in this layout. */
 .workspace > .page, .workspace > .requests { flex: 1; min-height: 0; }
 .panel h2 .line-icon { width: 15px; height: 15px; }
 .card-body select, .memory-form select, .requests select { color: var(--text); background: var(--panel);
   border-color: var(--field-line); }
-.state-badge.unavailable { background: var(--code); }
 
 /* ---- Sign-in and setup: what the app does on the left, one step at a time on the right. */
 .setup { min-height: 100dvh; display: grid; place-items: center; padding: 4rem 1rem 2rem;
@@ -499,3 +500,9 @@ button.large { padding: 0.75rem 1rem; font-size: 0.95rem; border-radius: 10px; }
 /* ---- The ERP picture. */
 .photo { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
 .account-button { overflow: hidden; }
+
+/* ---- Three steps have to fit the setup card. */
+.setup-main .stepper { flex-wrap: wrap; gap: 0.5rem; }
+.setup-main .stepper li + li::before { width: 1rem; }
+.setup-main button.large svg { width: 18px; height: 18px; }
+.providers label:only-child { grid-column: 1 / -1; }

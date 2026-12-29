@@ -27,13 +27,13 @@ class TeamsAuth:
         self.login = {"state": "idle", "url": "", "code": "", "detail": ""}
 
     async def status(self) -> dict:
-        async with self._mcp.client("teams").session("teams") as session:
+        async with self._mcp.session("teams") as session:
             return await _call(session, "teams_status")
 
     async def logout(self) -> None:
         if self._task:
             self._task.cancel()
-        async with self._mcp.client("teams").session("teams") as session:
+        async with self._mcp.session("teams") as session:
             await _call(session, "teams_logout")
         self.login = {"state": "idle", "url": "", "code": "", "detail": ""}
 
@@ -53,7 +53,7 @@ class TeamsAuth:
         # The MCP finishes the sign-in in the background of its own process,
         # so the same session stays open until it reports success.
         try:
-            async with self._mcp.client("teams").session("teams") as session:
+            async with self._mcp.session("teams") as session:
                 reply = await _call(session, "teams_login")
                 if reply.get("alreadySignedIn"):
                     self.login = {"state": "connected", "url": "", "code": "", "detail": ""}

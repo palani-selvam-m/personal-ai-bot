@@ -41,7 +41,7 @@ class Record:
     next_states: dict[str, str]  # what the ERP lets this user do now, and where that leads
 
 
-async def _call(tools: dict[str, BaseTool], tool: str, /, **args):
+async def call(tools: dict[str, BaseTool], tool: str, /, **args):
     if tool not in tools:
         raise DomainError(f"The ERP tool {tool} is not available. Allow it under Connections.")
     call = {"type": "tool_call", "id": tool, "name": tool, "args": args}
@@ -67,7 +67,7 @@ def _title(doctype: str, row: dict) -> str:
 
 async def read_record(tools: dict[str, BaseTool], doctype: str, name: str) -> Record:
     rows, workflow = await asyncio.gather(
-        _call(
+        call(
             tools,
             "get_list",
             doctype=doctype,
@@ -75,7 +75,7 @@ async def read_record(tools: dict[str, BaseTool], doctype: str, name: str) -> Re
             fields=["name", "employee_name", "modified", *FIELDS[doctype]],
             limit=1,
         ),
-        _call(tools, "get_workflow_actions", doctype=doctype, name=name),
+        call(tools, "get_workflow_actions", doctype=doctype, name=name),
     )
     if not rows:
         raise ErpRefused(f"{name} was not found.")
@@ -105,7 +105,7 @@ async def read_state(
     tools: dict[str, BaseTool], doctype: str, name: str
 ) -> tuple[RecordState, str, str]:
     """Its states, what it is about, and whose it is."""
-    rows = await _call(
+    rows = await call(
         tools,
         "get_list",
         doctype=doctype,
@@ -158,7 +158,7 @@ class ErpActionRunner:
 
         refusal = ""
         try:
-            await _call(
+            await call(
                 tools,
                 APPLY,
                 doctype=action.doctype,

@@ -9,11 +9,13 @@ import httpx
 from langchain_core.tools import BaseTool
 from langchain_mcp_adapters.client import MultiServerMCPClient
 from langchain_mcp_adapters.tools import load_mcp_tools
+from mcp import ClientSession
 
 from assistant.config import Settings
-from assistant.domain.errors import DomainError
 from assistant.infrastructure.security.connection_config import ConnectionConfig
+from assistant.infrastructure.security.token_store import TokenStore
 from assistant.infrastructure.sources.erp_oauth import ErpOAuth
+from assistant.infrastructure.sources.teams_folder import TeamsFolder, environment, user_folder
 
 
 def server_configs(settings: Settings, config: ConnectionConfig) -> dict[str, dict]:
@@ -159,7 +161,13 @@ class McpSources:
         return response.content, kind
 
     async def all_tools(self, server: str) -> list[BaseTool]:
-        return await self.client(server).get_tools()
+        async with self.session(server) as session:
+            return await load_mcp_tools(session)
+
+    @asynccontextmanager
+    async def session(self, server: str) -> AsyncIterator[ClientSession]:
+        async with self.client(server).session(server) as session:
+            yield session
 
     @asynccontextmanager
     async def tools(self, server: str) -> AsyncIterator[list[BaseTool]]:
@@ -208,7 +216,7 @@ class McpSources:
         finished: asyncio.Event,
     ) -> None:
         try:
-            async with self.client(server).session(server) as session:
+            async with self.session(server) as session:
                 tools = [t for t in await load_mcp_tools(session) if wanted(t)]
                 for item in tools:
                     item.handle_tool_error = True
@@ -223,25 +231,35 @@ class McpSources:
 
 
 class UserMcpSources(McpSources):
-    """One user's view. The local Teams MCP holds one account, so only its owner sees it."""
+    """One user's view, with a Teams sign-in of their own."""
 
     def __init__(
         self,
         settings: Settings,
         config: ConnectionConfig,
         oauth: ErpOAuth,
-        owns_teams: Callable[[], bool],
+        store: TokenStore,
+        user_id: str,
     ) -> None:
         super().__init__(settings, config, oauth)
-        self._owns_teams = owns_teams
+        self._folder = user_folder(settings.data_dir / "teams_in_use", user_id)
+        self._teams = TeamsFolder(self._folder, settings.teams_script(), store)
 
     @property
-    def configured(self) -> list[str]:
-        return [name for name in super().configured if name != "teams" or self._owns_teams()]
+    def teams_signed_in(self) -> bool:
+        return self._teams.signed_in
 
     def client(self, server: str) -> MultiServerMCPClient:
-        # Also for work in the background, such as follow-ups: the connector does not know whose
-        # messages it reads or in whose name it sends.
-        if server == "teams" and not self._owns_teams():
-            raise DomainError("Teams is not connected by this user.")
-        return super().client(server)
+        client = super().client(server)
+        if server == "teams":
+            client.connections[server]["env"] = environment(self._folder)
+        return client
+
+    @asynccontextmanager
+    async def session(self, server: str) -> AsyncIterator[ClientSession]:
+        if server != "teams":
+            async with super().session(server) as session:
+                yield session
+            return
+        async with self._teams.open(), super().session(server) as session:
+            yield session

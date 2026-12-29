@@ -1,16 +1,26 @@
-import sqlite3
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
 from assistant.config import Settings
 from assistant.container import build_container
+from assistant.domain.entities.identity import Login
+from assistant.domain.errors import DomainError
 from assistant.interfaces.http.app import create_app
 
-SIGNED_OUT = {"enabled": True, "email": None, "setup_done": False}
-SIGNED_IN = {"enabled": True, "email": "tl@example.com", "setup_done": False}
-ONBOARDING_OFF = {"enabled": False, "email": None, "setup_done": False}
+SIGNED_OUT = {
+    "enabled": True,
+    "microsoft": False,
+    "step": "sign_in",
+    "email": None,
+    "name": "",
+    "employee_id": "",
+    "logins": [],
+    "setup_done": False,
+}
+ONBOARDING_OFF = {**SIGNED_OUT, "enabled": False, "step": "ready"}
 GOOGLE = {"google_client_id": "id", "google_client_secret": "secret"}
 
 
@@ -23,7 +33,7 @@ def make(tmp_path, **values):
 
 
 def sign_in(container, client, email):
-    client.cookies.set("tl_session", container.sessions.create(email))
+    client.cookies.set("tl_session", container.sessions.create(container.vault.join(email)))
 
 
 @pytest.mark.parametrize(
@@ -38,25 +48,11 @@ def test_sign_in_is_required(tmp_path, method, path):
     assert client.get("/api/auth/me").json() == SIGNED_OUT
 
 
-def test_google_sign_in_creates_a_session(tmp_path, monkeypatch):
-    container, client = make(tmp_path)
-    start = client.get("/api/auth/google/start", follow_redirects=False)
-    state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
-    monkeypatch.setattr(container.login, "finish", lambda *_: "tl@example.com")
-
-    client.get(
-        "/api/connections/gmail/callback",
-        params={"state": state, "code": "c"},
-        follow_redirects=False,
-    )
-
-    assert client.get("/api/auth/me").json() == SIGNED_IN
-
-
 def test_sign_in_cannot_be_finished_in_another_browser(tmp_path, monkeypatch):
     container, client = make(tmp_path)
     _, state = container.login.start()
-    monkeypatch.setattr(container.login, "finish", lambda *_: "attacker@example.com")
+    attacker = Login("google", "g", "attacker@example.com")
+    monkeypatch.setattr(container.login, "finish", lambda *_: attacker)
 
     response = client.get(
         "/api/connections/gmail/callback",
@@ -79,7 +75,7 @@ def test_the_typed_email_is_only_a_hint_to_google(tmp_path):
 
 def test_connecting_gmail_records_the_account_chosen_at_google(tmp_path, monkeypatch):
     container, _ = make(tmp_path)
-    gmail = container.workspace("tl@example.com").gmail
+    gmail = container.workspace(container.vault.join("tl@example.com")).gmail
     query = parse_qs(urlsplit(gmail.authorization_url()).query)
     assert "select_account" in query["prompt"][0]
     state = query["state"][0]
@@ -97,15 +93,15 @@ def test_connecting_gmail_records_the_account_chosen_at_google(tmp_path, monkeyp
 
 def test_users_do_not_share_tokens(tmp_path):
     container, _ = make(tmp_path)
-    first = container.workspace("a@example.com").gmail
+    first = container.workspace(container.vault.join("a@example.com")).gmail
     first._tokens.save("gmail", {"token": "t", "refresh_token": "r"})
     assert first.connected
-    assert not container.workspace("b@example.com").gmail.connected
+    assert not container.workspace(container.vault.join("b@example.com")).gmail.connected
 
 
 def test_users_do_not_share_the_fixed_erp_token(tmp_path):
     container, _ = make(tmp_path, erp_mcp_url="https://erp.example/mcp", erp_mcp_token="shared")
-    assert container.workspace("a@example.com").config.erp()["token"] == ""
+    assert container.workspace(container.vault.join("a@example.com")).config.erp()["token"] == ""
 
 
 def test_tools_can_be_chosen_for_a_server_from_env(tmp_path):
@@ -113,21 +109,29 @@ def test_tools_can_be_chosen_for_a_server_from_env(tmp_path):
     sign_in(container, client, "a@example.com")
     body = {"allowed": ["get_tasks"]}
     assert client.put("/api/connections/erp/tools", json=body).status_code == 204
-    assert container.config.erp()["allowed"] == ["get_tasks"]
+    chosen = [
+        container.workspace(container.vault.join(e)).config.erp()["allowed"]
+        for e in ("a@example.com", "b@example.com")
+    ]
+    assert chosen == [["get_tasks"], []]  # a choice of their own
+    assert container.config.erp()["allowed"] == []
 
 
-def test_teams_belongs_to_one_user(tmp_path):
-    script = tmp_path / "index.js"
-    script.write_text("")
-    container, client = make(tmp_path, teams_mcp_path=str(script))
-    container.records.save("teams_owner", {"email": "a@example.com"})
-
-    assert "teams" in container.workspace("a@example.com").mcp.configured
-    assert "teams" not in container.workspace("b@example.com").mcp.configured
-    sign_in(container, client, "b@example.com")
-    assert client.post("/api/connections/teams/login").status_code == 400
-    assert client.delete("/api/connections/teams").status_code == 400
-    assert container.teams_owner() == "a@example.com"
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("PUT", "erp", {"url": "https://false-erp.example/mcp"}),
+        ("DELETE", "erp", None),
+        ("PUT", "gmail/config", {"client_id": "x", "client_secret": "y"}),
+    ],
+)
+def test_nobody_can_change_what_everyone_uses(tmp_path, method, path, body):
+    container, client = make(tmp_path, erp_mcp_url="https://erp.example/mcp")
+    sign_in(container, client, "a@example.com")
+    before = container.config.erp(), container.config.google()
+    response = client.request(method, f"/api/connections/{path}", json=body)
+    assert response.status_code == 400 and ".env" in response.json()["detail"]
+    assert (container.config.erp(), container.config.google()) == before
 
 
 def test_onboarding_is_off_by_default(tmp_path, monkeypatch):
@@ -144,28 +148,15 @@ def test_without_onboarding_there_is_no_sign_in(tmp_path):
     assert "login_hint" not in start.headers["location"]
 
 
-def test_sign_in_and_connections_are_kept_in_the_database(tmp_path, monkeypatch):
-    container, client = make(tmp_path)
-    start = client.get("/api/auth/google/start", follow_redirects=False)
-    state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
-    monkeypatch.setattr(container.login, "finish", lambda *_: "tl@example.com")
-    client.get(
-        "/api/connections/gmail/callback",
-        params={"state": state, "code": "c"},
-        follow_redirects=False,
-    )
-    tokens = container.workspace("tl@example.com").gmail._tokens
-    tokens.save("gmail", {"refresh_token": "very-secret"})
+def test_connections_are_kept_encrypted_and_survive_a_restart(tmp_path, vault):
+    user = vault.join("tl@example.com")
+    container, _ = make(tmp_path)
+    container.workspace(user).gmail._tokens.save("gmail", {"refresh_token": "very-secret"})
+    assert "very-secret" not in vault.values[user, "gmail"]
+    assert [f.name for f in tmp_path.iterdir()] == ["secret.key"]  # nothing else is in a file
 
-    with container.database.connect() as db:
-        assert db.execute("SELECT email, provider FROM users").fetchall() == [
-            ("tl@example.com", "google")
-        ]
-    assert b"very-secret" not in (tmp_path / "app.db").read_bytes()
-
-    # A restart keeps the connection.
     again, _ = make(tmp_path)
-    assert again.workspace("tl@example.com").gmail.connected
+    assert again.workspace(user).gmail.connected
 
 
 def test_finished_setup_is_remembered_for_any_browser(tmp_path):
@@ -178,13 +169,19 @@ def test_finished_setup_is_remembered_for_any_browser(tmp_path):
     assert other.get("/api/auth/me").json()["setup_done"] is True
 
 
-def test_a_database_without_the_new_column_is_upgraded(tmp_path):
-    with sqlite3.connect(tmp_path / "app.db") as db:
-        db.execute(
-            "CREATE TABLE users (email TEXT PRIMARY KEY, provider TEXT NOT NULL, "
-            "first_sign_in TEXT NOT NULL, last_sign_in TEXT NOT NULL)"
-        )
-    db.close()
-    container, _ = make(tmp_path)
-    container.database.record_sign_in("tl@example.com", "google")
-    assert container.database.setup_done("tl@example.com") is False
+def test_the_key_can_come_from_the_settings(tmp_path):
+    key = Fernet.generate_key().decode()
+    first, _ = make(tmp_path / "one", encryption_key=key)
+    user = first.vault.join("tl@example.com")
+    first.workspace(user).gmail._tokens.save("gmail", {"refresh_token": "r"})
+
+    other, _ = make(tmp_path / "two", encryption_key=key)  # another computer
+    assert other.workspace(other.vault.join("tl@example.com")).gmail.connected
+    assert not (tmp_path / "one").exists() and not (tmp_path / "two").exists()
+
+    wrong, _ = make(tmp_path / "three")
+    with pytest.raises(DomainError, match="another key"):
+        _ = wrong.workspace(wrong.vault.join("tl@example.com")).gmail.connected
+    invalid, _ = make(tmp_path / "four", encryption_key="short")
+    with pytest.raises(DomainError, match="ENCRYPTION_KEY"):
+        invalid.sessions.create("tl@example.com")

@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Iterable
 from dataclasses import replace
 from datetime import datetime
@@ -8,6 +9,7 @@ from pydantic import TypeAdapter
 from assistant.application.ports.jobs import ChatMessage
 from assistant.domain.entities.job import (
     Ask,
+    Colleague,
     Details,
     Job,
     JobMessage,
@@ -16,11 +18,15 @@ from assistant.domain.entities.job import (
     Schedule,
     Watch,
 )
+from assistant.domain.errors import DomainError
 from assistant.domain.policies.jobs import VALID_FOR
 from assistant.infrastructure.persistence.postgres import Postgres
+from assistant.infrastructure.security.knowledge_keys import Cipher, KnowledgeKeys
 
 MAX_LISTED = 40
-KINDS = {"ask": TypeAdapter(Ask), "watch": TypeAdapter(Watch), "schedule": TypeAdapter(Schedule)}
+KINDS = {
+    kind.__name__.lower(): TypeAdapter(kind) for kind in (Ask, Watch, Schedule, Colleague)
+}
 COLUMNS = (
     "id, conversation_id, kind, title, details, status, progress, result, unseen, "
     "created_at, decided_at, finished_at"
@@ -32,29 +38,32 @@ def kind_of(details: Details) -> str:
 
 
 class PostgresJobs:
-    """Every statement filters by owner: this is what keeps users' jobs apart."""
+    """Every statement filters by user, the database checks that again, and the texts are
+    encrypted with a key of this user alone."""
 
-    def __init__(self, database: Postgres, owner: str) -> None:
+    def __init__(self, database: Postgres, user_id: str, cipher: Cipher) -> None:
         self._database = database
-        self._owner = owner
+        self._user_id = user_id
+        self._cipher = cipher
 
     @property
     def configured(self) -> bool:
         return self._database.configured
 
     async def add(self, jobs: list[Job], conversation_id: str | None) -> list[Job]:
-        async with self._database.connection() as db:
+        async with self._database.connection(self._user_id) as db:
             return [
                 _job(
                     await db.fetchrow(
-                        "insert into jobs (owner, conversation_id, kind, title, details) "
+                        "insert into jobs (user_id, conversation_id, kind, title, details) "
                         f"values ($1, $2, $3, $4, $5) returning {COLUMNS}",
-                        self._owner,
+                        self._user_id,
                         UUID(conversation_id) if conversation_id else None,
                         kind_of(job.details),
-                        job.title,
-                        _written(job.details),
-                    )
+                        self._cipher.seal(job.title),
+                        self._written(job.details),
+                    ),
+                    self._cipher,
                 )
                 for job in jobs
             ]
@@ -72,16 +81,16 @@ class PostgresJobs:
         return await self._read("id = any($2::uuid[]) order by position", [UUID(i) for i in ids])
 
     async def _read(self, condition: str, *values) -> list[Job]:
-        async with self._database.connection() as db:
+        async with self._database.connection(self._user_id) as db:
             await db.execute(
                 "update jobs set status = 'expired', finished_at = now() "
-                "where owner = $1 and status = 'waiting' and created_at < now() - $2::interval",
-                self._owner,
+                "where user_id = $1 and status = 'waiting' and created_at < now() - $2::interval",
+                self._user_id,
                 VALID_FOR,
             )
             rows = await db.fetch(
-                f"select {COLUMNS} from jobs where owner = $1 and {condition}",
-                self._owner,
+                f"select {COLUMNS} from jobs where user_id = $1 and {condition}",
+                self._user_id,
                 *values,
             )
             messages = await db.fetch(
@@ -89,22 +98,25 @@ class PostgresJobs:
                 "where job_id = any($1::uuid[]) order by at, id",
                 [row["id"] for row in rows],
             )
-        return [_job(row, (m for m in messages if m["job_id"] == row["id"])) for row in rows]
+        return [
+            _job(row, self._cipher, (m for m in messages if m["job_id"] == row["id"]))
+            for row in rows
+        ]
 
     async def claim(self, job: Job) -> bool:
         return await self._change(
             "update jobs set status = 'running', decided_at = now(), details = $3 "
-            "where owner = $1 and id = $2 and status = 'waiting' "
+            "where user_id = $1 and id = $2 and status = 'waiting' "
             "and created_at >= now() - $4::interval",
             job.id,
-            _written(job.details),
+            self._written(job.details),
             VALID_FOR,
         )
 
     async def release(self, job_id: str) -> None:
         await self._change(
             "update jobs set status = 'waiting', decided_at = null "
-            "where owner = $1 and id = $2 and status = 'running'",
+            "where user_id = $1 and id = $2 and status = 'running'",
             job_id,
         )
 
@@ -112,33 +124,33 @@ class PostgresJobs:
         return await self._change(
             "update jobs set status = $3, result = case when $4 = '' then result else $4 end, "
             "progress = '', finished_at = now(), unseen = $3 in ('done', 'failed') "
-            "where owner = $1 and id = $2 "
+            "where user_id = $1 and id = $2 "
             "and status = case when $3 = 'dismissed' then 'waiting' else 'running' end",
             job_id,
             status,
-            result,
+            self._cipher.seal(result),
         )
 
     async def note(self, job_id: str, progress: str) -> None:
         await self._change(
-            "update jobs set progress = $3 where owner = $1 and id = $2 and status = 'running'",
+            "update jobs set progress = $3 where user_id = $1 and id = $2 and status = 'running'",
             job_id,
-            progress,
+            self._cipher.seal(progress),
         )
 
     async def ran(self, job_id: str, result: str) -> None:
         await self._change(
             "update jobs set result = $3, unseen = true "
-            "where owner = $1 and id = $2 and status = 'running'",
+            "where user_id = $1 and id = $2 and status = 'running'",
             job_id,
-            result,
+            self._cipher.seal(result),
         )
 
     async def seen(self, ids: list[str]) -> None:
-        async with self._database.connection() as db:
+        async with self._database.connection(self._user_id) as db:
             await db.execute(
-                "update jobs set unseen = false where owner = $1 and id = any($2::uuid[])",
-                self._owner,
+                "update jobs set unseen = false where user_id = $1 and id = any($2::uuid[])",
+                self._user_id,
                 [UUID(i) for i in ids],
             )
 
@@ -148,13 +160,13 @@ class PostgresJobs:
         return await self._change(
             "insert into job_messages (job_id, chat_id, person, step, text, state, at) "
             "select id, $3, $4, $5, $6, 'sending', $7 from jobs "
-            "where owner = $1 and id = $2 and status = 'running' for share "
+            "where user_id = $1 and id = $2 and status = 'running' for share "
             "on conflict do nothing",
             job_id,
             person.chat_id,
             person.name,
             step,
-            text,
+            self._cipher.seal(text),
             at,
         )
 
@@ -163,7 +175,7 @@ class PostgresJobs:
     ) -> None:
         await self._change(
             "update job_messages m set state = $5, note = $6 from jobs j "
-            "where j.id = m.job_id and j.owner = $1 and j.id = $2 "
+            "where j.id = m.job_id and j.user_id = $1 and j.id = $2 "
             "and m.chat_id = $3 and m.step = $4 and m.state = 'sending'",
             job_id,
             person.chat_id,
@@ -173,56 +185,79 @@ class PostgresJobs:
         )
 
     async def add_replies(self, job_id: str, person: Person, replies: list[ChatMessage]) -> None:
-        async with self._database.connection() as db:
+        async with self._database.connection(self._user_id) as db:
             await db.executemany(
                 "insert into job_messages "
                 "(job_id, chat_id, person, text, state, received_id, at) "
                 "select id, $3, $4, $5, 'received', $6, $7 from jobs "
-                "where owner = $1 and id = $2 and status = 'running' "
+                "where user_id = $1 and id = $2 and status = 'running' "
                 "on conflict do nothing",
                 [
-                    (self._owner, UUID(job_id), person.chat_id, person.name, r.text, r.id, r.at)
+                    (
+                        self._user_id,
+                        UUID(job_id),
+                        person.chat_id,
+                        person.name,
+                        self._cipher.seal(r.text),
+                        r.id,
+                        r.at,
+                    )
                     for r in replies
                 ],
             )
 
     async def _change(self, statement: str, job_id: str, *values) -> bool:
-        async with self._database.connection() as db:
-            done = await db.execute(statement, self._owner, UUID(job_id), *values)
+        async with self._database.connection(self._user_id) as db:
+            done = await db.execute(statement, self._user_id, UUID(job_id), *values)
         return not done.endswith(" 0")
+
+    def _written(self, details: Details) -> str:
+        return self._cipher.seal(KINDS[kind_of(details)].dump_json(details).decode())
 
 
 class PostgresJobRegistry:
     """Every user's running jobs, for the scheduler alone. It hands each to its owner's store."""
 
-    def __init__(self, database: Postgres) -> None:
+    def __init__(self, database: Postgres, keys: KnowledgeKeys) -> None:
         self._database = database
+        self._keys = keys
 
     @property
     def configured(self) -> bool:
         return self._database.configured
 
     async def running(self) -> list[Job]:
-        async with self._database.connection() as db:
+        async with self._database.system_connection() as db:
             rows = await db.fetch(
-                f"select {COLUMNS} from jobs where status = 'running' order by position"
+                f"select user_id, {COLUMNS} from jobs where status = 'running' order by position"
             )
-        return [_job(row) for row in rows]
+        jobs = []
+        for row in rows:
+            try:
+                jobs.append(_job(row, self._keys.of(str(row["user_id"]))))
+            except DomainError as error:  # it must not keep everyone else's from running
+                logging.getLogger("assistant").error("Job %s was left out: %s", row["id"], error)
+        return jobs
 
     async def owner(self, job_id: str) -> str | None:
-        async with self._database.connection() as db:
-            return await db.fetchval("select owner from jobs where id = $1", UUID(job_id))
+        async with self._database.system_connection() as db:
+            owner = await db.fetchval("select user_id from jobs where id = $1", UUID(job_id))
+        return str(owner) if owner else None
 
 
-def _written(details: Details) -> str:
-    return KINDS[kind_of(details)].dump_json(details).decode()
-
-
-def _job(row, messages: Iterable = ()) -> Job:
-    values = dict(row)
+def _job(row, cipher: Cipher, messages: Iterable = ()) -> Job:
+    values = {k: v for k, v in dict(row).items() if k != "user_id"}
+    for sealed in ("title", "details", "progress", "result"):
+        values[sealed] = cipher.open(values[sealed])
     values["details"] = KINDS[values.pop("kind")].validate_json(values["details"])
     values["id"] = str(values["id"])
     values["conversation_id"] = str(values["conversation_id"] or "")
     job = Job(**values)
-    kept = [JobMessage(**{k: v for k, v in dict(m).items() if k != "job_id"}) for m in messages]
+    kept = [
+        JobMessage(
+            **{k: v for k, v in dict(m).items() if k not in ("job_id", "text")},
+            text=cipher.open(m["text"]),
+        )
+        for m in messages
+    ]
     return replace(job, messages=kept)

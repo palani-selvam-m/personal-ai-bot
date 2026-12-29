@@ -708,10 +708,13 @@ class FakeMcp:
 class FakeMemory:
     """Holds a handful of memories, so like the real one it recalls them all."""
 
+    USER = "me"
+
     configured = True
 
     def __init__(self, memories: tuple[Memory, ...] = ()) -> None:
-        self._memories = {m.id: m for m in (replace(m, id=str(uuid.uuid4())) for m in memories)}
+        mine = (replace(m, id=str(uuid.uuid4()), user_id=self.USER) for m in memories)
+        self._memories = {m.id: m for m in mine}
 
     async def recall(self, question: str) -> list[Memory]:
         return await self.all()
@@ -723,7 +726,7 @@ class FakeMemory:
         return await self.update(replace(memory, id=str(uuid.uuid4())))
 
     async def update(self, memory: Memory) -> Memory:
-        self._memories[memory.id] = checked(memory)
+        self._memories[memory.id] = replace(checked(memory), user_id=self.USER)
         return self._memories[memory.id]
 
     async def delete(self, memory_id: str) -> None:

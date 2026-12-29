@@ -1,38 +1,70 @@
+from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, Response
 
 from assistant.container import Workspace
-from assistant.infrastructure.security.sessions import MAX_AGE_SECONDS
+from assistant.domain.entities.identity import Identity, Login
+from assistant.infrastructure.security.sessions import CONFIRM_WITHIN, MAX_AGE_SECONDS
 
 SESSION_COOKIE = "tl_session"
+LOGIN_COOKIE = "tl_login"  # signed in with Google or Microsoft, not yet confirmed by the ERP
 STATE_COOKIE = "tl_login_state"
 
 
-def signed_in_email(request: Request) -> str | None:
-    sessions = request.app.state.container.sessions
-    return sessions.email(request.cookies.get(SESSION_COOKIE, ""))
+@dataclass(frozen=True)
+class Visitor:
+    """Who a request comes from, by its cookies alone. At most one of these is set."""
+
+    user: Identity | None = None
+    login: Login | None = None
 
 
-def start_session(response: Response, request: Request, email: str) -> None:
-    response.set_cookie(
+async def visitor(request: Request) -> Visitor:
+    container = request.app.state.container
+    if login := container.sessions.login(request.cookies.get(LOGIN_COOKIE, "")):
+        return Visitor(login=login)
+    user_id = container.sessions.user(request.cookies.get(SESSION_COOKIE, ""))
+    return Visitor(user=await container.person(user_id) if user_id else None)
+
+
+def start_session(response: Response, request: Request, user_id: str) -> None:
+    _set(
+        response,
         SESSION_COOKIE,
-        request.app.state.container.sessions.create(email),
-        max_age=MAX_AGE_SECONDS,
-        httponly=True,
-        samesite="lax",
+        request.app.state.container.sessions.create(user_id),
+        MAX_AGE_SECONDS,
     )
+    response.delete_cookie(LOGIN_COOKIE)
 
 
-def current_workspace(request: Request) -> Workspace:
+def start_confirming(response: Response, request: Request, login: Login) -> None:
+    """Whoever was signed in before is signed out: this may be somebody else."""
+    cookie = request.app.state.container.sessions.create_login(login)
+    _set(response, LOGIN_COOKIE, cookie, CONFIRM_WITHIN)
+    response.delete_cookie(SESSION_COOKIE)
+
+
+def tie_to_browser(response: Response, state: str) -> None:
+    """So that a sign-in can only be finished in the browser that started it."""
+    _set(response, STATE_COOKIE, state, 900)
+
+
+def _set(response: Response, name: str, value: str, max_age: int) -> None:
+    response.set_cookie(name, value, max_age=max_age, httponly=True, samesite="lax")
+
+
+async def current_workspace(request: Request) -> Workspace:
     """Who the user is comes only from the sign-in cookie."""
     container = request.app.state.container
     if not container.settings.onboarding_enabled:
-        return container.shared_workspace()
-    email = signed_in_email(request)
-    if not email:
+        return await container.single_user()
+    user = (await visitor(request)).user
+    if not user:
         raise HTTPException(401, "Sign in first.")
-    return container.workspace(email)
+    if not user.ready:
+        raise HTTPException(401, "Confirm with the ERP who you are first.")
+    return container.workspace(user.id)
 
 
 CurrentUser = Annotated[Workspace, Depends(current_workspace)]

@@ -1,9 +1,10 @@
-from collections.abc import Callable
+import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import datetime
 
 from assistant.application.ports.jobs import JobStorePort, SchedulerPort
-from assistant.domain.entities.job import Ask, Job
+from assistant.domain.entities.job import Ask, Colleague, Job
 from assistant.domain.errors import DomainError
 from assistant.domain.policies.jobs import MAX_RUNNING, check
 
@@ -12,11 +13,16 @@ class ManageJobs:
     """What the user does with prepared and running jobs, from the page."""
 
     def __init__(
-        self, store: JobStorePort, scheduler: SchedulerPort, now: Callable[[], datetime]
+        self,
+        store: JobStorePort,
+        scheduler: SchedulerPort,
+        now: Callable[[], datetime],
+        withdraw: Callable[[Job], Awaitable[None]] | None = None,
     ) -> None:
         self._store = store
         self._scheduler = scheduler
         self._now = now
+        self._withdraw = withdraw  # takes back a question that waits for another person
 
     async def confirm(self, job_id: str, chat_ids: list[str] | None = None) -> Job:
         """Starts it. `chat_ids` are the people still ticked, for a job that asks people."""
@@ -48,6 +54,11 @@ class ManageJobs:
         # From here on nothing more is sent, even if the scheduler cannot be told.
         if job.status == "running" and await self._store.close(job_id, "cancelled"):
             await self._scheduler.cancel(job)
+            if isinstance(job.details, Colleague) and self._withdraw:
+                try:
+                    await self._withdraw(job)
+                except Exception as error:  # it then ends by itself, and its answer goes nowhere
+                    logging.getLogger("assistant").warning("Withdrawing a question: %s", error)
         return await self._get(job_id)
 
     async def _get(self, job_id: str) -> Job:

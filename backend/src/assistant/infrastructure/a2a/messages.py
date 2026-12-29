@@ -1,0 +1,91 @@
+"""Our replies as A2A tasks, and back. The kit's types stay inside this folder."""
+
+from a2a.types import a2a_pb2 as a2a
+from google.protobuf.json_format import MessageToDict
+
+from assistant.application.ports.requests import Reply
+from assistant.domain.policies.access import RequestType
+
+BINDING = "HTTP+JSON"
+STATES = {
+    "answered": a2a.TASK_STATE_COMPLETED,
+    "waiting": a2a.TASK_STATE_WORKING,
+    "refused": a2a.TASK_STATE_REJECTED,
+    "failed": a2a.TASK_STATE_FAILED,
+}
+SAID = {state: name for name, state in STATES.items()}
+
+
+def card(bot_id: str, address: str) -> a2a.AgentCard:
+    """Public, so it says nothing about whose assistant this is."""
+    made = a2a.AgentCard(
+        name="Work assistant",
+        description="Answers questions about its owner's work, as far as the owner shares it.",
+        version="1",
+        supported_interfaces=[
+            a2a.AgentInterface(
+                url=address, protocol_binding=BINDING, tenant=bot_id, protocol_version="1.0"
+            )
+        ],
+        capabilities=a2a.AgentCapabilities(streaming=False, push_notifications=False),
+        default_input_modes=["text/plain"],
+        default_output_modes=["text/plain"],
+        skills=[
+            a2a.AgentSkill(
+                id="ask",
+                name="Ask about their work",
+                description="Tasks, projects, messages and mail, within what the owner shares.",
+                tags=["work"],
+            )
+        ],
+    )
+    made.security_schemes["pass"].http_auth_security_scheme.scheme = "Bearer"
+    made.security_requirements.append(a2a.SecurityRequirement(schemes={"pass": a2a.StringList()}))
+    return made
+
+
+def question(text: str, key: str, topics: list[RequestType] | None = None) -> a2a.Message:
+    message = a2a.Message(message_id=key, role=a2a.ROLE_USER, parts=[a2a.Part(text=text)])
+    if topics is not None:
+        message.metadata.update({"ask_owner": [t.value for t in topics]})
+    return message
+
+
+def read_question(message: a2a.Message) -> tuple[str, list[RequestType] | None]:
+    """The text, and what the owner is asked to decide on, if this is for them."""
+    text = "\n".join(p.text for p in message.parts if p.text)
+    given = MessageToDict(message.metadata).get("ask_owner")
+    if given is None:
+        return text, None
+    known = {t.value for t in RequestType}
+    return text, [RequestType(t) for t in given if t in known]
+
+
+def as_task(reply: Reply, task_id: str) -> a2a.Task:
+    task = a2a.Task(
+        id=reply.request_id or task_id,
+        context_id=reply.request_id or task_id,
+        status=a2a.TaskStatus(state=STATES[reply.state]),
+    )
+    if reply.text:
+        task.artifacts.append(a2a.Artifact(artifact_id="answer", parts=[a2a.Part(text=reply.text)]))
+    task.metadata.update(
+        {
+            "topics": [t.value for t in reply.topics],
+            "can_ask": [t.value for t in reply.can_ask],
+            "warnings": reply.warnings,
+        }
+    )
+    return task
+
+
+def as_reply(task: a2a.Task) -> Reply:
+    extra = MessageToDict(task.metadata)
+    return Reply(
+        state=SAID.get(task.status.state, "failed"),
+        text="\n".join(p.text for item in task.artifacts for p in item.parts if p.text),
+        topics=[RequestType(t) for t in extra.get("topics", [])],
+        can_ask=[RequestType(t) for t in extra.get("can_ask", [])],
+        warnings=[str(w) for w in extra.get("warnings", [])],
+        request_id=task.id,
+    )

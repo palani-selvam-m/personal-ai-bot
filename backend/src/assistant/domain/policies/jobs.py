@@ -2,7 +2,7 @@
 
 from datetime import datetime, time, timedelta
 
-from assistant.domain.entities.job import Ask, Details, Schedule, Watch, Weekday
+from assistant.domain.entities.job import Ask, Colleague, Details, Schedule, Watch, Weekday
 from assistant.domain.errors import DomainError
 
 MAX_PEOPLE = 10
@@ -19,6 +19,7 @@ REMINDER_GAP = timedelta(hours=1)
 START_WITHIN = timedelta(minutes=30)  # a question confirmed long ago is not sent any more
 CHECK_REPLIES = timedelta(minutes=10)
 CHECK_RECORD = timedelta(minutes=15)
+CHECK_COLLEAGUE = timedelta(minutes=1)  # only looks in our own database
 
 DAYS: list[Weekday] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 DAY_NAMES = dict(
@@ -50,6 +51,10 @@ def check(details: Details, now: datetime) -> None:
             _check_end(details.until, now)
         case Schedule():
             _check_schedule(details)
+        case Colleague():
+            _check_end(details.deadline, now)
+            if not details.question.strip():
+                raise DomainError("The question is empty.")
 
 
 def _check_ask(ask: Ask, now: datetime) -> None:

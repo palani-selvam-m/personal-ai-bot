@@ -13,7 +13,7 @@ import {
 // The ERP redirects back to localhost, so sign in on the machine running the app.
 const ERP_START = "http://localhost:8000/api/connections/erp/start";
 
-export default function ErpCard({ status, email, signedIn, savedUrl, run }) {
+export default function ErpCard({ me, status, email, signedIn, savedUrl, run }) {
   const [url, setUrl] = useState(savedUrl);
   const [token, setToken] = useState("");
   const [tools, setTools] = useState(null);
@@ -50,6 +50,15 @@ export default function ErpCard({ status, email, signedIn, savedUrl, run }) {
 
   return (
     <>
+      {me.employee_id && (
+        <p className="muted">
+          Your own employee account: {me.name} ({me.employee_id}). It also confirms who you are, so
+          another account is refused, and after signing out here you confirm again.
+        </p>
+      )}
+      {email && !saved && (
+        <p className="muted">The ERP address is missing. It is set in .env.</p>
+      )}
       {saved && (!signedIn || status === "error") && (
         <>
           <button className="primary" onClick={() => openTab(ERP_START)}>
@@ -93,8 +102,8 @@ export default function ErpCard({ status, email, signedIn, savedUrl, run }) {
           </button>
         </>
       )}
-      {/* Signed-in users share the server set by the person running the app. */}
-      {(!email || !saved) && (
+      {/* With sign-in on, the server is the same for everyone and is not changed here. */}
+      {!email && (
       <details open={!saved}>
         <summary>
           <GearIcon /> Server settings
@@ -102,11 +111,8 @@ export default function ErpCard({ status, email, signedIn, savedUrl, run }) {
         <form onSubmit={save}>
           <input type="url" value={url} onChange={(e) => setUrl(e.target.value)}
             placeholder="MCP URL" required />
-          {/* A fixed token is one ERP account, so it is only for the single user. */}
-          {!email && (
-            <input type="password" value={token} onChange={(e) => setToken(e.target.value)}
-              placeholder="Token (only if not using Connect)" autoComplete="off" />
-          )}
+          <input type="password" value={token} onChange={(e) => setToken(e.target.value)}
+            placeholder="Token (only if not using Connect)" autoComplete="off" />
           <button className="primary">
             <CheckIcon /> Save
           </button>

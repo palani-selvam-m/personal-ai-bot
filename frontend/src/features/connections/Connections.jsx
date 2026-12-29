@@ -15,7 +15,6 @@ import {
   PlugIcon,
   RetryIcon,
   TeamsLogo,
-  UserIcon,
   WrenchIcon,
 } from "../../shared/components/Icons.jsx";
 import SectionToggle from "../../shared/components/SectionToggle.jsx";
@@ -32,7 +31,6 @@ const BADGES = {
   disconnected: { label: "Not connected", Icon: PlugIcon },
   not_configured: { label: "Set up needed", Icon: GearIcon },
   error: { label: "Error", Icon: AlertIcon },
-  unavailable: { label: "In use", Icon: UserIcon },
 };
 
 function ToolList({ tools }) {
@@ -55,7 +53,7 @@ function ToolList({ tools }) {
   );
 }
 
-export default function Connections({ email, onStatus }) {
+export default function Connections({ me, onStatus }) {
   const [provider, setProvider] = useState("");
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -149,10 +147,11 @@ export default function Connections({ email, onStatus }) {
               </span>
             </div>
             <ToolList tools={item.tools} />
-            {data.editable && item.status !== "unavailable" && (
+            {data.editable && (
               <div className="card-body">
                 <Card
-                  email={email}
+                  me={me}
+                  email={me.email}
                   providers={item.providers}
                   provider={item.provider}
                   onProvider={setProvider}

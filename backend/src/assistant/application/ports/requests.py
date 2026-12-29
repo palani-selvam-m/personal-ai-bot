@@ -1,27 +1,161 @@
-from typing import Protocol
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Literal, Protocol
 
 from assistant.domain.policies.access import Relation, RequestType, Sharing
 
+Status = Literal[
+    "drafting", "pending", "answered", "rejected", "withdrawn", "expired"
+]  # of a question that waits for its owner
+ReplyState = Literal["answered", "waiting", "refused", "failed"]
+
+
+@dataclass(frozen=True)
+class Member:
+    email: str
+    name: str
+    role: str = ""
+
+
+@dataclass(frozen=True)
+class Profile:
+    """One person's bot, and what they work on. Never live status, which would soon be wrong."""
+
+    bot_id: str
+    owner: str
+    name: str = ""
+    role: str = ""
+    projects: list[str] = field(default_factory=list)
+    updated_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class BotRequest:
+    """A question that its owner decides on. The texts are deleted once they are not needed."""
+
+    id: str
+    requester: str
+    owner: str
+    topics: list[RequestType]
+    question: str
+    status: Status
+    draft: str = ""
+    note: str = ""  # where the draft comes from, or why there is none
+    answer: str = ""
+    created_at: datetime | None = None
+    expires_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class BotAnswer:
+    text: str
+    warnings: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Reply:
+    """What one bot tells another."""
+
+    state: ReplyState
+    text: str = ""
+    topics: list[RequestType] = field(default_factory=list)  # where the answer comes from
+    can_ask: list[RequestType] = field(default_factory=list)  # the owner decides on these
+    warnings: list[str] = field(default_factory=list)
+    request_id: str = ""
+
 
 class OrgDirectory(Protocol):
+    """People are known by their email in the ERP."""
+
     def relation(self, requester: str, owner: str) -> Relation | None:
-        """None when neither is above the other, or either is unknown."""
+        """None when the requester may not ask, or either is unknown."""
 
-
-class Responder(Protocol):
-    """The owner's bot. It is only called once the request is permitted."""
-
-    async def answer(self, requester: str, owner: str, request: RequestType) -> str: ...
+    def below(self, person: str) -> list[Member]:
+        """Those one step below, and those an administrator linked."""
 
 
 class RequestStore(Protocol):
-    def sharing(self, owner: str) -> dict[RequestType, Sharing]: ...
+    """People are given and returned by the ID of their identity, unless it says email."""
 
-    def create_pending(self, requester: str, owner: str, request: RequestType) -> int: ...
+    @property
+    def configured(self) -> bool: ...
 
-    def get(self, request_id: int) -> dict | None: ...
+    async def save_profile(
+        self, owner: str, name: str, role: str, projects: list[str] | None
+    ) -> Profile:
+        """Makes the person's bot known. None leaves the projects as they are."""
 
-    def move(self, request_id: int, before: str, after: str) -> bool:
-        """Changes the status only if it is still `before`."""
+    async def profile(self, owner: str) -> Profile | None: ...
 
-    def record(self, requester: str, owner: str, request: str, outcome: str) -> None: ...
+    async def people(self, owners: Iterable[str]) -> dict[str, Member]:
+        """What the ERP calls them, and the address the hierarchy knows them by."""
+
+    async def profiles(self, emails: Iterable[str]) -> dict[str, Profile]:
+        """By email, as in the hierarchy. Only of people who can use the app now."""
+
+    async def profile_of(self, bot_id: str) -> Profile | None: ...
+
+    async def sharing(self, owner: str) -> dict[RequestType, Sharing]: ...
+
+    async def save_sharing(self, owner: str, request: RequestType, choice: Sharing) -> None: ...
+
+    async def create(
+        self, request_id: str, requester: str, owner: str, topics: list[RequestType], question: str
+    ) -> tuple[BotRequest, bool]:
+        """An ID that exists already gives that request again, and False."""
+
+    async def get(self, request_id: str) -> BotRequest | None: ...
+
+    async def waiting(self, owner: str) -> list[BotRequest]: ...
+
+    async def drafting(self) -> list[BotRequest]:
+        """Everyone's, for after a restart."""
+
+    async def save_draft(self, request_id: str, draft: str, note: str) -> bool: ...
+
+    async def decide(self, owner: str, request_id: str, status: Status, answer: str) -> bool:
+        """True once, and only for the owner of a request that still waits."""
+
+    async def withdraw(self, requester: str, request_id: str) -> None:
+        """The asker needs it no more: it stops waiting, and its texts go."""
+
+    async def record(self, requester: str, owner: str, request: str, outcome: str) -> None: ...
+
+    async def log_about(self, owner: str) -> list[dict]: ...
+
+
+class Responder(Protocol):
+    """The bots themselves. They are only called once the orchestrator has agreed."""
+
+    async def connected(self, owner: str) -> set[str]:
+        """The sources this person's bot can read."""
+
+    async def useful(self, question: str, topics: list[RequestType]) -> list[RequestType]:
+        """Those that could help with the question."""
+
+    async def answer(
+        self, owner: str, asker: str, name: str, question: str, sources: set[str]
+    ) -> BotAnswer: ...
+
+
+class BotNetwork(Protocol):
+    """Carries a question to another person's bot, and its reply back."""
+
+    async def ask(self, requester: str, bot_id: str, question: str) -> Reply: ...
+
+    async def ask_owner(
+        self, requester: str, bot_id: str, question: str, topics: list[RequestType], key: str
+    ) -> Reply:
+        """The same key is never asked twice: it returns how that question stands."""
+
+    async def withdraw(self, requester: str, bot_id: str, key: str) -> None: ...
+
+
+class Scorer(Protocol):
+    """Says how well each choice fits, from 0 to 1. It never decides what is allowed."""
+
+    @property
+    def configured(self) -> bool: ...
+
+    async def score(self, state: str, questions: dict[str, str]) -> dict[str, float]: ...

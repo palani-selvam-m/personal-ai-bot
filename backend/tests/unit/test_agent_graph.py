@@ -127,7 +127,8 @@ def ask(monkeypatch):
             specialist, "chat_model", lambda _: FakeSpecialistModel(messages=iter([]))
         )
         settings = Settings(_env_file=None, openai_api_key="test")
-        return LangGraphAgent(settings, FakeGmail(), run.mcp, jev or FakeJev(), memory)
+        sources = FakeGmail(), run.mcp, jev or FakeJev()
+        return LangGraphAgent(settings, *sources, memory, user_id=FakeMemory.USER)
 
     run.agent = agent
     return run
@@ -412,6 +413,21 @@ def test_teaching_saves_replaces_and_forgets(ask):
     ask(teach("forget", corrected, "1"), memory=memory)
     assert kept(memory) == [RULE.text]
     assert ask(teach("forget", corrected, "9"), memory=memory).learned == []
+
+
+@pytest.mark.parametrize("kind", ["rule", "fact", "playbook"])
+def test_knowledge_of_someone_else_stops_the_answer_before_any_model(ask, caplog, kind):
+    """If every other lock failed: the answer stops, and the log does not say what it was."""
+
+    class Leaky(FakeMemory):
+        async def recall(self, question):
+            foreign = Memory(kind, "Their secret.", "Secret", "secrets", "9", "someone-else")
+            return [*await self.all(), foreign]
+
+    with pytest.raises(DomainError, match="not yours"):
+        ask(plan("task"), memory=Leaky((RULE,)))
+    assert (ask.supervisor.sent, ask.writer.sent) == ([], None)
+    assert "another identity" in caplog.text and "secret" not in caplog.text.lower()
 
 
 def test_a_visitor_cannot_teach(ask):

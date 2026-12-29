@@ -4,7 +4,7 @@ import { apiGet, apiPost, apiPut } from "../shared/api/client.js";
 import Assistant from "./Assistant.jsx";
 import "./app.css";
 
-// Google sign-in errors come back in the address.
+// Errors from signing in come back in the address.
 const SIGN_IN_ERROR = new URLSearchParams(window.location.search).get("error");
 
 // A connection finished in its own tab. Close it, so the user is back where they started.
@@ -32,7 +32,7 @@ export default function App() {
     apiPut("/auth/setup", {}).catch((e) => setError(e.message));
   }
 
-  const ready = Boolean(me) && (!me.enabled || Boolean(me.email && done));
+  const ready = Boolean(me) && (!me.enabled || (me.step === "ready" && done));
 
   async function signOut() {
     await apiPost("/auth/logout", {}).catch((e) => setError(e.message));
@@ -48,7 +48,7 @@ export default function App() {
       {error && !(me && !ready) && <p className="notice error banner" role="alert">{error}</p>}
       {!me && !error && <p className="muted banner">Loading…</p>}
       {me && !ready && (
-        <Setup email={me.email} error={error} onSignOut={signOut} onDone={finishSetup} />
+        <Setup me={me} error={error} onSignOut={signOut} onDone={finishSetup} />
       )}
       {ready && <Assistant me={me} onSetup={() => setDone(false)} onSignOut={signOut} />}
     </>

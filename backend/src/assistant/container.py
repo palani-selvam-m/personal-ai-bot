@@ -1,5 +1,7 @@
 """Connects adapters to ports."""
 
+import asyncio
+import logging
 from dataclasses import dataclass, field, fields
 from datetime import datetime
 from functools import partial
@@ -11,30 +13,41 @@ from assistant.application.ports.conversations import ConversationPort
 from assistant.application.ports.jobs import JobStorePort
 from assistant.application.ports.memory import MemoryPort
 from assistant.application.use_cases.ask_agent import AskAgent
-from assistant.application.use_cases.bot_requests import BotRequests
+from assistant.application.use_cases.ask_people import AskPeople
+from assistant.application.use_cases.confirm_identity import ConfirmIdentity
 from assistant.application.use_cases.decide_actions import DecideActions
+from assistant.application.use_cases.find_people import FindPeople
 from assistant.application.use_cases.manage_jobs import ManageJobs
+from assistant.application.use_cases.orchestrator import Orchestrator
 from assistant.application.use_cases.run_jobs import RunEveryonesJobs, RunJobs
 from assistant.config import Settings
+from assistant.domain.entities.identity import SINGLE_USER, Identity, Login
 from assistant.domain.errors import DomainError
+from assistant.infrastructure.a2a.client import A2ANetwork
+from assistant.infrastructure.a2a.passes import Passes
+from assistant.infrastructure.agent.answer_for_others import Bots
 from assistant.infrastructure.agent.graph import LangGraphAgent
 from assistant.infrastructure.agent.summarise import SummariseReplies
 from assistant.infrastructure.models.jev import JevRouter
 from assistant.infrastructure.models.openai import embed
-from assistant.infrastructure.org.sample_directory import SampleDirectory
+from assistant.infrastructure.org.erp_identity import ErpSignIn
+from assistant.infrastructure.org.file_directory import FileDirectory
+from assistant.infrastructure.org.profiles import Profiles
+from assistant.infrastructure.org.still_employed import StillEmployed
 from assistant.infrastructure.persistence.actions import PostgresActions
 from assistant.infrastructure.persistence.conversations import PostgresConversations
-from assistant.infrastructure.persistence.database import Database, DbTokenStore
 from assistant.infrastructure.persistence.feedback import FeedbackLog
 from assistant.infrastructure.persistence.jobs import PostgresJobRegistry, PostgresJobs
 from assistant.infrastructure.persistence.memories import PostgresMemories
 from assistant.infrastructure.persistence.postgres import Postgres
-from assistant.infrastructure.persistence.request_store import SqliteRequestStore
+from assistant.infrastructure.persistence.requests import PostgresRequests
+from assistant.infrastructure.persistence.vault import APP, Vault, VaultTokenStore
 from assistant.infrastructure.scheduler.runtime import Scheduler
 from assistant.infrastructure.security.connection_config import (
     ConnectionConfig,
     UserConnectionConfig,
 )
+from assistant.infrastructure.security.knowledge_keys import KnowledgeKeys
 from assistant.infrastructure.security.sessions import Sessions
 from assistant.infrastructure.security.token_store import TokenStore
 from assistant.infrastructure.sources.erp_actions import ErpActionRunner, ErpRecords
@@ -65,7 +78,7 @@ class Assistant:
 class Workspace(Assistant):
     """One user's connections and assistant."""
 
-    email: str
+    identity: Identity
     gmail: Gmail
     mcp: McpSources
     teams: TeamsAuth
@@ -78,16 +91,17 @@ class Workspace(Assistant):
 class Container(Assistant):
     settings: Settings
     store: TokenStore
-    database: Database  # sign-ins and connections: SQLite
+    vault: Vault  # identities and their connections
     postgres: Postgres  # memory, chats, approvals and follow-ups
     scheduler: Scheduler
-    # Records with no single user, such as who holds Teams.
-    records: DbTokenStore
     config: ConnectionConfig
     sessions: Sessions
     login: GoogleLogin
     microsoft: MicrosoftClient
     microsoft_login: MicrosoftLogin
+    erp_sign_in: ErpSignIn
+    confirm_identity: ConfirmIdentity
+    still_employed: StillEmployed
     jev: JevRouter
     # These and the inherited fields are not tied to a user: used by the CLI, and by the HTTP
     # routes while onboarding is off.
@@ -95,17 +109,21 @@ class Container(Assistant):
     erp_oauth: ErpOAuth
     mcp: McpSources
     teams: TeamsAuth
-    request_store: SqliteRequestStore
+    # Between people's bots. `network` carries the questions, `orchestrator` decides on them.
+    request_store: PostgresRequests
+    org: FileDirectory
+    profiles: Profiles
+    passes: Passes
+    network: A2ANetwork
+    orchestrator: Orchestrator
     feedback: FeedbackLog
-    # Pass a responder here when the bots are connected.
-    bot_requests: BotRequests
     _workspaces: dict[str, Workspace] = field(default_factory=dict)
     _building: Lock = field(default_factory=Lock)
 
     def shared_workspace(self) -> Workspace:
         """The single user's connections, used while onboarding is off."""
         return Workspace(
-            email="",
+            identity=SINGLE_USER,
             gmail=self.gmail,
             mcp=self.mcp,
             teams=self.teams,
@@ -114,43 +132,82 @@ class Container(Assistant):
             **{f.name: getattr(self, f.name) for f in fields(Assistant)},
         )
 
-    def workspace(self, email: str) -> Workspace:
+    async def single_user(self) -> Workspace:
+        await asyncio.to_thread(self.read_connections)
+        return self.shared_workspace()
+
+    async def person(self, user_id: str) -> Identity | None:
+        """Whom a sign-in cookie names, as the ERP last knew them. May wait for the database."""
+        user = await asyncio.to_thread(self.vault.identity, user_id)
+        if user and user.ready:
+            await asyncio.to_thread(self.read_connections, user_id)
+            user = await self.still_employed(user)
+        return user
+
+    async def confirm(
+        self, state: str, code: str, login: Login | None, user: Identity | None
+    ) -> Identity:
+        """Finishes an ERP sign-in. It is kept only if it is the right person's."""
+        attempt = await asyncio.to_thread(self.erp_sign_in.finish, state, code)
+        try:
+            employee = await self.erp_sign_in.employee(attempt)
+            user = await asyncio.to_thread(self.confirm_identity, employee, login, user)
+        except Exception:
+            await asyncio.to_thread(attempt.oauth.sign_out)
+            raise
+        store = user_store(self.settings, self.vault, user.id)
+        await asyncio.to_thread(self.erp_sign_in.keep, attempt, store)
+        await self._resume_jobs(user.id)
+        return user
+
+    async def _resume_jobs(self, user_id: str) -> None:
+        """Those that stopped because the ERP could not confirm their owner."""
+        try:
+            jobs = self.workspace(user_id).jobs
+            for job in await jobs.running() if jobs.configured else []:
+                await self.scheduler.start(job)
+        except Exception as error:  # they start again with the app
+            logging.getLogger("assistant").info("Jobs were not resumed: %s", error)
+
+    def workspace(self, user_id: str) -> Workspace:
         # Cached because sign-ins in progress are held in these objects. The page asks for several
         # things at once, and two copies would renew the same sign-in against each other.
+        user = self.vault.identity(user_id)
+        if user is None:
+            raise DomainError("That user does not exist.")
         with self._building:
-            if email not in self._workspaces:
-                self._workspaces[email] = self._build_workspace(email)
-            return self._workspaces[email]
+            kept = self._workspaces.get(user_id)
+            if kept is None or _known_as(kept.identity) != _known_as(user):
+                kept = self._workspaces[user_id] = self._build_workspace(user)
+            return kept
 
-    def teams_owner(self) -> str:
-        return (self.records.load("teams_owner") or {}).get("email", "")
-
-    async def claim_teams(self, workspace: Workspace) -> None:
-        owner = self.teams_owner()
-        if owner == workspace.email:
-            return
-        if owner:
-            raise DomainError("Teams is already connected by another user of this computer.")
-        self.records.save("teams_owner", {"email": workspace.email})
-        if "teams" in workspace.mcp.configured:
-            await workspace.teams.logout()  # never inherit an earlier sign-in
-
-    def release_teams(self) -> None:
-        self.records.delete("teams_owner")
-
-    def _build_workspace(self, email: str) -> Workspace:
-        store = DbTokenStore(self.database, self.settings.data_dir, email)
+    def _build_workspace(self, user: Identity) -> Workspace:
+        store = user_store(self.settings, self.vault, user.id)
         settings = self.settings.model_copy(update={"erp_mcp_token": "", "erp_mcp_command": ""})
-        config = UserConnectionConfig(self.settings, self.store)
+        config = UserConnectionConfig(self.settings, self.store, store)
         gmail = Gmail(settings, config, store)
         erp_oauth = ErpOAuth(store, settings.erp_redirect_uri)
-        mcp = UserMcpSources(settings, config, erp_oauth, lambda: self.teams_owner() == email)
+        mcp = UserMcpSources(settings, config, erp_oauth, store, user.id)
         outlook = Outlook(self.microsoft, store)
+        find = FindPeople(self.org, self.request_store, self.jev)
+        zone = ZoneInfo(settings.timezone)
+        ask_people = AskPeople(
+            user, find, self.request_store, self.network, lambda: datetime.now(zone)
+        )
         assistant = build_assistant(
-            settings, self.postgres, self.scheduler, self.jev, email, gmail, mcp, outlook
+            settings,
+            self.postgres,
+            self.scheduler,
+            self.jev,
+            KnowledgeKeys(self.store),
+            user.id,
+            gmail,
+            mcp,
+            outlook,
+            ask_people,
         )
         return Workspace(
-            email=email,
+            identity=user,
             gmail=gmail,
             mcp=mcp,
             teams=TeamsAuth(mcp),
@@ -160,12 +217,35 @@ class Container(Assistant):
             **vars(assistant),
         )
 
-    def jobs_of(self, owner: str) -> RunJobs | None:
-        """For work in the background. Jobs from the other mode wait until it is back."""
-        single = owner == self.settings.owner
+    def read_connections(self, user_id: str = "") -> None:
+        """Waits for the database here, in a thread, so that later uses do not hold up others."""
+        try:
+            if self.vault.configured:
+                self.vault.rows(APP)
+            if user_id:
+                self.vault.rows(user_id)
+        except DomainError:
+            pass  # said where a connection is needed
+
+    async def jobs_of(self, owner: str) -> RunJobs | None:
+        """For work in the background. Jobs from the other mode wait until it is back, and those
+        of someone who may not use the app at the moment wait until they may."""
+        single = owner == SINGLE_USER.id
         if self.settings.onboarding_enabled:
-            return None if single else self.workspace(owner).run_jobs
+            if single:
+                return None
+            user = await self.person(owner)
+            return self.workspace(owner).run_jobs if user and user.ready else None
+        await asyncio.to_thread(self.read_connections)
         return self.run_jobs if single else None
+
+
+def _known_as(user: Identity) -> tuple[str, str]:
+    return user.email, user.name
+
+
+def user_store(settings: Settings, vault: Vault, owner: str) -> VaultTokenStore:
+    return VaultTokenStore(vault, settings.data_dir, settings.encryption_key, owner)
 
 
 def build_assistant(
@@ -173,17 +253,20 @@ def build_assistant(
     postgres: Postgres,
     scheduler: Scheduler,
     jev: JevRouter,
-    owner: str,
+    keys: KnowledgeKeys,
+    user_id: str,
     gmail: Gmail,
     mcp: McpSources,
     outlook: Outlook | None = None,
+    ask_people: AskPeople | None = None,
 ) -> Assistant:
-    memories = PostgresMemories(postgres, owner, partial(embed, settings))
-    conversations = PostgresConversations(postgres, owner)
-    actions = PostgresActions(postgres, owner)
-    jobs = PostgresJobs(postgres, owner)
+    cipher = keys.of(user_id)
+    memories = PostgresMemories(postgres, user_id, partial(embed, settings), cipher)
+    conversations = PostgresConversations(postgres, user_id, cipher)
+    actions = PostgresActions(postgres, user_id)
+    jobs = PostgresJobs(postgres, user_id, cipher)
     zone = ZoneInfo(settings.timezone)
-    agent = LangGraphAgent(settings, gmail, mcp, jev, memories, outlook)
+    agent = LangGraphAgent(settings, gmail, mcp, jev, memories, outlook, ask_people, user_id)
     ask_agent = AskAgent(agent, conversations, actions, jobs)
     return Assistant(
         memories=memories,
@@ -192,7 +275,9 @@ def build_assistant(
         jobs=jobs,
         ask_agent=ask_agent,
         decide_actions=DecideActions(actions, ErpActionRunner(mcp)),
-        manage_jobs=ManageJobs(jobs, scheduler, lambda: datetime.now(zone)),
+        manage_jobs=ManageJobs(
+            jobs, scheduler, lambda: datetime.now(zone), ask_people and ask_people.withdraw
+        ),
         run_jobs=RunJobs(
             jobs,
             TeamsMessenger(mcp),
@@ -201,39 +286,52 @@ def build_assistant(
             ask_agent,
             conversations,
             zone,
+            ask_people and ask_people.ask_owner,
+            ask_people and ask_people.withdraw,
         ),
     )
 
 
 def build_container(settings: Settings | None = None) -> Container:
     settings = settings or Settings()
-    store = TokenStore(settings.data_dir)
+    vault = Vault(settings.database_url)
+    if vault.configured:
+        store = user_store(settings, vault, APP)
+    else:
+        store = TokenStore(settings.data_dir, settings.encryption_key)
     config = ConnectionConfig(settings, store)
     jev = JevRouter(settings.typesafe_api_key, settings.jev_model)
     gmail = Gmail(settings, config, store)
     erp_oauth = ErpOAuth(store, settings.erp_redirect_uri)
     mcp = McpSources(settings, config, erp_oauth)
     microsoft = MicrosoftClient(settings)
-    database = Database(settings.data_dir / "app.db")
-    request_store = SqliteRequestStore(database)
     postgres = Postgres(settings.database_url)
-    registry = PostgresJobRegistry(postgres)
+    keys = KnowledgeKeys(store)
+    request_store = PostgresRequests(postgres, keys)
+    org = FileDirectory(settings.org_file)
+    passes = Passes(store)
+    bots = Bots(settings, jev, lambda user_id: container.workspace(user_id))
+    registry = PostgresJobRegistry(postgres, keys)
     # The scheduler finds each job's owner in the container, which is made after it.
     everyones = RunEveryonesJobs(registry, lambda owner: container.jobs_of(owner))
     scheduler = Scheduler(settings, registry, everyones)
-    assistant = build_assistant(settings, postgres, scheduler, jev, settings.owner, gmail, mcp)
+    assistant = build_assistant(
+        settings, postgres, scheduler, jev, keys, SINGLE_USER.id, gmail, mcp
+    )
     container = Container(
         settings=settings,
         store=store,
-        database=database,
+        vault=vault,
         postgres=postgres,
         scheduler=scheduler,
-        records=DbTokenStore(database, settings.data_dir),
         config=config,
         sessions=Sessions(store),
         login=GoogleLogin(settings, config),
         microsoft=microsoft,
         microsoft_login=MicrosoftLogin(microsoft),
+        erp_sign_in=ErpSignIn(settings, UserConnectionConfig(settings, store, store), store),
+        confirm_identity=ConfirmIdentity(vault),
+        still_employed=StillEmployed(vault, lambda user_id: container.workspace(user_id)),
         jev=jev,
         gmail=gmail,
         erp_oauth=erp_oauth,
@@ -241,7 +339,11 @@ def build_container(settings: Settings | None = None) -> Container:
         teams=TeamsAuth(mcp),
         request_store=request_store,
         feedback=FeedbackLog(settings.data_dir),
-        bot_requests=BotRequests(SampleDirectory(), request_store),
+        org=org,
+        profiles=Profiles(request_store),
+        passes=passes,
+        network=A2ANetwork(passes),
+        orchestrator=Orchestrator(org, request_store, bots),
         **vars(assistant),
     )
     return container

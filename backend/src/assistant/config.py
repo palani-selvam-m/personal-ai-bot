@@ -30,8 +30,12 @@ class Settings(BaseSettings):
 
     # PostgreSQL with pgvector. Without it, nothing is remembered.
     database_url: str = ""
-    # Whose memory, chats and jobs these are while onboarding is off. With it on: the email.
-    owner: str = "local"
+    # Encrypts the connections, knowledge and chats kept there. Losing it loses them.
+    # Without it: the key in data/secret.key.
+    encryption_key: str = ""
+
+    # Who works for whom, for asking other people's assistants. See org.example.json.
+    org_file: Path | None = BACKEND_DIR / "org.json"
 
     # Follow-ups. Without an address, a small Temporal server is started inside the app.
     timezone: str = "Asia/Kolkata"

@@ -1,0 +1,204 @@
+"""One person's bot answering someone else: it can only read, and only what was agreed.
+
+What it may use is decided by what it is given here. It gets no memory, no other people's bots,
+and none of the sources that were not agreed, so nothing in the question can talk it into more.
+"""
+
+import asyncio
+import re
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from typing import Any
+
+from langchain_core.tools import BaseTool, StructuredTool
+
+from assistant.application.ports.requests import BotAnswer
+from assistant.config import Settings
+from assistant.domain.policies.access import SOURCES, RequestType
+from assistant.infrastructure.agent.graph import LangGraphAgent
+from assistant.infrastructure.models.jev import JevRouter
+from assistant.infrastructure.sources.mcp import McpSources
+
+QUESTION = """{asker}, a colleague, asks about the work of {owner}, whose assistant you are. The
+user in your instructions is {owner}. Answer {asker} directly, about {owner} in the third person.
+Only answer the question, and leave out anything private or unrelated that you come across. Do not
+offer to do anything. If you cannot tell from your sources, say so.
+
+The question: {question}"""
+
+RECORDS = ("Task", "Project")
+# Enough to find the owner's tasks. An employee record also holds pay and private details.
+PERSON_FIELDS = {"name", "employee_name", "user_id", "status", "designation"}
+READS = {"get_current_user", "get_schema", "get_list", "count_docs", "get_doc"}
+ARGUMENTS = {
+    "get_current_user": set(),
+    "get_schema": {"doctype"},
+    "get_list": {"doctype", "filters", "or_filters", "fields", "order_by", "limit", "start"},
+    "count_docs": {"doctype", "filters", "or_filters", "group_by"},
+    "get_doc": {"doctype", "name"},
+}
+FIELD = re.compile(r"[a-z][a-z0-9_]*")
+ORDER = re.compile(r"[a-z][a-z0-9_]*( (asc|desc))?(, ?[a-z][a-z0-9_]*( (asc|desc))?)*", re.I)
+
+
+def refusal(tool: str, args: dict[str, Any]) -> str:
+    """Why this lookup is not allowed for someone else, or ""."""
+    args = {k: v for k, v in args.items() if v is not None}
+    if set(args) - ARGUMENTS[tool]:
+        return "That option is not available here."
+    if tool == "get_current_user":
+        return ""
+    doctype = args.get("doctype")
+    if doctype == "Employee" and tool == "get_list":
+        allowed = PERSON_FIELDS
+        if not args.get("fields"):
+            return f"Name the fields you need, from: {', '.join(sorted(allowed))}."
+    elif doctype in RECORDS:
+        allowed = None
+    else:
+        return f"Only these can be read here: {', '.join(RECORDS)}."
+    try:
+        # A name with a dot or a bracket would reach into other records.
+        named = _named(args.get("filters"), doctype) + _named(args.get("or_filters"), doctype)
+        named += args.get("fields") or []
+        named += [args["group_by"]] if args.get("group_by") else []
+        if any(not FIELD.fullmatch(f) for f in named if f != "*") or (allowed and "*" in named):
+            return "Use plain field names of this record only."
+        if allowed and set(named) - allowed:
+            return f"Only these fields can be read here: {', '.join(sorted(allowed))}."
+        order = args.get("order_by") or ""
+        if order and (not ORDER.fullmatch(order) or allowed):
+            return "Order by plain field names of this record only."
+    except (TypeError, ValueError, AttributeError):
+        return "Write filters as [field, operator, value]."
+    return ""
+
+
+def _named(filters: Any, doctype: str) -> list[str]:
+    """The fields that the filters look at."""
+    if not filters:
+        return []
+    if isinstance(filters, dict):
+        return list(filters)
+    if not isinstance(filters, list):
+        raise ValueError("not a list")
+    if not isinstance(filters[0], list):
+        filters = [filters]
+    fields = []
+    for item in filters:
+        if not isinstance(item, list):
+            raise ValueError("not a filter")
+        if len(item) == 4:
+            if item[0] != doctype:
+                raise ValueError("another record")
+            item = item[1:]
+        if len(item) != 3:
+            raise ValueError("not a filter")
+        fields.append(item[0])
+    return fields
+
+
+def _guarded(tool: BaseTool) -> BaseTool:
+    async def call(**args: Any) -> Any:
+        if problem := refusal(tool.name, args):
+            return f"Not allowed. {problem}"
+        return await tool.ainvoke({k: v for k, v in args.items() if v is not None})
+
+    return StructuredTool(
+        name=tool.name,
+        description=tool.description,
+        args_schema=tool.args_schema,
+        metadata=tool.metadata,
+        coroutine=call,
+        handle_tool_error=True,
+    )
+
+
+class AgreedSources:
+    """The person's connections, without those that were not agreed."""
+
+    def __init__(self, mcp: McpSources, agreed: set[str]) -> None:
+        self._mcp = mcp
+        self._agreed = agreed
+
+    @property
+    def configured(self) -> list[str]:
+        return [name for name in self._mcp.configured if name in self._agreed]
+
+    @asynccontextmanager
+    async def tools(self, source: str) -> AsyncIterator[list[BaseTool]]:
+        if source not in self._agreed:
+            raise PermissionError(f"{source} was not agreed.")
+        async with self._mcp.tools(source) as tools:
+            if source == "erp":
+                tools = [_guarded(t) for t in tools if t.name in READS]
+            yield tools
+
+
+class NoMail:
+    connected = False
+
+    def tools(self) -> list[BaseTool]:
+        return []
+
+
+class Bots:
+    """Everyone's bots, for the orchestrator. `workspace` gives one person's connections."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        jev: JevRouter,
+        workspace: Callable[[str], Any],
+    ) -> None:
+        self._settings = settings
+        self._jev = jev
+        self._workspace = workspace
+
+    async def connected(self, owner: str) -> set[str]:
+        # In a thread: it may have to read the owner's connections first.
+        return await asyncio.to_thread(self._connected, owner)
+
+    def _connected(self, owner: str) -> set[str]:
+        person = self._workspace(owner)
+        ready = {"erp": self._erp_ready(person), "teams": person.mcp.teams_signed_in}
+        found = {s for s in person.mcp.configured if ready[s]}
+        if person.gmail.connected:
+            found.add("gmail")
+        if person.outlook and person.outlook.connected:
+            found.add("outlook")
+        return found
+
+    @staticmethod
+    def _erp_ready(person: Any) -> bool:
+        erp = person.config.erp()
+        # Without an address it is a local program, which needs no sign-in.
+        return not erp["url"] or person.erp_oauth.signed_in(erp["url"])
+
+    async def useful(self, question: str, topics: list[RequestType]) -> list[RequestType]:
+        if not self._jev.configured:
+            return topics
+        try:
+            chosen = await self._jev.choose(question, [SOURCES[t][0] for t in topics])
+        except Exception:  # then the asker sees one choice too many
+            return topics
+        return [t for t in topics if SOURCES[t][0] in chosen]
+
+    async def answer(
+        self, owner: str, asker: str, name: str, question: str, sources: set[str]
+    ) -> BotAnswer:
+        person = await asyncio.to_thread(self._workspace, owner)
+        agent = LangGraphAgent(
+            self._settings,
+            person.gmail if "gmail" in sources else NoMail(),
+            AgreedSources(person.mcp, sources),
+            self._jev,
+            outlook=person.outlook if "outlook" in sources else None,
+        )
+        text = QUESTION.format(asker=asker, owner=name, question=question)
+        answer = await agent.ask(text, [])
+        # The warnings themselves can hold addresses and errors of the owner's connections.
+        warnings = ["Not everything could be checked."] if answer.warnings else []
+        if not answer.text.strip():
+            raise ConnectionError("The sources gave nothing.")
+        return BotAnswer(answer.text, warnings)

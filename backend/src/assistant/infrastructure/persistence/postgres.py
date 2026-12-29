@@ -6,7 +6,7 @@ starting the Teams process needs.
 
 import asyncio
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -17,13 +17,17 @@ from assistant.domain.errors import DomainError
 
 MIGRATIONS = Path(__file__).with_name("migrations")
 TIMEOUT = 5  # seconds
+ROLE = "tl_app"  # see 006_identity.sql
 RETRY_AFTER = 30  # seconds before trying again, so an outage does not slow down every question
 LOCAL = {"localhost", "127.0.0.1", "::1"}
 
+Step = Callable[[asyncpg.Connection], Awaitable[None]]
+
 
 class Postgres:
-    def __init__(self, url: str) -> None:
+    def __init__(self, url: str, pool_size: int = 5) -> None:
         self._url = url
+        self._pool_size = pool_size
         self._pool: asyncpg.Pool | None = None
         self._lock = asyncio.Lock()
         self._failed: tuple[float, DomainError] | None = None
@@ -34,23 +38,44 @@ class Postgres:
 
     def require(self) -> None:
         if not self._url:
-            raise DomainError("Set DATABASE_URL in .env to use memory.")
+            raise DomainError("Set DATABASE_URL in .env to use this.")
 
     @asynccontextmanager
-    async def connection(self) -> AsyncIterator[asyncpg.Connection]:
-        """A connection in a transaction. Failures come out as readable DomainErrors."""
+    async def connection(self, user_id: str) -> AsyncIterator[asyncpg.Connection]:
+        """For one person's own data. The database itself gives and takes only their rows,
+        whatever the statement says."""
+        if not user_id:
+            raise DomainError("It is not known whose data this is.")
+        async with self.system_connection() as connection:
+            await connection.execute(
+                "select set_config('role', $1, true), set_config('app.user_id', $2, true)",
+                ROLE,
+                user_id,
+            )
+            try:
+                yield connection
+            except asyncpg.InsufficientPrivilegeError as error:
+                raise DomainError("That is not yours, so it cannot be used.") from error
+
+    @asynccontextmanager
+    async def system_connection(self) -> AsyncIterator[asyncpg.Connection]:
+        """Reaches everyone's rows. Only for sign-in, connections, the follow-up timer, the
+        orchestrator and migrations: tests/unit/test_locks.py holds the list.
+
+        In a transaction. Failures come out as readable DomainErrors.
+        """
         self.require()
         try:
             pool = await self._open()
             async with pool.acquire(timeout=TIMEOUT) as connection, connection.transaction():
                 yield connection
-        except asyncpg.UndefinedTableError as error:
+        except (asyncpg.UndefinedTableError, asyncpg.UndefinedColumnError) as error:
             raise DomainError(
-                "The memory tables do not exist yet. "
+                "The database tables are missing or out of date. "
                 "Run: python -m assistant.interfaces.cli.migrate"
             ) from error
         except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError) as error:
-            raise DomainError(f"The memory database could not be used: {_reason(error)}") from error
+            raise DomainError(f"The database could not be used: {_reason(error)}") from error
 
     async def _open(self) -> asyncpg.Pool:
         async with self._lock:
@@ -62,7 +87,7 @@ class Postgres:
                 self._pool = await asyncpg.create_pool(
                     self._url,
                     min_size=1,
-                    max_size=5,
+                    max_size=self._pool_size,
                     timeout=TIMEOUT,
                     command_timeout=10,
                     # Supabase's transaction pooler does not support prepared statements.
@@ -71,16 +96,19 @@ class Postgres:
                 )
             except (asyncpg.PostgresError, OSError, TimeoutError, ValueError) as error:
                 failure = DomainError(
-                    f"The memory database could not be reached: {_reason(error)}"
+                    f"The database could not be reached: {_reason(error)}"
                 )
                 self._failed = time.monotonic(), failure
                 raise failure from error
             self._failed = None
             return self._pool
 
-    async def migrate(self) -> list[str]:
-        """Runs the migrations that have not run yet, all or none. Returns their names."""
-        async with self.connection() as connection:
+    async def migrate(self, then: Mapping[str, Step] | None = None) -> list[str]:
+        """Runs the migrations that have not run yet, all or none. Returns their names.
+
+        `then` has what must follow a migration and cannot be done in SQL, by its name.
+        """
+        async with self.system_connection() as connection:
             await connection.execute(
                 "create table if not exists schema_migrations (name text primary key);"
                 "alter table schema_migrations enable row level security;"
@@ -93,6 +121,8 @@ class Postgres:
                 await connection.execute(
                     "insert into schema_migrations (name) values ($1)", file.name
                 )
+                if then and file.name in then:
+                    await then[file.name](connection)
         return [file.name for file in new]
 
     async def close(self) -> None:

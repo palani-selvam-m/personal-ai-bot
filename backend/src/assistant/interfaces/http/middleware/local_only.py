@@ -1,6 +1,8 @@
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request
+from fastapi.responses import JSONResponse
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 LOCAL = {"localhost", "127.0.0.1", "::1"}
 
@@ -25,3 +27,16 @@ def is_local(request: Request) -> bool:
 def require_local(request: Request) -> None:
     if not is_local(request):
         raise HTTPException(403, "This is only available on the computer running the app.")
+
+
+class LocalOnly:
+    """The same for a part of the app that has no FastAPI routes."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and not is_local(Request(scope)):
+            await JSONResponse({"detail": "Not available here."}, 403)(scope, receive, send)
+            return
+        await self._app(scope, receive, send)

@@ -3,19 +3,35 @@ from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
 
+from assistant.domain.errors import DomainError
+
 
 class TokenStore:
-    """Encrypted token files in one folder: the app's own, or one user's."""
+    """Encrypted token files in one folder. With a database, `VaultTokenStore` replaces the files.
 
-    def __init__(self, data_dir: Path) -> None:
+    The key comes from ENCRYPTION_KEY, or else from a file made here.
+    """
+
+    def __init__(self, data_dir: Path, key: str = "") -> None:
         self._dir = data_dir
+        self._key = key.strip()
 
-    def _cipher(self) -> Fernet:
+    def key(self) -> bytes:
+        if self._key:
+            return self._key.encode()
         key_file = self._dir / "secret.key"
         if not key_file.exists():
             self._dir.mkdir(parents=True, exist_ok=True)
             key_file.write_bytes(Fernet.generate_key())
-        return Fernet(key_file.read_bytes())
+        return key_file.read_bytes()
+
+    def _cipher(self) -> Fernet:
+        try:
+            return Fernet(self.key())
+        except ValueError as error:
+            raise DomainError(
+                "ENCRYPTION_KEY is not valid. See README for how to make one."
+            ) from error
 
     def seal(self, text: str) -> str:
         return self._cipher().encrypt(text.encode()).decode()
@@ -26,6 +42,9 @@ class TokenStore:
         except (InvalidToken, UnicodeError):
             return None
 
+    def open(self, sealed: str) -> dict:
+        return json.loads(self._cipher().decrypt(sealed.encode()))
+
     def _path(self, name: str) -> Path:
         return self._dir / f"{name}.token"
 
@@ -33,7 +52,8 @@ class TokenStore:
         encrypted = self._cipher().encrypt(json.dumps(value).encode())
         self._path(name).write_bytes(encrypted)
 
-    def load(self, name: str) -> dict | None:
+    def load(self, name: str, fresh: bool = False) -> dict | None:
+        """`fresh`: not from what was read a moment ago. Used before a sign-in is renewed."""
         path = self._path(name)
         if not path.exists():
             return None

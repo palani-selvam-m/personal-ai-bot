@@ -1,0 +1,23 @@
+/* Loading, in the colours of the theme. */
+.loader { display: flex; flex-direction: column; gap: 0.5rem; color: var(--text-secondary); font-size: 0.85rem; }
+.loader-bar { position: relative; overflow: hidden; height: 5px; border-radius: 99px; background: var(--bg-subtle); }
+.loader-bar::before { content: ""; position: absolute; inset: 0 60% 0 0; border-radius: 99px;
+  background: linear-gradient(90deg, var(--brand-600), var(--brand-500)); animation: loader-run 1.3s ease-in-out infinite; }
+.approval > .loader { padding: 0.9rem 1rem; }
+.loader-card { display: flex; flex-direction: column; gap: 0.7rem; box-shadow: none; }
+.loader-card span, .loader-line { display: block; height: 10px; border-radius: 99px; background: linear-gradient(90deg,
+  var(--bg-subtle) 30%, var(--border-strong) 50%, var(--bg-subtle) 70%) 0 0 / 250% 100%; animation: loader-sweep 1.6s linear infinite; }
+.loader-card span:nth-child(1) { width: 38%; height: 14px; }
+.loader-card span:nth-child(3) { width: 70%; }
+.page-loader { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: 1.1rem; }
+.page-loader > svg { width: 64px; height: 64px; }
+.page-loader .loader { width: 220px; text-align: center; }
+
+.spinner { width: 14px; height: 14px; flex: none; border: 2px solid currentColor; border-right-color: transparent;
+  border-radius: 50%; animation: loader-turn 0.7s linear infinite; }
+button.busy:disabled { cursor: progress; opacity: 0.8; }
+button.busy > svg { display: none; } /* the spinner takes its place */
+
+@keyframes loader-run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@keyframes loader-sweep { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+@keyframes loader-turn { to { transform: rotate(1turn); } }

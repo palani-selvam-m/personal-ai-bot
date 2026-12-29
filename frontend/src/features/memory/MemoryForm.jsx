@@ -1,4 +1,6 @@
 import { useState } from "react";
+import Button from "../../shared/components/Button.jsx";
+import { useOnce } from "../../shared/utils/useOnce.js";
 import "./memory.css";
 
 export const KINDS = {
@@ -10,20 +12,16 @@ export const KINDS = {
 export default function MemoryForm({ memory, onSave, onCancel }) {
   const [form, setForm] = useState({ title: "", use_when: "", ...memory });
   const [error, setError] = useState("");
-  const [saving, setSaving] = useState(false);
   const playbook = form.kind === "playbook";
   const set = (name) => (event) => setForm({ ...form, [name]: event.target.value });
 
-  async function submit(event) {
-    event.preventDefault();
-    setSaving(true);
+  const [submit, saving] = useOnce(async () => {
     try {
       await onSave(form);
     } catch (e) {
       setError(e.message);
-      setSaving(false);
     }
-  }
+  });
 
   return (
     <form className="memory-form" onSubmit={submit}>
@@ -48,7 +46,7 @@ export default function MemoryForm({ memory, onSave, onCancel }) {
       {error && <p className="notice error">{error}</p>}
       <div className="end">
         <button type="button" onClick={onCancel}>Cancel</button>
-        <button className="primary" disabled={saving}>Save</button>
+        <Button className="primary" busy={saving}>Save</Button>
       </div>
     </form>
   );

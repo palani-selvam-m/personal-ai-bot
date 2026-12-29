@@ -1,9 +1,11 @@
 import { useState } from "react";
+import Button from "../../shared/components/Button.jsx";
 import { CloseIcon } from "../../shared/components/Icons.jsx";
 import Modal from "../../shared/components/Modal.jsx";
 import { RobotDrawing, RobotFace } from "../../shared/components/Robot.jsx";
 import { desktop } from "../../shared/utils/desktop.js";
 import { readPreference, savePreference } from "../../shared/utils/preferences.js";
+import { pause } from "../../shared/utils/useOnce.js";
 import "./desktop.css";
 
 // The robot is a Windows program, and there has to be an installer on the server.
@@ -60,10 +62,13 @@ export default function GetRobot({ onClose }) {
       </p>
       <div className="end">
         {started && <span className="muted" role="status">Downloading, about 110 MB. Then open the file.</span>}
-        <a className="button primary large" href="/api/auth/desktop/installer" download
-          onClick={() => setStarted(true)}>
+        <Button className="primary large" onClick={() => {
+          setStarted(true);
+          window.location.assign("/api/auth/desktop/installer"); // a download, so the page stays
+          return pause(15000);
+        }}>
           Download for Windows
-        </a>
+        </Button>
       </div>
     </Modal>
   );

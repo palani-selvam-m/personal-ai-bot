@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { apiGet, apiPost } from "../../shared/api/client.js";
+import Button from "../../shared/components/Button.jsx";
+import Loader from "../../shared/components/Loader.jsx";
 import "./approval.css";
 
 const RESULTS = {
@@ -39,7 +41,8 @@ export function ActionLine({ action, children }) {
 export default function ActionCard({ items = [], ids, version, onChange, extra }) {
   const [actions, setActions] = useState(items);
   const [chosen, setChosen] = useState(null); // what the user ticked; until then, the suggestion
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(""); // "confirm" or "dismiss" while that is being done
+  const [loaded, setLoaded] = useState(items.length > 0);
   const [error, setError] = useState("");
   const all = ids ?? items.map((a) => a.id);
   const query = all.map((id) => `ids=${id}`).join("&");
@@ -48,7 +51,11 @@ export default function ActionCard({ items = [], ids, version, onChange, extra }
   useEffect(() => {
     let current = true;
     apiGet(`/actions?${query}`)
-      .then((d) => current && setActions(d.items))
+      .then((d) => {
+        if (!current) return;
+        setActions(d.items);
+        setLoaded(true);
+      })
       .catch((e) => current && setError(e.message));
     return () => {
       current = false;
@@ -67,7 +74,7 @@ export default function ActionCard({ items = [], ids, version, onChange, extra }
   }
 
   async function decide(path, list) {
-    setBusy(true);
+    setBusy(path);
     setError("");
     try {
       const changed = await apiPost(`/actions/${path}`, { ids: list.map((a) => a.id) });
@@ -77,7 +84,7 @@ export default function ActionCard({ items = [], ids, version, onChange, extra }
     } catch (e) {
       setError(`${e.message} Check the ERP before you try again.`);
     } finally {
-      setBusy(false);
+      setBusy("");
       onChange();
     }
   }
@@ -91,6 +98,7 @@ export default function ActionCard({ items = [], ids, version, onChange, extra }
         )}
         {extra && <><span className="spacer" />{extra}</>}
       </header>
+      {!loaded && !error && <Loader label="Reading the suggestions" />}
       <ul>
         {actions.map((a) => (
           <li key={a.id}>
@@ -99,7 +107,7 @@ export default function ActionCard({ items = [], ids, version, onChange, extra }
                 <input
                   type="checkbox"
                   checked={isChosen(a)}
-                  disabled={busy}
+                  disabled={busy !== ""}
                   onChange={() => toggle(a)}
                 />
               )}
@@ -122,20 +130,21 @@ export default function ActionCard({ items = [], ids, version, onChange, extra }
           <span className="muted">
             {selected.length} of {waiting.length} selected. Nothing changes in the ERP before you confirm.
           </span>
-          <button disabled={busy} onClick={() => decide("dismiss", waiting)}>
+          <Button disabled={busy} busy={busy === "dismiss"} onClick={() => decide("dismiss", waiting)}>
             Dismiss
-          </button>
-          <button
+          </Button>
+          <Button
             className="primary"
+            busy={busy === "confirm"}
             disabled={busy || !selected.length}
             onClick={() => decide("confirm", selected)}
           >
-            {busy
+            {busy === "confirm"
               ? "Working…"
               : selected.length
                 ? `Confirm ${selected.length} ERP ${selected.length === 1 ? "change" : "changes"}`
                 : "Tick what to confirm"}
-          </button>
+          </Button>
         </footer>
       )}
     </section>

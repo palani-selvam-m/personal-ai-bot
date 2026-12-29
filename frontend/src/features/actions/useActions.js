@@ -4,6 +4,7 @@ import { apiGet } from "../../shared/api/client.js";
 // The latest changes that were suggested. `version` changes with every new one and decision.
 export function useActions(version) {
   const [items, setItems] = useState([]);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -14,11 +15,12 @@ export function useActions(version) {
         setItems(d.items);
         setError("");
       })
-      .catch((e) => current && setError(e.message));
+      .catch((e) => current && setError(e.message))
+      .finally(() => current && setLoaded(true));
     return () => {
       current = false;
     };
   }, [version]);
 
-  return { items, error };
+  return { items, error, loaded };
 }

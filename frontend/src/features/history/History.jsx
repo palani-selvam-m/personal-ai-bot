@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { apiDelete, apiGet } from "../../shared/api/client.js";
+import Button from "../../shared/components/Button.jsx";
 import { TrashIcon } from "../../shared/components/Icons.jsx";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -53,6 +54,13 @@ export default function History({ version, current, marked, onOpen, onNew }) {
   return (
     <section className="history" aria-label="Chats">
       {error && <p className="notice error">{error}</p>}
+      {!data && !error && (
+        <div className="history-loader" role="status" aria-label="Reading your chats">
+          {[80, 60, 72].map((width) => (
+            <span key={width} className="loader-line" style={{ width: `${width}%` }} />
+          ))}
+        </div>
+      )}
       {data?.configured && data.items.length === 0 && <p className="muted">No saved chats yet.</p>}
       {data && !data.configured && <p className="muted">Chats are not saved without a database.</p>}
       {grouped(data?.items ?? []).map(([name, chats], i) => (
@@ -66,7 +74,7 @@ export default function History({ version, current, marked, onOpen, onNew }) {
           <ul>
             {chats.map((c) => (
               <li key={c.id}>
-                <button
+                <Button
                   className="open-chat"
                   aria-current={c.id === current ? "true" : undefined}
                   title={`${c.title}\n${new Date(c.updated_at).toLocaleString()}`}
@@ -76,11 +84,11 @@ export default function History({ version, current, marked, onOpen, onNew }) {
                   {marked.has(c.id) && (
                     <span className="dot amber" role="img" aria-label="Something to look at" />
                   )}
-                </button>
-                <button className="tool-btn" aria-label={`Delete ${c.title}`} title="Delete"
+                </Button>
+                <Button className="tool-btn" aria-label={`Delete ${c.title}`} title="Delete"
                   onClick={() => remove(c)}>
                   <TrashIcon />
-                </button>
+                </Button>
               </li>
             ))}
           </ul>

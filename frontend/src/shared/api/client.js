@@ -12,14 +12,24 @@ async function request(path, options) {
   return response.status === 204 ? null : response.json();
 }
 
+// A change that is still on its way is not sent a second time: whoever asks again gets the same
+// reply. This holds for every button, also one that forgot to lock itself.
+const underway = new Map();
+function change(path, options) {
+  const key = `${options.method} ${path} ${options.body ?? ""}`;
+  if (!underway.has(key))
+    underway.set(key, request(path, options).finally(() => underway.delete(key)));
+  return underway.get(key);
+}
+
 export const apiGet = (path) => request(path);
-export const apiDelete = (path) => request(path, { method: "DELETE" });
+export const apiDelete = (path) => change(path, { method: "DELETE" });
 const json = (method, data) => ({
   method,
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(data),
 });
-const send = (method) => (path, data) => request(path, json(method, data));
+const send = (method) => (path, data) => change(path, json(method, data));
 
 export const apiPost = send("POST");
 export const apiPut = send("PUT");

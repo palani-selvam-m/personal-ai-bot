@@ -1,5 +1,6 @@
 import { apiDelete } from "../../shared/api/client.js";
 import { openTab } from "../../shared/utils/openTab.js";
+import Button from "../../shared/components/Button.jsx";
 import { PlugIcon } from "../../shared/components/Icons.jsx";
 
 const BASE = "/api/connections";
@@ -14,14 +15,14 @@ export default function MailCard({ source, name, status, run }) {
           : "Searches and reads mail. Sending is not possible."}
       </p>
       {status === "disconnected" && (
-        <button className="primary" onClick={() => openTab(`${BASE}/${source}/start`)}>
+        <Button className="primary" onClick={() => openTab(`${BASE}/${source}/start`)}>
           <PlugIcon /> Connect {name}
-        </button>
+        </Button>
       )}
       {status === "connected" && (
-        <button className="link danger" onClick={() => run(() => apiDelete(`/connections/${source}`))}>
+        <Button className="link danger" onClick={() => run(() => apiDelete(`/connections/${source}`))}>
           Disconnect
-        </button>
+        </Button>
       )}
     </div>
   );

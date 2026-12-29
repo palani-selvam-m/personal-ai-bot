@@ -43,8 +43,11 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
   const busy = useRef(false); // whether an answer is being written in the open chat
 
   // A chat gets a new version when messages were added to it from outside, which shows it afresh.
+  const wanted = useRef(""); // the chat clicked last: a slower one before it must not replace it
   const loadChat = useCallback(async (id) => {
+    wanted.current = id;
     const messages = await apiGet(`/conversations/${id}`);
+    if (wanted.current !== id) return;
     setChat({
       id,
       version: Date.now(),
@@ -85,6 +88,7 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
   }
 
   function startChat() {
+    wanted.current = "";
     setChat(newChat());
     show("chat");
   }

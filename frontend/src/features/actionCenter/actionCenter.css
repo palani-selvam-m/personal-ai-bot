@@ -9,6 +9,7 @@
 .question blockquote p { font-weight: 500; margin-bottom: 0.3rem; white-space: pre-wrap; }
 .choice { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-top: 0.8rem;
   border-top: 1px solid var(--border-subtle); font-size: 0.93rem; font-weight: 500; }
+.chosen { display: flex; align-items: center; gap: 0.6rem; }
 .nothing { text-align: center; padding: 2rem 1.5rem; }
 .nothing .muted { max-width: 30rem; margin: 0.35rem auto 0; line-height: 1.5; }
 .past > summary { display: flex; align-items: center; gap: 0.6rem; list-style: none; }

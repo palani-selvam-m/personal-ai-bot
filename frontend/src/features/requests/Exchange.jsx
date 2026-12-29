@@ -3,6 +3,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { apiGet } from "../../shared/api/client.js";
 import Initials from "../../shared/components/Initials.jsx";
+import Loader from "../../shared/components/Loader.jsx";
 import Modal from "../../shared/components/Modal.jsx";
 import { RobotFace } from "../../shared/components/Robot.jsx";
 import { MARKDOWN } from "../chat/Message.jsx";
@@ -27,7 +28,7 @@ export default function Exchange({ line, onClose }) {
     <Modal title="Conversation between assistants" onClose={onClose}>
       <p className="muted">{new Date(line.at).toLocaleString()}</p>
       {error && <p className="notice error" role="alert">{error}</p>}
-      {!texts && !error && <p className="muted" role="status">Loading…</p>}
+      {!texts && !error && <Loader label="Opening the conversation" />}
       {texts && (
         <>
           <section className="told">

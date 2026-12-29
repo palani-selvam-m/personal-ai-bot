@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { apiPost } from "../../shared/api/client.js";
 import BrandBar from "../../shared/components/BrandBar.jsx";
+import Button from "../../shared/components/Button.jsx";
 import Initials from "../../shared/components/Initials.jsx";
 import { RobotFace } from "../../shared/components/Robot.jsx";
 import { agentName } from "../../shared/utils/agentName.js";
@@ -44,7 +45,7 @@ export default function AllowPage({ me, link, look, onSignOut }) {
               <small>{me.email}</small>
             </span>
             {/* Signs this browser out; after the next sign-in this page is back. */}
-            <button className="link brand" onClick={onSignOut} disabled={busy}>Use another account</button>
+            <Button className="link brand" onClick={onSignOut} disabled={busy}>Use another account</Button>
           </div>
           <p className="muted">
             Only allow this if you have just pressed “Continue in browser” in the assistant.
@@ -52,7 +53,7 @@ export default function AllowPage({ me, link, look, onSignOut }) {
           {error && <p className="notice error" role="alert">{error}</p>}
           <div className="end">
             <button onClick={() => answer({ refused: 1 })} disabled={busy}>Not now</button>
-            <button className="primary" onClick={allow} disabled={busy}>Allow</button>
+            <Button className="primary" onClick={allow} busy={busy}>Allow</Button>
           </div>
         </div>
       </main>

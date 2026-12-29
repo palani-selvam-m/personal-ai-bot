@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { apiPost } from "../../shared/api/client.js";
+import Button from "../../shared/components/Button.jsx";
 import { HEADINGS, JobDetails, STATUS, when } from "./JobCard.jsx";
 
 const MESSAGE = {
@@ -27,7 +28,7 @@ export default function Followup({ job, onChange, onOpenChat }) {
     } catch (e) {
       setError(e.message);
     }
-    onChange();
+    await onChange();
   }
 
   async function seen(event) {
@@ -66,11 +67,11 @@ export default function Followup({ job, onChange, onOpenChat }) {
       </details>
       {error && <p className="notice error">{error}</p>}
       <div className="end">
-        {running && <button className="link danger" onClick={cancel}>Stop</button>}
+        {running && <Button className="link danger" onClick={cancel}>Stop</Button>}
         {job.conversation_id && (running || job.result) && (
-          <button className="link brand" onClick={() => onOpenChat(job.conversation_id)}>
+          <Button className="link brand" onClick={() => onOpenChat(job.conversation_id)}>
             Open in Chat →
-          </button>
+          </Button>
         )}
       </div>
     </li>

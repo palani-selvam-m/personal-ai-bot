@@ -1,15 +1,16 @@
 import { useEffect, useState } from "react";
 import { apiDelete, apiGet, apiPost } from "../../shared/api/client.js";
+import Button from "../../shared/components/Button.jsx";
 import {
   CheckIcon,
   CopyIcon,
   LogOutIcon,
   PlugIcon,
 } from "../../shared/components/Icons.jsx";
+import Loader from "../../shared/components/Loader.jsx";
 
 export default function TeamsCard({ status, email, run, reload }) {
   const [login, setLogin] = useState(null);
-  const [starting, setStarting] = useState(false);
   const [copied, setCopied] = useState(false);
   const pending = login?.state === "pending" && status !== "connected";
 
@@ -37,10 +38,8 @@ export default function TeamsCard({ status, email, run, reload }) {
   }, [pending, reload]);
 
   async function connect() {
-    setStarting(true);
     setCopied(false);
     await run(async () => setLogin(await apiPost("/connections/teams/login")));
-    setStarting(false);
   }
 
   if (status === "not_configured") {
@@ -51,12 +50,12 @@ export default function TeamsCard({ status, email, run, reload }) {
     return (
       <div className="source-line">
         <p className="muted">Reads chats. A message is only sent after your “Confirm and send”.</p>
-        <button
+        <Button
           className="link danger"
           onClick={() => run(() => apiDelete("/connections/teams")).then(() => setLogin(null))}
         >
           Disconnect
-        </button>
+        </Button>
       </div>
     );
   }
@@ -68,9 +67,9 @@ export default function TeamsCard({ status, email, run, reload }) {
           <p className="muted">
             For personal Microsoft accounts only.{email && " One user per computer for now."}
           </p>
-          <button className="primary" disabled={starting} onClick={connect}>
-            <PlugIcon /> {starting ? "Getting a code…" : "Connect personal Teams"}
-          </button>
+          <Button className="primary" onClick={connect}>
+            <PlugIcon /> Connect personal Teams
+          </Button>
         </div>
       )}
       {pending && (
@@ -88,7 +87,7 @@ export default function TeamsCard({ status, email, run, reload }) {
           <a className="button primary" href={login.url} target="_blank" rel="noreferrer">
             <LogOutIcon /> Open Microsoft sign-in
           </a>
-          <p className="muted" role="status">Waiting for you to approve…</p>
+          <Loader label="Waiting for you to approve" />
         </div>
       )}
       {login?.state === "failed" && <p className="notice error">{login.detail}</p>}

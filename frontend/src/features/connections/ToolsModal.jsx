@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { apiGet, apiPut } from "../../shared/api/client.js";
+import Button from "../../shared/components/Button.jsx";
 import { LockIcon } from "../../shared/components/Icons.jsx";
+import Loader from "../../shared/components/Loader.jsx";
 import Modal from "../../shared/components/Modal.jsx";
 
 // What the assistant may look up in a source. Only the ERP's list can be changed here, and a tool
@@ -36,7 +38,7 @@ export default function ToolsModal({ title, tools: known, editable, run, onClose
   return (
     <Modal title={title} onClose={onClose}>
       {error && <p className="notice error" role="alert">{error}</p>}
-      {!tools && !error && <p className="muted">Loading…</p>}
+      {!tools && !error && <Loader label="Reading the ERP's tools" />}
       {suggested && (
         <p className="notice">
           Nothing is allowed yet. These are suggestions, and they count once you save.
@@ -76,7 +78,7 @@ export default function ToolsModal({ title, tools: known, editable, run, onClose
       )}
       <div className="end">
         <button onClick={onClose}>{editable ? "Cancel" : "Close"}</button>
-        {editable && <button className="primary" disabled={!tools} onClick={save}>Save tools</button>}
+        {editable && <Button className="primary" disabled={!tools} onClick={save}>Save tools</Button>}
       </div>
     </Modal>
   );

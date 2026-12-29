@@ -1,24 +1,26 @@
 import { useState } from "react";
 import { apiPost } from "../../shared/api/client.js";
+import Button from "../../shared/components/Button.jsx";
 import Initials from "../../shared/components/Initials.jsx";
+import Loader from "../../shared/components/Loader.jsx";
 import { when } from "../jobs/JobCard.jsx";
 import { NAMES } from "./names.js";
 
 // One question from a colleague. The draft can be changed, and nobody gets it before Send.
 export default function Question({ item, run }) {
   const [edited, setEdited] = useState(null); // null: the draft as it was written
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(""); // "send" or "decline" while that is being done
   const text = edited ?? item.draft;
   const drafting = item.status === "drafting";
   const first = item.from.split(" ")[0];
 
   async function decide(send) {
-    setBusy(true);
+    setBusy(send ? "send" : "decline");
     await run(
       () => apiPost(`/requests/${item.id}`, { send, text: send ? text : "" }),
       send ? `Your reply was sent to ${item.from}.` : `You declined the question from ${item.from}.`,
     );
-    setBusy(false);
+    setBusy("");
   }
 
   return (
@@ -42,22 +44,26 @@ export default function Question({ item, run }) {
           Your assistant looks in: {item.topics.map((t) => NAMES[t] || t).join(", ")}
         </small>
       </blockquote>
+      {drafting && <Loader label="Your assistant is writing a draft" />}
       {item.note && <p className="notice">{item.note}</p>}
       <label className="labelled">
         Draft reply (editable, only this text is shared)
         <textarea
           rows={3}
           value={text}
-          disabled={busy}
-          placeholder={drafting ? "Your assistant is writing a draft…" : "Write your answer"}
+          disabled={busy !== ""}
+          placeholder={drafting ? "You can also write the answer yourself" : "Write your answer"}
           onChange={(e) => setEdited(e.target.value)}
         />
       </label>
       <div className="end">
-        <button className="large" disabled={busy} onClick={() => decide(false)}>Decline</button>
-        <button className="primary large" disabled={busy || !text.trim()} onClick={() => decide(true)}>
+        <Button className="large" disabled={busy} busy={busy === "decline"} onClick={() => decide(false)}>
+          Decline
+        </Button>
+        <Button className="primary large" busy={busy === "send"} disabled={busy || !text.trim()}
+          onClick={() => decide(true)}>
           Send reply to {first}
-        </button>
+        </Button>
       </div>
     </section>
   );

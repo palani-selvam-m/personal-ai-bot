@@ -16,4 +16,10 @@ def delete_task(task_id: str) -> str:
     return "deleted"
 
 
+@server.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def get_current_user() -> str:
+    """Who is signed in."""
+    return '{"status": "success", "data": {"full_name": "Jane Doe"}}'
+
+
 server.run()

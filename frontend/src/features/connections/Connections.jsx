@@ -5,20 +5,34 @@ import GmailCard from "./GmailCard.jsx";
 import MailCard from "./MailCard.jsx";
 import TeamsCard from "./TeamsCard.jsx";
 import { signInStarted } from "../../shared/utils/openTab.js";
+import {
+  AlertIcon,
+  CheckIcon,
+  ErpLogo,
+  GearIcon,
+  GmailLogo,
+  OutlookLogo,
+  PlugIcon,
+  RetryIcon,
+  TeamsLogo,
+  UserIcon,
+  WrenchIcon,
+} from "../../shared/components/Icons.jsx";
+import SectionToggle from "../../shared/components/SectionToggle.jsx";
 
 const SOURCES = {
-  gmail: { name: "Gmail", about: "Client mail and threads", icon: "M", Card: GmailCard },
-  mail: { name: "Mail", about: "Outlook or Gmail", icon: "M", Card: MailCard },
-  erp: { name: "ERP", about: "Projects and tasks", icon: "E", Card: ErpCard },
-  teams: { name: "Teams", about: "Chats and follow-ups", icon: "T", Card: TeamsCard },
+  gmail: { name: "Gmail", about: "Client mail and threads", Logo: GmailLogo, Card: GmailCard },
+  mail: { name: "Mail", about: "Outlook or Gmail", Logo: OutlookLogo, Card: MailCard },
+  erp: { name: "ERP", about: "Projects and tasks", Logo: ErpLogo, Card: ErpCard },
+  teams: { name: "Teams", about: "Chats and follow-ups", Logo: TeamsLogo, Card: TeamsCard },
 };
 
-const LABELS = {
-  connected: "Connected",
-  disconnected: "Not connected",
-  not_configured: "Set up needed",
-  error: "Error",
-  unavailable: "In use",
+const BADGES = {
+  connected: { label: "Connected", Icon: CheckIcon },
+  disconnected: { label: "Not connected", Icon: PlugIcon },
+  not_configured: { label: "Set up needed", Icon: GearIcon },
+  error: { label: "Error", Icon: AlertIcon },
+  unavailable: { label: "In use", Icon: UserIcon },
 };
 
 function ToolList({ tools }) {
@@ -27,7 +41,7 @@ function ToolList({ tools }) {
   return (
     <details className="tools">
       <summary>
-        Tools ({available} of {tools.length} available)
+        <WrenchIcon /> Tools ({available} of {tools.length} available)
       </summary>
       <ul>
         {tools.map((t) => (
@@ -41,7 +55,7 @@ function ToolList({ tools }) {
   );
 }
 
-export default function Connections({ email }) {
+export default function Connections({ email, onStatus }) {
   const [provider, setProvider] = useState("");
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -58,6 +72,10 @@ export default function Connections({ email }) {
     window.addEventListener("focus", onReturn);
     return () => window.removeEventListener("focus", onReturn);
   }, [load]);
+
+  useEffect(() => {
+    if (data) onStatus?.(data);
+  }, [data, onStatus]);
 
   // Run a change, show its error if any, then refresh the statuses.
   const run = useCallback(
@@ -89,9 +107,16 @@ export default function Connections({ email }) {
   return (
     <nav className="connections" aria-label="Connections">
       <div className="section-title">
-        <h2>Connections</h2>
-        <button className="link" onClick={() => run(async () => {})}>
-          Refresh
+        <SectionToggle name="connections">
+          <PlugIcon /> Connections
+        </SectionToggle>
+        <button
+          className="tool-btn"
+          onClick={() => run(async () => {})}
+          aria-label="Refresh"
+          title="Refresh"
+        >
+          <RetryIcon />
         </button>
       </div>
       {error && <p className="notice error">{error}</p>}
@@ -100,16 +125,28 @@ export default function Connections({ email }) {
         <p className="notice">Change connections on the computer running the app.</p>
       )}
       {data && cards(data.items).map((item) => {
-        const { name, about, icon, Card } = SOURCES[item.name];
+        const { name, about, Card, ...source } = SOURCES[item.name];
+        // The Mail card shows the logo of the provider picked on it.
+        const Logo = item.provider === "gmail" ? GmailLogo : source.Logo;
+        const badge = BADGES[item.status];
         return (
           <div key={item.name} className="card">
             <div className="card-head">
-              <span className={`icon ${item.name === "mail" ? "gmail" : item.name}`}>{icon}</span>
+              <span className="source-logo">
+                <Logo />
+              </span>
               <div className="card-title">
                 <strong>{name}</strong>
                 <small>{item.detail || about}</small>
               </div>
-              <span className={`badge ${item.status}`}>{LABELS[item.status]}</span>
+              <span
+                className={`badge state-badge ${item.status}`}
+                title={badge.label}
+                role="img"
+                aria-label={badge.label}
+              >
+                <badge.Icon />
+              </span>
             </div>
             <ToolList tools={item.tools} />
             {data.editable && item.status !== "unavailable" && (

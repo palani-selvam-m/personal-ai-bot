@@ -52,8 +52,16 @@ class AskRequest(BaseModel):
         }
 
 
+class Feedback(BaseModel):
+    rating: Literal["up", "down"]
+    tools_used: list[str] = Field(default=[], max_length=50)
+
+
 def as_dict(answer: Answer) -> dict:
-    return {**asdict(answer), "jobs": [jobs.as_dict(job) for job in answer.jobs]}
+    data = {**asdict(answer), "jobs": [jobs.as_dict(job) for job in answer.jobs]}
+    if not data["sources"]:
+        del data["sources"]  # nothing was fetched, so there is nothing to list
+    return data
 
 
 def as_line(event: AnswerEvent) -> str:
@@ -95,3 +103,7 @@ async def ask_stream(body: AskRequest, request: Request, user: CurrentUser) -> S
     return StreamingResponse(
         lines(), media_type="application/x-ndjson", headers={"Cache-Control": "no-cache"}
     )
+
+@router.post("/feedback", status_code=204)
+def feedback(body: Feedback, request: Request, user: CurrentUser) -> None:
+    request.app.state.container.feedback.add(body.rating, body.tools_used)

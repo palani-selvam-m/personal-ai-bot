@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
 import { apiPost } from "../../shared/api/client.js";
 import JobCard, { JobDetails, STATUS, when } from "./JobCard.jsx";
+import {
+  ClockIcon,
+} from "../../shared/components/Icons.jsx";
+import SectionToggle from "../../shared/components/SectionToggle.jsx";
 
 const MESSAGE = {
   sending: "Sending",
@@ -96,7 +100,9 @@ export default function Followups({ jobs, onOpenChat }) {
   return (
     <section className="panel" aria-label="Follow-ups">
       <div className="section-title">
-        <h2>Follow-ups</h2>
+        <SectionToggle name="followups">
+          <ClockIcon /> Follow-ups
+        </SectionToggle>
         {unseen > 0 && <span className="badge new">{unseen} new</span>}
       </div>
       {error && <p className="notice error">{error}</p>}

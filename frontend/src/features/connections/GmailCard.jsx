@@ -1,6 +1,12 @@
 import { useState } from "react";
 import { apiDelete, apiPut } from "../../shared/api/client.js";
 import { openTab } from "../../shared/utils/openTab.js";
+import {
+  CheckIcon,
+  GearIcon,
+  GmailLogo,
+  UnplugIcon,
+} from "../../shared/components/Icons.jsx";
 
 // Google redirects back to localhost, so sign in on the machine running the app.
 const GMAIL_START = "http://localhost:8000/api/connections/gmail/start";
@@ -22,19 +28,27 @@ export default function GmailCard({ status, run }) {
   return (
     <>
       {status === "disconnected" && (
-        <button className="primary" onClick={() => openTab(GMAIL_START)}>Sign in with Google</button>
+        <button className="primary button" onClick={() => openTab(GMAIL_START)}>
+          <GmailLogo /> Sign in with Google
+        </button>
       )}
       {status === "connected" && (
-        <button onClick={() => run(() => apiDelete("/connections/gmail"))}>Disconnect</button>
+        <button className="quiet" onClick={() => run(() => apiDelete("/connections/gmail"))}>
+          <UnplugIcon /> Disconnect
+        </button>
       )}
       <details open={status === "not_configured"}>
-        <summary>Google client settings</summary>
+        <summary>
+          <GearIcon /> Google client settings
+        </summary>
         <form onSubmit={save}>
           <input value={clientId} onChange={(e) => setClientId(e.target.value)}
             placeholder="Client ID" required />
           <input type="password" value={secret} onChange={(e) => setSecret(e.target.value)}
             placeholder="Client secret" autoComplete="off" required />
-          <button className="primary">Save</button>
+          <button className="primary">
+            <CheckIcon /> Save
+          </button>
         </form>
       </details>
     </>

@@ -2,6 +2,7 @@ from operator import add
 from typing import Annotated, Literal, TypedDict
 
 from assistant.domain.entities.action import Action
+from assistant.domain.entities.answer import Source
 from assistant.domain.entities.job import Job
 from assistant.domain.entities.memory import Memory, MemoryChange
 
@@ -42,6 +43,7 @@ class AgentState(TypedDict, total=False):
     findings: Annotated[list[Finding], add]
     tools_used: Annotated[list[str], add]
     warnings: Annotated[list[str], add]
+    sources: Annotated[list[Source], add]  # records fetched, for the user to open
     suggested: Annotated[list[Action], add]  # changes for the user to confirm; none is made
     jobs: Annotated[list[Job], add]  # for the user to start; none is
 

@@ -17,7 +17,7 @@ from assistant.config import Settings
 from assistant.domain.entities.action import Action
 from assistant.domain.entities.answer import Progress, TextDelta, TextReset
 from assistant.domain.entities.job import Job
-from assistant.infrastructure.agent import follow_up, suggest
+from assistant.infrastructure.agent import follow_up, sources, suggest
 from assistant.infrastructure.agent.specialists import SPECIALISTS, Call, Specialist
 from assistant.infrastructure.agent.state import (
     AgentState,
@@ -166,6 +166,7 @@ class SpecialistNode:
             "findings": [{**assignment, "text": str(reply["messages"][-1].text)}],
             "suggested": suggested,
             "jobs": jobs,
+            "sources": sources.collect(reply["messages"], getattr(self._mcp, "erp_url", "")),
             "tools_used": preloaded
             + [
                 call["name"]

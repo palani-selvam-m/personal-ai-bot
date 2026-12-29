@@ -1,4 +1,15 @@
 import { useCallback, useRef, useState } from "react";
+import {
+  BotIcon,
+  ChatIcon,
+  MoonIcon,
+  ShieldIcon,
+  SidebarIcon,
+  SunIcon,
+  TeamIcon,
+} from "../shared/components/Icons.jsx";
+import { useSidebar, useTheme } from "../shared/utils/useShell.js";
+import AccountMenu from "./AccountMenu.jsx";
 import Activity from "../features/actions/Activity.jsx";
 import Chat from "../features/chat/Chat.jsx";
 import Connections from "../features/connections/Connections.jsx";
@@ -32,6 +43,25 @@ export default function Assistant({ me, onSetup, onSignOut }) {
     });
   }, []);
   const busy = useRef(false); // whether an answer is being written in the open chat
+  const [theme, toggleTheme] = useTheme();
+  const [open, toggleSidebar, closeDrawer] = useSidebar();
+  const [status, setStatus] = useState(null); // of the connections
+  const userName = status?.user_name || "";
+  const connected = status?.items.filter((i) => i.status === "connected").map((i) => i.name);
+  // Which mail service to show: Outlook is offered to signed-in users only, and is
+  // their default, as on the Mail card.
+  const outlook = status?.items.find((i) => i.name === "outlook");
+  const gmailOn = connected?.includes("gmail");
+  const mail = outlook && (outlook.status === "connected" || !gmailOn) ? "outlook" : "gmail";
+  const themeLabel = theme === "dark" ? "Switch to light theme" : "Switch to dark theme";
+  const sidebarLabel = open ? "Hide sidebar" : "Show sidebar";
+
+  function startChat() {
+    setChat(newChat());
+    setPage("chat");
+    closeDrawer();
+  }
+
   const jobs = useJobs((job) => {
     onAnswer();
     onAction();
@@ -41,59 +71,99 @@ export default function Assistant({ me, onSetup, onSignOut }) {
   async function openChat(id) {
     await loadChat(id);
     setPage("chat");
+    closeDrawer();
   }
 
   return (
-    <div className="shell">
-      <aside className="sidebar">
-        <div className="brand">
-          <span className="logo">TL</span>
-          <div>
-            <h1>TL Agent</h1>
-            <p>{me.email || "Your work assistant"}</p>
+    <div className={`shell${open ? " sidebar-open" : ""}`}>
+      <aside className="sidebar" id="sidebar">
+        <div className="sidebar-inner">
+          <div className="brand">
+            <span className="logo">
+              <BotIcon />
+            </span>
+            <div>
+              <h1>TL Agent</h1>
+              <p>Your work assistant</p>
+            </div>
           </div>
+          <History version={answers} current={chat.id} onOpen={openChat} onNew={startChat} />
+          <Followups
+            jobs={jobs}
+            onOpenChat={(id) => openChat(id).catch((e) => window.alert(e.message))}
+          />
+          <Activity version={actions} onChange={onAction} />
+          <Memory version={memories} onChange={onMemory} />
+          <Connections email={me.email} onStatus={setStatus} />
+          <p className="footnote">
+            <ShieldIcon /> Changes and sends nothing without your approval.
+          </p>
         </div>
-        {me.enabled && (
-          <div className="row">
-            <button onClick={() => setPage(page === "chat" ? "requests" : "chat")}>
-              {page === "chat" ? "Requests" : "Chat"}
-            </button>
-            <button onClick={onSetup}>Setup</button>
-            <button onClick={onSignOut}>Sign out</button>
-          </div>
-        )}
-        <History
-          version={answers}
-          current={chat.id}
-          onOpen={openChat}
-          onNew={() => {
-            setChat(newChat());
-            setPage("chat");
-          }}
-        />
-        <Followups
-          jobs={jobs}
-          onOpenChat={(id) => openChat(id).catch((e) => window.alert(e.message))}
-        />
-        <Activity version={actions} onChange={onAction} />
-        <Memory version={memories} onChange={onMemory} />
-        <Connections email={me.email} />
-        <p className="footnote">Changes and sends nothing without your approval. Answers can be wrong, so check the sources.</p>
       </aside>
-      {/* The chat stays mounted so that the conversation survives a visit to Requests. */}
-      <div className="page" hidden={page !== "chat"}>
-        <Chat
-          key={`${chat.id} ${chat.version ?? ""}`}
-          chat={chat}
-          onAnswer={onAnswer}
-          onMemory={onMemory}
-          actionsVersion={actions}
-          onAction={onAction}
-          jobs={jobs}
-          busyRef={busy}
-        />
+      <div className="backdrop" onClick={toggleSidebar} aria-hidden="true" />
+      <div className="workspace">
+        <header className="topbar">
+          <button
+            className="icon-button"
+            onClick={toggleSidebar}
+            aria-label={sidebarLabel}
+            aria-expanded={open}
+            aria-controls="sidebar"
+            title={sidebarLabel}
+          >
+            <SidebarIcon />
+          </button>
+          {/* The sidebar holds the name, so show it here while the sidebar is closed. */}
+          {!open && (
+            <div className="brand compact">
+              <span className="logo">
+                <BotIcon />
+              </span>
+              <strong>TL Agent</strong>
+            </div>
+          )}
+          <span className="spacer" />
+          {me.enabled && (
+            <button
+              className="top-link"
+              onClick={() => setPage(page === "chat" ? "requests" : "chat")}
+              aria-label={page === "chat" ? "Requests" : "Back to chat"}
+            >
+              {page === "chat" ? <TeamIcon /> : <ChatIcon />}
+              <span>{page === "chat" ? "Requests" : "Back to chat"}</span>
+            </button>
+          )}
+          <button
+            className="icon-button"
+            onClick={toggleTheme}
+            aria-label={themeLabel}
+            title={themeLabel}
+          >
+            {theme === "dark" ? <SunIcon /> : <MoonIcon />}
+          </button>
+          {(me.enabled || userName) && (
+            <AccountMenu email={me.email} name={userName} onSetup={onSetup} onSignOut={onSignOut} />
+          )}
+        </header>
+        {/* The chat stays mounted so that the conversation survives a visit to Requests. */}
+        <div className="page" hidden={page !== "chat"}>
+          <Chat
+            key={`${chat.id} ${chat.version ?? ""}`}
+            chat={chat}
+            onAnswer={onAnswer}
+            onMemory={onMemory}
+            actionsVersion={actions}
+            onAction={onAction}
+            jobs={jobs}
+            busyRef={busy}
+            userName={userName}
+            connected={connected}
+            mail={mail}
+            onNew={startChat}
+          />
+        </div>
+        {page === "requests" && <Requests />}
       </div>
-      {page === "requests" && <Requests />}
     </div>
   );
 }

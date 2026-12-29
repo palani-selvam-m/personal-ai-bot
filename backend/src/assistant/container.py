@@ -25,6 +25,7 @@ from assistant.infrastructure.org.sample_directory import SampleDirectory
 from assistant.infrastructure.persistence.actions import PostgresActions
 from assistant.infrastructure.persistence.conversations import PostgresConversations
 from assistant.infrastructure.persistence.database import Database, DbTokenStore
+from assistant.infrastructure.persistence.feedback import FeedbackLog
 from assistant.infrastructure.persistence.jobs import PostgresJobRegistry, PostgresJobs
 from assistant.infrastructure.persistence.memories import PostgresMemories
 from assistant.infrastructure.persistence.postgres import Postgres
@@ -95,6 +96,7 @@ class Container(Assistant):
     mcp: McpSources
     teams: TeamsAuth
     request_store: SqliteRequestStore
+    feedback: FeedbackLog
     # Pass a responder here when the bots are connected.
     bot_requests: BotRequests
     _workspaces: dict[str, Workspace] = field(default_factory=dict)
@@ -238,6 +240,7 @@ def build_container(settings: Settings | None = None) -> Container:
         mcp=mcp,
         teams=TeamsAuth(mcp),
         request_store=request_store,
+        feedback=FeedbackLog(settings.data_dir),
         bot_requests=BotRequests(SampleDirectory(), request_store),
         **vars(assistant),
     )

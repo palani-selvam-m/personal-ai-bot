@@ -12,6 +12,16 @@ class Message:
 
 
 @dataclass(frozen=True)
+class Source:
+    """A record the assistant fetched. Built from tool results, never by the model."""
+
+    kind: str  # "gmail", "outlook", "erp" or "teams"
+    title: str
+    detail: str = ""
+    url: str = ""
+
+
+@dataclass(frozen=True)
 class Answer:
     text: str
     tools_used: list[str] = field(default_factory=list)
@@ -20,6 +30,7 @@ class Answer:
     playbook: str = ""  # title of the taught procedure it followed
     actions: list[Action] = field(default_factory=list)  # suggested, for the user to confirm
     jobs: list[Job] = field(default_factory=list)  # prepared, for the user to start
+    sources: list[Source] = field(default_factory=list)  # records fetched for it
 
 
 # What happens on the way to an Answer. The Answer comes last and holds the full text.

@@ -45,10 +45,10 @@ export default function App() {
 
   return (
     <>
-      {error && <p className="notice error banner" role="alert">{error}</p>}
+      {error && !(me && !ready) && <p className="notice error banner" role="alert">{error}</p>}
       {!me && !error && <p className="muted banner">Loading…</p>}
       {me && !ready && (
-        <Setup email={me.email} onSignOut={signOut} onDone={finishSetup} />
+        <Setup email={me.email} error={error} onSignOut={signOut} onDone={finishSetup} />
       )}
       {ready && <Assistant me={me} onSetup={() => setDone(false)} onSignOut={signOut} />}
     </>

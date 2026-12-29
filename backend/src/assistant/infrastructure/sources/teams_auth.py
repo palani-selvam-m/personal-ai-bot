@@ -5,6 +5,7 @@ import json
 import time
 
 from assistant.domain.errors import DomainError
+from assistant.infrastructure.errors import explain
 from assistant.infrastructure.sources.mcp import McpSources
 
 POLL_SECONDS = 3
@@ -72,7 +73,7 @@ class TeamsAuth:
                         return
                 self._fail("The code expired. Start again.")
         except Exception as error:
-            self._fail(f"{type(error).__name__}: {error}")
+            self._fail(explain(error))
         finally:
             if not started.done():
                 started.set_result(None)

@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiDelete, apiGet, apiPost, apiPut } from "../../shared/api/client.js";
 import MemoryForm, { KINDS } from "./MemoryForm.jsx";
+import {
+  MemoryIcon,
+  PlusIcon,
+} from "../../shared/components/Icons.jsx";
+import SectionToggle from "../../shared/components/SectionToggle.jsx";
 
 // `version` changes whenever the chat taught the assistant something.
 export default function Memory({ version, onChange }) {
@@ -42,10 +47,12 @@ export default function Memory({ version, onChange }) {
   return (
     <section className="panel" aria-label="Memory">
       <div className="section-title">
-        <h2>Memory</h2>
+        <SectionToggle name="memory">
+          <MemoryIcon /> Memory
+        </SectionToggle>
         {data?.configured && (
           <button className="link" onClick={() => setEditing("new")}>
-            Add
+            <PlusIcon /> Add
           </button>
         )}
       </div>

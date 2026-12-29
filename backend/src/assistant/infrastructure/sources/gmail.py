@@ -3,6 +3,7 @@ import base64
 from datetime import datetime
 from functools import partial
 from threading import Lock
+from urllib.parse import quote
 
 import httplib2
 from google.auth.exceptions import RefreshError
@@ -176,25 +177,43 @@ class Gmail:
         # Keep the newest messages when a thread is long.
         return "\n\n---\n\n".join(parts)[-MAX_THREAD_CHARS:]
 
+    def _record(self, thread_id: str, headers: dict) -> dict:
+        account = self.account
+        user = f"?authuser={quote(account)}" if account else ""
+        return {
+            "title": headers.get("subject") or "(no subject)",
+            "detail": " · ".join(str(v) for v in (headers.get("from"), headers.get("date")) if v),
+            "url": f"https://mail.google.com/mail/{user}#all/{quote(thread_id)}",
+        }
+
     def tools(self) -> list[BaseTool]:
-        @tool
-        async def gmail_search(query: str, max_results: int = 10) -> list[dict] | str:
+        @tool(response_format="content_and_artifact")
+        async def gmail_search(query: str, max_results: int = 10):
             """Search the user's Gmail threads. `query` uses Gmail search syntax,
             for example `newer_than:7d`, `from:client.com` or `subject:invoice`."""
             try:
-                return await asyncio.to_thread(self._search, query, max_results)
+                found = await asyncio.to_thread(self._search, query, max_results)
             except Exception as error:
-                return f"Gmail search failed: {error}"
+                return f"Gmail search failed: {error}", []
+            return found, [self._record(m["thread_id"], m) for m in found]
 
-        @tool
-        async def gmail_read_thread(thread_id: str) -> str:
+        @tool(response_format="content_and_artifact")
+        async def gmail_read_thread(thread_id: str):
             """Read the text of one Gmail thread found by gmail_search."""
             try:
-                return await asyncio.to_thread(self._read, thread_id)
+                text = await asyncio.to_thread(self._read, thread_id)
             except Exception as error:
-                return f"Reading the thread failed: {error}"
+                return f"Reading the thread failed: {error}", []
+            return text, [self._record(thread_id, header_lines(text))]
 
         return [gmail_search, gmail_read_thread]
+
+
+def header_lines(text: str) -> dict:
+    """From, Date and Subject of the newest message in a thread's text."""
+    last = text.split("\n\n---\n\n")[-1]
+    found = (line.partition(": ") for line in last.splitlines()[:3])
+    return {name.lower(): value for name, _, value in found if value}
 
 
 def _headers(message: dict) -> dict:

@@ -1,6 +1,14 @@
 import { useState } from "react";
 import { apiDelete, apiGet, apiPost, apiPut } from "../../shared/api/client.js";
 import { openTab } from "../../shared/utils/openTab.js";
+import {
+  CheckIcon,
+  GearIcon,
+  LogOutIcon,
+  PlugIcon,
+  SlidersIcon,
+  TrashIcon,
+} from "../../shared/components/Icons.jsx";
 
 // The ERP redirects back to localhost, so sign in on the machine running the app.
 const ERP_START = "http://localhost:8000/api/connections/erp/start";
@@ -45,7 +53,7 @@ export default function ErpCard({ status, email, signedIn, savedUrl, run }) {
       {saved && (!signedIn || status === "error") && (
         <>
           <button className="primary" onClick={() => openTab(ERP_START)}>
-            {status === "error" ? "Reconnect to ERP" : "Connect to ERP"}
+            <PlugIcon /> {status === "error" ? "Reconnect to ERP" : "Connect to ERP"}
           </button>
           <p className="muted">
             If ERP shows its home page instead of coming back, close that tab and click again.
@@ -54,10 +62,12 @@ export default function ErpCard({ status, email, signedIn, savedUrl, run }) {
       )}
       {(signedIn || status === "connected") && (
         <div className="row">
-          <button onClick={loadTools}>Choose tools</button>
+          <button className="quiet" onClick={loadTools}>
+            <SlidersIcon /> Choose tools
+          </button>
           {signedIn && (
             <button onClick={() => run(() => apiPost("/connections/erp/signout", {}))}>
-              Sign out
+              <LogOutIcon /> Sign out
             </button>
           )}
         </div>
@@ -78,13 +88,17 @@ export default function ErpCard({ status, email, signedIn, savedUrl, run }) {
               </label>
             ))}
           </fieldset>
-          <button className="primary" onClick={saveTools}>Save tools</button>
+          <button className="primary" onClick={saveTools}>
+            <CheckIcon /> Save tools
+          </button>
         </>
       )}
       {/* Signed-in users share the server set by the person running the app. */}
       {(!email || !saved) && (
       <details open={!saved}>
-        <summary>Server settings</summary>
+        <summary>
+          <GearIcon /> Server settings
+        </summary>
         <form onSubmit={save}>
           <input type="url" value={url} onChange={(e) => setUrl(e.target.value)}
             placeholder="MCP URL" required />
@@ -93,10 +107,12 @@ export default function ErpCard({ status, email, signedIn, savedUrl, run }) {
             <input type="password" value={token} onChange={(e) => setToken(e.target.value)}
               placeholder="Token (only if not using Connect)" autoComplete="off" />
           )}
-          <button className="primary">Save</button>
+          <button className="primary">
+            <CheckIcon /> Save
+          </button>
           {saved && (
             <button type="button" onClick={() => run(() => apiDelete("/connections/erp"))}>
-              Remove server
+              <TrashIcon /> Remove server
             </button>
           )}
         </form>

@@ -8,6 +8,7 @@ import {
   CheckIcon,
   ClipboardIcon,
   MailIcon,
+  MicIcon,
   ReplyIcon,
   SearchIcon,
   SendIcon,
@@ -16,12 +17,15 @@ import {
 } from "../../shared/components/Icons.jsx";
 import PageLink from "../../shared/components/PageLink.jsx";
 import Robot, { RobotFace } from "../../shared/components/Robot.jsx";
+import { useSpeech } from "../../shared/utils/useSpeech.js";
 import ActionCard from "../actions/ActionCard.jsx";
 import ChatJobs from "../jobs/ChatJobs.jsx";
 import { RobotOffer } from "../desktop/GetRobot.jsx";
 import Learned from "../memory/Learned.jsx";
 import Message, { MARKDOWN } from "./Message.jsx";
 import "./chat.css";
+
+const LONGEST = 4000; // letters in a question
 
 const SUGGESTIONS = [
   { source: "mail", Icon: MailIcon, text: "Summarise my emails from the last 3 days" },
@@ -124,17 +128,31 @@ export default function Chat({
   const atEnd = useRef(true);
   const end = useRef(null);
   const input = useRef(null);
+  const typed = useRef(""); // what was in the box before the user began to speak
+  const speech = useSpeech((heard) =>
+    setQuestion([typed.current, heard].filter(Boolean).join(" ").slice(0, LONGEST)),
+  );
+  const speaking = speech.state !== "off";
 
   useEffect(() => () => running.current?.abort(), []);
   useEffect(() => onBusy(busy), [busy, onBusy]);
 
+  // Never listen on a page where the user can't see it.
+  const { cancel } = speech;
+  useEffect(() => {
+    if (!shown) cancel();
+  }, [shown, cancel]);
+
   // The box grows with the text, up to the max-height set in the CSS. It has no size while hidden.
+  // It only scrolls once it is full: a rounded height would otherwise show arrows beside one line.
   useLayoutEffect(() => {
     if (!shown) return;
     const box = input.current;
     box.style.height = "auto";
     box.style.height = `${box.scrollHeight}px`;
-  }, [question, shown]);
+    box.style.overflowY = box.scrollHeight > box.clientHeight + 2 ? "auto" : "hidden";
+    if (speaking) box.scrollTop = box.scrollHeight;
+  }, [question, shown, speaking]);
 
   useEffect(() => {
     if (messages.length) end.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -154,6 +172,7 @@ export default function Chat({
   async function send(text, before = messages) {
     text = text.trim();
     if (!text || busy) return;
+    speech.cancel();
     const history = before
       .filter((m) => !m.failed && !m.stopped)
       .slice(-10)
@@ -213,6 +232,7 @@ export default function Chat({
   }
 
   function edit(index) {
+    speech.cancel();
     setQuestion(messages[index].content);
     input.current.focus();
   }
@@ -222,6 +242,34 @@ export default function Chat({
     apiPost("/feedback", { rating, tools_used })
       .then(() => setMessages((all) => all.map((m, i) => (i === index ? { ...m, rating } : m))))
       .catch(() => {}); // the buttons stay available to try again
+  }
+
+  function speak() {
+    if (speaking) return speech.stop();
+    typed.current = question.trim();
+    speech.start();
+  }
+
+  // Ctrl+D speaks and stops, in place of the browser's bookmark, but only while the chat is shown.
+  useEffect(() => {
+    if (!shown || !speech.supported) return;
+    function onShortcut(event) {
+      const { ctrlKey, shiftKey, altKey, metaKey, repeat } = event;
+      if (event.key.toLowerCase() !== "d" || !ctrlKey || shiftKey || altKey || metaKey) return;
+      if (document.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      if (repeat) return; // the keys are held down
+      input.current.focus(); // so that Enter sends what was said
+      speak();
+    }
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  });
+
+  // Whoever types takes over, so that nothing heard later overwrites it.
+  function type(event) {
+    speech.cancel();
+    setQuestion(event.target.value);
   }
 
   function submit(event) {
@@ -318,18 +366,38 @@ export default function Chat({
         </div>
       </div>
       <form className="composer" onSubmit={submit}>
+        {speech.problem && <p className="speech-problem" role="alert">{speech.problem}</p>}
         <div className="composer-row">
           <textarea
             ref={input}
             value={question}
-            onChange={(e) => setQuestion(e.target.value)}
+            onChange={type}
             onKeyDown={onKeyDown}
-            placeholder="Ask about your projects, mail, or messages…"
+            placeholder={
+              speech.state === "listening"
+                ? "Listening…"
+                : speaking
+                  ? "Allow the microphone to speak…"
+                  : "Ask about your projects, mail, or messages…"
+            }
             aria-label="Your question"
             title="Shift+Enter adds a line"
-            maxLength={4000}
+            maxLength={LONGEST}
             rows={1}
           />
+          {speech.supported && (
+            <button
+              type="button"
+              className={`icon-button mic${speaking ? " on" : ""}`}
+              onClick={speak}
+              aria-pressed={speaking}
+              aria-label={speaking ? "Stop listening" : "Speak your question"}
+              aria-keyshortcuts="Control+D"
+              title={speaking ? "Stop listening (Ctrl+D)" : "Speak (Ctrl+D): your browser turns it into text"}
+            >
+              <MicIcon />
+            </button>
+          )}
           {/* Separate keys, so a click on Stop can never submit the form. */}
           {busy ? (
             <button key="stop" type="button" onClick={() => running.current?.abort()}>

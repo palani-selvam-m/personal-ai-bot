@@ -82,6 +82,14 @@
   line-height: 1.5; max-height: 180px; }
 .composer textarea:focus { box-shadow: none; }
 .composer button { min-height: 37px; }
+.composer .mic { border-color: transparent; background: none; color: var(--text-secondary); }
+.composer .mic:hover { background: var(--bg-subtle); }
+.composer .mic.on { background: var(--brand-600); color: #fff; animation: listen 1.6s ease-out infinite; }
+/* A long question scrolls with a slim bar, without the arrows of Windows. */
+.composer textarea::-webkit-scrollbar { width: 8px; }
+.composer textarea::-webkit-scrollbar-button { display: none; }
+.composer textarea::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 99px; }
+.speech-problem { margin: 0; padding: 0.6rem 1rem 0; font-size: 0.82rem; color: var(--bad-text); }
 .composer-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.75rem; padding: 0.5rem 1rem;
   border-top: 1px solid var(--border-subtle); font-size: 0.75rem; color: var(--text-muted); }
 .composer-foot .dot { margin-right: 0.35rem; }
@@ -89,6 +97,7 @@
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 @keyframes sweep { from { background-position: 100% 0; } to { background-position: -150% 0; } }
 @keyframes scan { 33% { transform: translate(3px, -2px) rotate(-12deg); } 66% { transform: translate(-2px, 2px) rotate(10deg); } }
+@keyframes listen { from { box-shadow: 0 0 0 0 var(--brand-500); } to { box-shadow: 0 0 0 9px transparent; } }
 @keyframes pulse { 50% { opacity: 0.45; } }
 
 @media (max-width: 760px) {

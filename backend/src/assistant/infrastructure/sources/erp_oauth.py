@@ -167,6 +167,9 @@ class ErpOAuth:
         with self._http() as http:
             response = http.post(server["token_endpoint"], data=data)
         body = _json(response)
+        if data["grant_type"] == "refresh_token" and body.get("error") == "invalid_grant":
+            self._store.delete("erp_token")  # so that the screen offers Connect again
+            raise DomainError("The ERP sign-in ended. Connect again.")
         if response.status_code != 200 or not body.get("access_token"):
             raise DomainError(f"ERP sign-in failed ({response.status_code}). Connect again.")
         self._store.save(

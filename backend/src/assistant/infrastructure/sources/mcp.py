@@ -1,3 +1,5 @@
+from collections.abc import Callable
+
 from langchain_core.tools import BaseTool
 from langchain_mcp_adapters.client import MultiServerMCPClient
 
@@ -59,3 +61,21 @@ class McpSources:
         for item in tools:
             item.handle_tool_error = True
         return tools
+
+
+class UserMcpSources(McpSources):
+    """One user's view. The local Teams MCP holds one account, so only its owner sees it."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        config: ConnectionConfig,
+        oauth: ErpOAuth,
+        owns_teams: Callable[[], bool],
+    ) -> None:
+        super().__init__(settings, config, oauth)
+        self._owns_teams = owns_teams
+
+    @property
+    def configured(self) -> list[str]:
+        return [name for name in super().configured if name != "teams" or self._owns_teams()]

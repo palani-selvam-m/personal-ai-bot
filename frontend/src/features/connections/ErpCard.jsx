@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { apiDelete, apiGet, apiPost, apiPut } from "../../shared/api/client.js";
+import { openTab } from "../../shared/utils/openTab.js";
 
 // The ERP redirects back to localhost, so sign in on the machine running the app.
 const ERP_START = "http://localhost:8000/api/connections/erp/start";
 
-export default function ErpCard({ status, signedIn, savedUrl, run }) {
+export default function ErpCard({ status, email, signedIn, savedUrl, run }) {
   const [url, setUrl] = useState(savedUrl);
   const [token, setToken] = useState("");
   const [tools, setTools] = useState(null);
@@ -41,8 +42,15 @@ export default function ErpCard({ status, signedIn, savedUrl, run }) {
 
   return (
     <>
-      {saved && !signedIn && (
-        <a className="button primary" href={ERP_START}>Connect to ERP</a>
+      {saved && (!signedIn || status === "error") && (
+        <>
+          <button className="primary" onClick={() => openTab(ERP_START)}>
+            {status === "error" ? "Reconnect to ERP" : "Connect to ERP"}
+          </button>
+          <p className="muted">
+            If ERP shows its home page instead of coming back, close that tab and click again.
+          </p>
+        </>
       )}
       {(signedIn || status === "connected") && (
         <div className="row">
@@ -72,13 +80,18 @@ export default function ErpCard({ status, signedIn, savedUrl, run }) {
           <button className="primary" onClick={saveTools}>Save tools</button>
         </>
       )}
+      {/* Signed-in users share the server set by the person running the app. */}
+      {(!email || !saved) && (
       <details open={!saved}>
         <summary>Server settings</summary>
         <form onSubmit={save}>
           <input type="url" value={url} onChange={(e) => setUrl(e.target.value)}
             placeholder="MCP URL" required />
-          <input type="password" value={token} onChange={(e) => setToken(e.target.value)}
-            placeholder="Token (only if not using Connect)" autoComplete="off" />
+          {/* A fixed token is one ERP account, so it is only for the single user. */}
+          {!email && (
+            <input type="password" value={token} onChange={(e) => setToken(e.target.value)}
+              placeholder="Token (only if not using Connect)" autoComplete="off" />
+          )}
           <button className="primary">Save</button>
           {saved && (
             <button type="button" onClick={() => run(() => apiDelete("/connections/erp"))}>
@@ -87,6 +100,7 @@ export default function ErpCard({ status, signedIn, savedUrl, run }) {
           )}
         </form>
       </details>
+      )}
     </>
   );
 }

@@ -1,11 +1,11 @@
 import json
 from pathlib import Path
 
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, InvalidToken
 
 
 class TokenStore:
-    """Encrypted token files for the single prototype user."""
+    """Encrypted token files in one folder: the app's own, or one user's."""
 
     def __init__(self, data_dir: Path) -> None:
         self._dir = data_dir
@@ -16,6 +16,15 @@ class TokenStore:
             self._dir.mkdir(parents=True, exist_ok=True)
             key_file.write_bytes(Fernet.generate_key())
         return Fernet(key_file.read_bytes())
+
+    def seal(self, text: str) -> str:
+        return self._cipher().encrypt(text.encode()).decode()
+
+    def unseal(self, sealed: str, max_age: int) -> str | None:
+        try:
+            return self._cipher().decrypt(sealed.encode(), ttl=max_age).decode()
+        except (InvalidToken, UnicodeError):
+            return None
 
     def _path(self, name: str) -> Path:
         return self._dir / f"{name}.token"

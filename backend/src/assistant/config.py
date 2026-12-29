@@ -19,11 +19,19 @@ class Settings(BaseSettings):
 
     frontend_origin: str = "http://localhost:5173"
     data_dir: Path = BACKEND_DIR / "data"
+    # Google sign-in, the setup page and per-user connections. Off: one user, no login.
+    onboarding_enabled: bool = False
 
     openai_api_key: str = ""
     openai_model: str = "gpt-6-luna"
     typesafe_api_key: str = ""
     jev_model: str = "jev-latest"
+
+    # Microsoft app registration, for office accounts. The tenant must be the company's own.
+    ms_tenant_id: str = ""
+    ms_client_id: str = ""
+    ms_client_secret: str = ""
+    ms_redirect_uri: str = "http://localhost:8000/api/connections/outlook/callback"
 
     google_client_id: str = ""
     google_client_secret: str = ""

@@ -134,6 +134,12 @@ async def save_sharing(body: Choice, request: Request, user: CurrentUser) -> Non
         await request.app.state.container.profiles.refresh(user.identity, user.mcp, now=True)
 
 
+@router.post("/{request_id}/draft", status_code=204)
+async def redraft(request_id: UUID, request: Request, user: CurrentUser) -> None:
+    """Has my assistant prepare the draft again. Nothing is sent."""
+    await request.app.state.container.orchestrator.redraft(user.identity.id, str(request_id))
+
+
 @router.post("/{request_id}", status_code=204)
 async def decide(request_id: UUID, body: Decision, request: Request, user: CurrentUser) -> None:
     await request.app.state.container.orchestrator.decide(

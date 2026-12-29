@@ -23,6 +23,8 @@ from assistant.domain.policies.access import (
 )
 from assistant.domain.policies.team_chart import Place
 
+NOBODY = "Nobody asked yet"
+
 
 @dataclass(frozen=True)
 class PeopleQuestion:
@@ -35,6 +37,7 @@ class Said:
     who: str
     question: str
     text: str
+    reached: bool = True  # whether their assistant got the question
 
 
 @dataclass(frozen=True)
@@ -76,32 +79,33 @@ class AskPeople:
                     found = await self._find(self._user.id, item.question, item.names)
                     warnings += found.warnings
                     if found.problem:
-                        said.append(Said("Nobody asked yet", item.question, found.problem))
+                        said.append(Said(NOBODY, item.question, found.problem, False))
                     todo += [(member, item.question) for member in found.people]
                 if len({m.user_id for m, _ in todo}) > MAX_PEOPLE:
                     problem = f"I can ask at most {MAX_PEOPLE} people for one message."
-                    return Asked([Said("Nobody asked yet", "", problem)], [], warnings)
+                    return Asked([Said(NOBODY, "", problem, False)], [], warnings)
                 if todo:
                     tell(f"Asking {_listed(dict.fromkeys(m.name for m, _ in todo))}")
                 replies = await asyncio.gather(*(self._ask(m, q) for m, q in todo))
         except TimeoutError:
             return Asked(said, [], [*warnings, "Asking the others took too long."])
         jobs = []
-        for (member, question), reply in zip(todo, replies, strict=True):
-            said.append(Said(member.name, question, _spoken(member, reply)))
+        for (member, question), (reply, reached) in zip(todo, replies, strict=True):
+            said.append(Said(member.name, question, _spoken(member, reply), reached))
             warnings += [f"{member.name}: {w}" for w in reply.warnings]
             if reply.can_ask:
                 jobs.append(self._card(member, question, reply.can_ask))
         return Asked(said, jobs, warnings)
 
-    async def _ask(self, member: Place, question: str) -> Reply:
+    async def _ask(self, member: Place, question: str) -> tuple[Reply, bool]:
+        """The reply, and whether the question reached their assistant."""
         try:
             profile = (await self._store.profiles([member.user_id])).get(member.user_id)
             if profile is None:
-                return Reply("failed", f"{member.name} does not use the assistant yet.")
-            return await self._network.ask(self._user.id, profile.bot_id, question)
+                return Reply("failed", f"{member.name} does not use the assistant yet."), False
+            return await self._network.ask(self._user.id, profile.bot_id, question), True
         except DomainError as error:
-            return Reply("failed", warnings=[str(error)])
+            return Reply("failed", warnings=[str(error)]), False
 
     def _card(self, member: Place, question: str, topics: list[RequestType]) -> Job:
         return Job(

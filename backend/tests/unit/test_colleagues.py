@@ -17,6 +17,7 @@ from assistant.application.use_cases.ask_people import Asked, PeopleQuestion, Sa
 from assistant.application.use_cases.manage_jobs import ManageJobs
 from assistant.application.use_cases.run_jobs import RunJobs
 from assistant.config import Settings
+from assistant.domain.entities.answer import Source
 from assistant.domain.entities.identity import SINGLE_USER, Identity
 from assistant.domain.entities.job import Colleague, Job
 from assistant.domain.policies.access import RequestType, Sharing
@@ -73,7 +74,7 @@ def agent(monkeypatch):
 
 
 def people_plan(*names, specialists=()):
-    question = {"question": "Is the banner approved?", "names": list(names)}
+    question = {"questions": ["Is the banner approved?"], "names": list(names)}
     return plan(*specialists).model_copy(
         update={"people": Plan(assignments=[], needs_followup=False, people=[question]).people}
     )
@@ -93,6 +94,26 @@ def test_one_colleagues_answer_is_passed_on_unchanged_with_its_card(agent):
         ["Eli: slow"],
     )
     assert agent.writer.sent is None
+    assert answer.sources == [
+        Source("colleague", "Asked Eli's assistant", "Is the banner approved?")
+    ]
+
+
+def test_only_questions_that_reached_someone_are_shown_as_asked(agent):
+    people = PretendPeople(Said("Eli", "Late?", "No answer.", False), ELI_SAID)
+    answer = asyncio.run(
+        agent(people, people_plan("Eli")).ask("Ask Eli", [], can_ask_people=True)
+    )
+    assert [s.detail for s in answer.sources] == ["Is the banner approved?"]
+
+
+def test_every_part_reaches_the_colleague_in_one_question(agent):
+    parts = ["What did Eli work on in December?", " ", " And the low hours on 28 December? " * 9]
+    planned = people_plan("Eli")
+    planned.people[0].questions = parts
+    people = PretendPeople(ELI_SAID)
+    asyncio.run(agent(people, planned).ask("Ask Eli", [], can_ask_people=True))
+    assert people.asked == [[PeopleQuestion(f"{parts[0]} {parts[2].strip()}", ["Eli"])]]
 
 
 def test_colleagues_and_own_records_are_combined(agent):
@@ -100,8 +121,10 @@ def test_colleagues_and_own_records_are_combined(agent):
     answer = asyncio.run(made.ask("status?", [], can_ask_people=True))
     assert answer.text == "Merged."
     findings = agent.writer.sent[-1]["content"]
-    assert "[Eli, asked to: Is the banner approved?]" in findings
-    assert "[task specialist, asked to: check task]" in findings
+    said = "[said by Eli's assistant, which was asked only: Is the banner approved?]"
+    assert said in findings
+    assert findings.count("gave no\nanswer") + findings.count("gave no answer") == 1  # only Eli
+    assert "[looked up for the user in the ERP, asked to: check task]" in findings
 
 
 @pytest.mark.parametrize("why", ["not local", "nobody below"])

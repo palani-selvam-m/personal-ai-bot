@@ -167,6 +167,15 @@ class PostgresRequests:
             seal(note),
         )
 
+    async def redraft(self, owner: str, request_id: str) -> BotRequest | None:
+        changed = await self._change(
+            "update bot_requests set status = 'drafting', draft = '', note = '' "
+            "where id = $2 and owner = $1 and status = 'pending' and expires_at >= now()",
+            owner,
+            UUID(request_id),
+        )
+        return await self.get(request_id) if changed else None
+
     async def decide(self, owner: str, request_id: str, status: Status, answer: str) -> bool:
         return await self._change(
             "update bot_requests set status = $3, answer = $4, question = '', draft = '', "

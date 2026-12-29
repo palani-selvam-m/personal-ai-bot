@@ -16,7 +16,7 @@ from assistant.application.use_cases.orchestrator import Orchestrator, request_i
 from assistant.config import Settings
 from assistant.container import build_container
 from assistant.domain.entities.identity import Identity
-from assistant.domain.errors import DomainError
+from assistant.domain.errors import Busy, DomainError
 from assistant.domain.policies.access import (
     MAX_PEOPLE,
     Outcome,
@@ -417,6 +417,64 @@ def test_without_a_draft_the_owner_can_still_answer(company):
         assert "write the answer yourself" in request.note
 
     asyncio.run(test())
+
+
+def test_a_draft_is_tried_again_by_itself_while_the_ai_is_busy(company, monkeypatch):
+    monkeypatch.setattr(orchestrator_module, "DRAFT_AGAIN", (0, 0))
+
+    async def test():
+        company.bots.fails = {ELI: [Busy("limit"), Busy("limit")]}
+        await waiting_question(company)
+        await drafted(company)
+        (request,) = company.store.requests.values()
+        assert (request.draft, request.note) == ("eli@x.com says: fine.", "")
+        assert len(company.bots.asked) == 3
+
+    asyncio.run(test())
+
+
+def test_no_new_draft_for_a_question_answered_meanwhile(company, monkeypatch):
+    monkeypatch.setattr(orchestrator_module, "DRAFT_AGAIN", (0.05,))
+
+    async def test():
+        company.bots.fails = {ELI: [Busy("limit")]}
+        await waiting_question(company)
+        await asyncio.sleep(0.01)
+        (request,) = company.store.requests.values()
+        assert request.status == "drafting"
+        await company.container.orchestrator.decide(ID[ELI], request.id, True, "Mine.")
+        await drafted(company)
+        assert len(company.bots.asked) == 1
+        assert company.store.requests[request.id].answer == "Mine."
+
+    asyncio.run(test())
+
+
+def test_only_the_owner_can_have_the_draft_written_again(company, monkeypatch):
+    monkeypatch.setattr(orchestrator_module, "DRAFT_AGAIN", ())
+
+    async def test():
+        company.bots.fails = {ELI: [Busy("limit")]}
+        await waiting_question(company)
+        await drafted(company)
+        (request,) = company.store.requests.values()
+        assert "at its limit" in request.note and request.draft == ""
+        address = f"/api/requests/{request.id}/draft"
+        redraft = company.container.orchestrator.redraft
+        for wrong in (KARTHIK, DEV):
+            with pytest.raises(DomainError):
+                await redraft(ID[wrong], request.id)
+        await redraft(ID[ELI], request.id)
+        with pytest.raises(DomainError):  # it is being written already
+            await redraft(ID[ELI], request.id)
+        await drafted(company)
+        kept = company.store.requests[request.id]
+        assert (kept.status, kept.draft) == ("pending", "eli@x.com says: fine.")
+        assert (await waiting_question(company)).text == ""  # nothing was sent
+        return address
+
+    address = asyncio.run(test())
+    assert company.browser().post(address).status_code == 401
 
 
 def test_a_draft_goes_on_after_a_restart(company):

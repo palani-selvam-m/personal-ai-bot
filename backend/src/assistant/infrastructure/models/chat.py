@@ -7,7 +7,7 @@ from langchain_core.rate_limiters import InMemoryRateLimiter
 from langchain_core.tools import BaseTool
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_google_genai.chat_models import GoogleGenerativeAIError, GoogleRateLimitError
-from openai import APIError
+from openai import APIError, RateLimitError
 
 from assistant.config import Settings
 from assistant.infrastructure.models import openai
@@ -19,6 +19,7 @@ FREE_PACE = InMemoryRateLimiter(
 )
 
 MODEL_ERRORS = (APIError, GoogleGenerativeAIError)
+LIMIT_REACHED = (RateLimitError, GoogleRateLimitError)
 
 
 def with_items(schema: Any) -> Any:

@@ -13,9 +13,12 @@ class Message:
 
 @dataclass(frozen=True)
 class Source:
-    """A record the assistant fetched. Built from tool results, never by the model."""
+    """A record the assistant fetched. Built from tool results, never by the model.
 
-    kind: str  # "gmail", "outlook", "erp" or "teams"
+    Of kind "colleague" it is a question that somebody else's assistant was asked, word for word.
+    """
+
+    kind: str  # "gmail", "outlook", "erp", "teams" or "colleague"
     title: str
     detail: str = ""
     url: str = ""

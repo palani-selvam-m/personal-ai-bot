@@ -1,7 +1,7 @@
 from operator import add
 from typing import Annotated, Literal, TypedDict
 
-from assistant.application.use_cases.ask_people import PeopleQuestion
+from assistant.application.use_cases.ask_people import NOBODY, PeopleQuestion
 from assistant.domain.entities.action import Action
 from assistant.domain.entities.answer import Source
 from assistant.domain.entities.job import Job
@@ -81,14 +81,34 @@ class SpecialistInput(TypedDict):
     is_answer: bool  # its finding will be the whole answer, so its text can be shown as it comes
 
 
+# Where each specialist looks, in words the user knows
+LOOKED_UP_IN = {"task": "the ERP", "communication": "mail and Teams"}
+
+
 def findings_text(findings: list[Finding]) -> str:
     return "\n\n".join(
-        f"[{_source(f['specialist'])}, asked to: {f['task']}]\n{f['text']}" for f in findings
+        f"[{_origin(f['specialist'], f['task'])}]\n{f['text']}{_silence(f['specialist'])}"
+        for f in findings
     )
 
 
-def _source(name: str) -> str:
-    return f"{name} specialist" if name in ("task", "communication") else name
+def _silence(name: str) -> str:
+    """Next to the reply itself, because silence is easily retold as "there is nothing"."""
+    if name in LOOKED_UP_IN or name == NOBODY:
+        return ""
+    return (
+        f"\n(End of what {name}'s assistant said. About anything else it was asked, it gave no "
+        'answer. That is not the same as "no" or "nothing new".)'
+    )
+
+
+def _origin(name: str, task: str) -> str:
+    """Whose words a finding is, so that nobody is credited with what they did not say."""
+    if place := LOOKED_UP_IN.get(name):
+        return f"looked up for the user in {place}, asked to: {task}"
+    if name == NOBODY:
+        return f"{name}, about: {task}"
+    return f"said by {name}'s assistant, which was asked only: {task}"
 
 
 def taught_text(memories: list[Memory]) -> str:

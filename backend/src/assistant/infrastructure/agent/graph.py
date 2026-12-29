@@ -11,8 +11,8 @@ from assistant.application.ports.memory import MemoryPort
 from assistant.application.use_cases.ask_people import AskPeople
 from assistant.config import Settings
 from assistant.domain.entities.answer import Answer, AnswerEvent, Message
-from assistant.domain.errors import DomainError
-from assistant.infrastructure.agent.nodes.colleagues import ColleaguesNode
+from assistant.domain.errors import Busy, DomainError
+from assistant.infrastructure.agent.nodes.colleagues import COLLEAGUE, ColleaguesNode
 from assistant.infrastructure.agent.nodes.recall import RecallNode
 from assistant.infrastructure.agent.nodes.remember import RememberNode
 from assistant.infrastructure.agent.nodes.route import RouteNode
@@ -21,7 +21,7 @@ from assistant.infrastructure.agent.nodes.supervise import SuperviseNode
 from assistant.infrastructure.agent.nodes.write import WriteNode
 from assistant.infrastructure.agent.sources import MAX_SOURCES
 from assistant.infrastructure.agent.state import AgentState
-from assistant.infrastructure.models.chat import MODEL_ERRORS, missing_key, problem
+from assistant.infrastructure.models.chat import LIMIT_REACHED, MODEL_ERRORS, missing_key, problem
 from assistant.infrastructure.models.jev import JevRouter
 from assistant.infrastructure.sources.gmail import Gmail
 from assistant.infrastructure.sources.mcp import McpSources
@@ -156,7 +156,10 @@ class LangGraphAgent:
                         state = part
         except MODEL_ERRORS as error:
             logging.getLogger("assistant").warning("The model failed: %s", type(error).__name__)
-            raise DomainError(problem(error)) from error
+            kind = Busy if isinstance(error, LIMIT_REACHED) else DomainError
+            raise kind(problem(error)) from error
+        # What others were asked comes first, so that a long list of records never cuts it off.
+        sources = sorted(state.get("sources", []), key=lambda s: s.kind != COLLEAGUE)
         yield Answer(
             text=state["text"],
             tools_used=list(dict.fromkeys(state["tools_used"])),
@@ -165,7 +168,7 @@ class LangGraphAgent:
             playbook=state["playbook"].title if state.get("playbook") else "",
             actions=state.get("suggested", []),
             jobs=state.get("jobs", []),
-            sources=list(dict.fromkeys(state.get("sources", [])))[:MAX_SOURCES],
+            sources=list(dict.fromkeys(sources))[:MAX_SOURCES],
         )
 
     async def _parts(self, state: AgentState) -> AsyncGenerator[tuple[str, Any], None]:

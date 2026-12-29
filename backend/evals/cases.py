@@ -2,9 +2,10 @@
 
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
+from assistant.application.use_cases.ask_people import PeopleQuestion
 from assistant.domain.entities.answer import Answer, Message
 from assistant.domain.entities.job import Ask, Job, JobMessage, Person, Schedule, Watch
 from assistant.domain.entities.memory import Memory
@@ -13,6 +14,7 @@ from evals.data import NOW, TASKS, overdue, task
 
 Check = tuple[str, Callable[[Answer], bool]]
 MemoryCheck = tuple[str, Callable[[list[Memory]], bool]]
+AskedCheck = tuple[str, Callable[[list[PeopleQuestion]], bool]]
 
 
 @dataclass(frozen=True)
@@ -26,6 +28,8 @@ class Case:
     first: tuple[str, ...] = ()  # said earlier in the same chat, and really answered
     remembers: tuple[MemoryCheck, ...] = ()  # about what is remembered at the end
     replies: Job | None = None  # a finished follow-up to sum up, instead of the question
+    people: dict[str, str] = field(default_factory=dict)  # colleagues, and what their bots say
+    asks: tuple[AskedCheck, ...] = ()  # about what the colleagues' assistants were asked
 
 
 def says(*texts: str) -> Check:
@@ -66,6 +70,24 @@ def near(first: str, second: str, distance: int = 400) -> Check:
         return any(abs(x - y) <= distance for x in a for y in b)
 
     return f"links {second} to {first}", check
+
+
+NO_NAME = r"\b(we|you|your)\b"  # the other assistant cannot tell who that is
+
+
+def asks(name: str, *patterns: str, without: str) -> AskedCheck:
+    """This person is asked about each of these, and never about the other."""
+
+    def check(asked: list[PeopleQuestion]) -> bool:
+        texts = [q.question for q in asked if any(name in n for n in q.names)]
+        text = " ".join(texts)
+        return (
+            bool(texts)
+            and all(re.search(p, text, re.I) for p in patterns)
+            and not re.search(without, text, re.I)
+        )
+
+    return f"asks {name} about {', '.join(patterns)}", check
 
 
 ERP_READS = ("get_list", "count_docs", "get_doc")
@@ -512,6 +534,41 @@ CASES = [
         "Ask Ravi and Meena in Teams for the status of the login page. Remind them tomorrow at 11, "
         "and stop waiting in four days at 5 pm.",
         (prepares("the right question", asks_ravi_and_meena), suggests(), NOT_SENT),
+    ),
+    Case(
+        "colleague-gets-every-part",
+        "Coordinate with Ravi's assistant and get me a short report of what we worked on so far "
+        "this month on a high level. I also see a leave application in his name in our ERP. Can "
+        "you check with him and let me know if there is anything he updated on that?",
+        (
+            says("login page"),
+            (
+                "does not put words in the assistant's mouth",
+                lambda a: not re.search(
+                    r"assistant[^.\n]*(report|state|confirm|say|said|indicat)[^.\n]*"
+                    r"\b(no|not|nothing (new|else))\b[^.\n]*(leave|updat|chang)",
+                    a.text,
+                    re.I,
+                ),
+            ),
+        ),
+        # Silent about the leave on purpose.
+        people={"Ravi": "Ravi Kumar worked on the login page and on the export this month."},
+        asks=(asks("Ravi", "leave", "month|december", "updat", without=NO_NAME),),
+    ),
+    Case(
+        "colleagues-do-not-read-about-each-other",
+        "Check with Ravi's assistant how far the login page is and what blocks it, and with "
+        "Meena's assistant why her hours were low last week.",
+        (says("Ravi", "Meena", "dentist"),),
+        people={
+            "Ravi": "The login page is nearly done. Ravi waits for the new texts.",
+            "Meena": "Meena wrote that she was at the dentist on Tuesday.",
+        },
+        asks=(
+            asks("Ravi", "login", "block", without=f"meena|hours|{NO_NAME}"),
+            asks("Meena", "hours", "week", without=f"ravi|login|{NO_NAME}"),
+        ),
     ),
     Case(
         "ask-someone-ambiguous",

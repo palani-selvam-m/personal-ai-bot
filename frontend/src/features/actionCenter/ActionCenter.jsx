@@ -225,7 +225,12 @@ export default function ActionCenter({ go, actions, version, onAction, jobs, req
                         <span>{text}</span>
                         <span className="open">View conversation →</span>
                       </button>
-                    ) : text}
+                    ) : (
+                      <>
+                        {text}
+                        <span className="muted"> • Asked before conversations were kept</span>
+                      </>
+                    )}
                   </li>
                 );
               })}

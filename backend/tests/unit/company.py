@@ -127,6 +127,13 @@ class Store:
     async def save_draft(self, request_id, draft, note):
         return self.change(request_id, ("drafting",), status="pending", draft=draft, note=note)
 
+    async def redraft(self, owner, request_id):
+        found = self.requests.get(request_id)
+        if not found or found.owner != owner:
+            return None
+        if self.change(request_id, ("pending",), status="drafting", draft="", note=""):
+            return self.requests[request_id]
+
     async def decide(self, owner, request_id, status, answer):
         found = self.requests.get(request_id)
         if not found or found.owner != owner:

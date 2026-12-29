@@ -535,6 +535,11 @@ def test_questions_between_people():
 
         assert await store.save_draft(ids[0], "Draft", "note")
         assert not await store.save_draft(ids[0], "Late draft", "")
+        assert await store.redraft(ID["dev"], ids[0]) is None
+        again = await store.redraft(ID["eli"], ids[0])
+        assert (again.status, again.draft, again.question) == ("drafting", "", "Late?")
+        assert await store.redraft(ID["eli"], ids[0]) is None  # being written already
+        assert await store.save_draft(ids[0], "New draft", "")
         assert not await store.decide(ID["dev"], ids[0], "answered", "x")
         assert await store.decide(ID["eli"], ids[0], "answered", "No.")
         assert not await store.decide(ID["eli"], ids[0], "rejected", "")

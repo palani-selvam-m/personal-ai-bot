@@ -6,11 +6,11 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 
 from assistant.domain.policies.actions import MAX_AT_ONCE
+from assistant.interfaces.http.middleware.access import require_trusted
 from assistant.interfaces.http.middleware.current_user import CurrentUser
-from assistant.interfaces.http.middleware.local_only import require_local
 
-# require_local also refuses requests that another website makes from this computer's browser.
-router = APIRouter(prefix="/actions", dependencies=[Depends(require_local)])
+# require_trusted also refuses requests that another website makes from this computer's browser.
+router = APIRouter(prefix="/actions", dependencies=[Depends(require_trusted)])
 Ids = Annotated[list[UUID], Field(min_length=1, max_length=MAX_AT_ONCE)]
 
 

@@ -82,6 +82,7 @@ MAX_TEXT = 4000
 QUESTION_TIME = timedelta(minutes=5)  # for everyone asked together
 ANSWER_TIME = timedelta(minutes=2)  # for one person's bot
 OWNER_TIME = timedelta(days=3)  # to decide on a question that waits
+KEEP_EXCHANGE = timedelta(days=30)  # what was asked and said, for the owner to read, like chats
 KEEP_ANSWER = timedelta(days=7)  # for the asker's bot to pick it up
 
 

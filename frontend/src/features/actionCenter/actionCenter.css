@@ -9,6 +9,7 @@
 .question blockquote p { font-weight: 500; margin-bottom: 0.3rem; white-space: pre-wrap; }
 .choice { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-top: 0.8rem;
   border-top: 1px solid var(--border-subtle); font-size: 0.93rem; font-weight: 500; }
+.chosen { display: flex; align-items: center; gap: 0.6rem; }
 .nothing { text-align: center; padding: 2rem 1.5rem; }
 .nothing .muted { max-width: 30rem; margin: 0.35rem auto 0; line-height: 1.5; }
 .past > summary { display: flex; align-items: center; gap: 0.6rem; list-style: none; }
@@ -19,6 +20,17 @@
 .past > :not(summary) { margin-top: 0.8rem; }
 .follows { list-style: none; margin: 0; padding: 0; }
 .follows > li { padding: 0.8rem 0; border-top: 1px solid var(--border-subtle); overflow-wrap: anywhere; font-size: 0.9rem; }
+.exchange { display: flex; align-items: center; justify-content: space-between; gap: 0.3rem 1rem; flex-wrap: wrap;
+  width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.exchange .open { font-size: 0.82rem; color: var(--brand-text); white-space: nowrap; }
+.exchange:hover .open { text-decoration: underline; }
+.told { display: flex; align-items: flex-start; gap: 0.7rem; }
+.told > div { flex: 1; min-width: 0; }
+.told blockquote, .told .message { margin: 0.3rem 0 0; }
+.told blockquote { padding: 0.85rem 1rem; border: 1px solid var(--border-subtle); border-radius: 12px;
+  background: var(--bg-elevated); white-space: pre-wrap; overflow-wrap: anywhere; }
+.decision { display: flex; flex-direction: column; gap: 0.2rem; padding: 0.7rem 1rem; font-size: 0.88rem;
+  border-left: 3px solid var(--brand-600); background: var(--bg-elevated); border-radius: 0 10px 10px 0; }
 .follow summary { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.8rem; list-style: none; }
 .follow summary::-webkit-details-marker { display: none; }
 .follow summary small { display: block; margin-top: 0.15rem; }

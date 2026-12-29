@@ -7,6 +7,7 @@ import { readLink } from "../features/desktop/link.js";
 import RobotWindow from "../features/desktop/RobotWindow.jsx";
 import Setup from "../features/setup/Setup.jsx";
 import { apiGet, apiPost, apiPut } from "../shared/api/client.js";
+import { PageLoader } from "../shared/components/Loader.jsx";
 import { agentName } from "../shared/utils/agentName.js";
 import { desktop } from "../shared/utils/desktop.js";
 import { useTheme } from "../shared/utils/useShell.js";
@@ -74,7 +75,7 @@ function Main() {
     return error ? (
       <p className="notice error banner" role="alert">{error}</p>
     ) : (
-      <p className="muted banner">Loading…</p>
+      <PageLoader label="Getting things ready" />
     );
   }
   const look = { theme, onTheme: setTheme };

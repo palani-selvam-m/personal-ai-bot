@@ -1,12 +1,16 @@
 import { useRef, useState } from "react";
 import { apiPut } from "../../shared/api/client.js";
+import Button from "../../shared/components/Button.jsx";
+import Loader from "../../shared/components/Loader.jsx";
 import PageLink from "../../shared/components/PageLink.jsx";
 import Tabs from "../../shared/components/Tabs.jsx";
 import ActionCard, { ActionLine } from "../actions/ActionCard.jsx";
 import Followup from "../jobs/Followup.jsx";
 import JobCard from "../jobs/JobCard.jsx";
+import Exchange from "../requests/Exchange.jsx";
 import Question from "../requests/Question.jsx";
 import { CHOICES, NAMES, OUTCOMES } from "../requests/names.js";
+import { useOnce } from "../../shared/utils/useOnce.js";
 import "./actionCenter.css";
 
 const AT_ONCE = 20; // one card can confirm this many at most
@@ -26,6 +30,26 @@ function cardsOf(actions) {
   );
 }
 
+function Choice({ request, choice, run }) {
+  const [save, saving] = useOnce((e) => {
+    const body = { request, choice: e.target.value };
+    return run(() => apiPut("/requests/sharing", body));
+  });
+  return (
+    <label className="choice">
+      {NAMES[request] || request}
+      <span className="chosen">
+        {saving && <span className="spinner" role="status" aria-label="Saving" />}
+        <select value={choice} disabled={saving} onChange={save}>
+          {Object.entries(CHOICES).map(([value, label]) => (
+            <option key={value} value={value}>{label}</option>
+          ))}
+        </select>
+      </span>
+    </label>
+  );
+}
+
 function Sharing({ sharing, run }) {
   return (
     <section className="card stack">
@@ -37,19 +61,7 @@ function Sharing({ sharing, run }) {
         </p>
       </div>
       {Object.entries(sharing).map(([request, choice]) => (
-        <label key={request} className="choice">
-          {NAMES[request] || request}
-          <select
-            value={choice}
-            onChange={(e) =>
-              run(() => apiPut("/requests/sharing", { request, choice: e.target.value }))
-            }
-          >
-            {Object.entries(CHOICES).map(([value, label]) => (
-              <option key={value} value={value}>{label}</option>
-            ))}
-          </select>
-        </label>
+        <Choice key={request} request={request} choice={choice} run={run} />
       ))}
     </section>
   );
@@ -71,6 +83,7 @@ export default function ActionCenter({ go, actions, version, onAction, jobs, req
   const [tab, setTab] = useState("all");
   const [failed, setFailed] = useState("");
   const [done, setDone] = useState("");
+  const [opened, setOpened] = useState(null); // a line of "Who asked about you"
   const seen = useRef(new Set()); // decided here just now: they stay, so that the result is seen
 
   const waitingActions = actions.items.filter((a) => a.status === "waiting");
@@ -99,7 +112,7 @@ export default function ActionCenter({ go, actions, version, onAction, jobs, req
   const openChat = (id) => onOpenChat(id).catch((e) => setFailed(e.message));
   const toChat = (id) =>
     id && (
-      <button className="link brand" onClick={() => openChat(id)}>Open in Chat →</button>
+      <Button className="link brand" onClick={() => openChat(id)}>Open in Chat →</Button>
     );
   const shows = (name) => tab === "all" || tab === name;
   const list = (some) => (
@@ -110,7 +123,8 @@ export default function ActionCenter({ go, actions, version, onAction, jobs, req
     </ul>
   );
   const problems = [failed, actions.error, jobs.error, requests.error].filter(Boolean);
-  const nothing = {
+  const loading = !(actions.loaded && jobs.loaded && requests.loaded);
+  const nothing = !loading && {
     all: all === 0 && !cards.length,
     actions: !cards.length,
     questions: !pending.length,
@@ -139,6 +153,7 @@ export default function ActionCenter({ go, actions, version, onAction, jobs, req
         ))}
         {done && <p className="notice ok" role="status">{done}</p>}
         {jobs.problem && shows("jobs") && <p className="notice">{jobs.problem}</p>}
+        {loading && <Loader label="Looking for what needs you" cards={2} />}
         {nothing && (
           <div className="card nothing">
             <strong>Nothing is waiting for you.</strong>
@@ -192,18 +207,32 @@ export default function ActionCenter({ go, actions, version, onAction, jobs, req
         {shows("questions") && data?.configured && (
           <Past title="Who asked about you" count={data.log.length}>
             <ul className="follows">
-              {data.log.map((r, i) => (
-                <li key={i}>
-                  <strong>{r.requester}</strong>
-                  {r.role && <span className="muted"> ({r.role})</span>}: {NAMES[r.request] || r.request},{" "}
-                  {OUTCOMES[r.outcome] || r.outcome.replaceAll("_", " ")}
-                  <br />
-                  <span className="muted">{new Date(r.at).toLocaleString()}</span>
-                </li>
-              ))}
+              {data.log.map((r, i) => {
+                const text = (
+                  <>
+                    <strong>{r.requester}</strong>
+                    {r.role && <span className="muted"> ({r.role})</span>}:{" "}
+                    {r.requests.map((q) => NAMES[q] || q).join(", ")},{" "}
+                    {OUTCOMES[r.outcome] || r.outcome.replaceAll("_", " ")}
+                    <br />
+                    <span className="muted">{new Date(r.at).toLocaleString()}</span>
+                  </>
+                );
+                return (
+                  <li key={r.id || i}>
+                    {r.id ? (
+                      <button className="exchange" onClick={() => setOpened(r)}>
+                        <span>{text}</span>
+                        <span className="open">View conversation →</span>
+                      </button>
+                    ) : text}
+                  </li>
+                );
+              })}
             </ul>
           </Past>
         )}
+        {opened && <Exchange line={opened} onClose={() => setOpened(null)} />}
       </div>
     </main>
   );

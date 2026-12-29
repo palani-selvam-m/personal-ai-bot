@@ -1,7 +1,10 @@
 import { useState } from "react";
 import { apiPost } from "../../shared/api/client.js";
+import Button from "../../shared/components/Button.jsx";
+import Loader from "../../shared/components/Loader.jsx";
 import Robot from "../../shared/components/Robot.jsx";
 import { desktop } from "../../shared/utils/desktop.js";
+import { pause, useOnce } from "../../shared/utils/useOnce.js";
 import SmallBar from "./SmallBar.jsx";
 import "./desktop.css";
 
@@ -22,7 +25,8 @@ export default function DesktopSignIn() {
   const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState("");
 
-  function start() {
+  // Every start opens a browser tab, so not again right away.
+  const [start, starting] = useOnce(() => {
     setWaiting(true);
     setError("");
     signIn().catch((e) => {
@@ -32,7 +36,8 @@ export default function DesktopSignIn() {
       setError(reason);
       setWaiting(false);
     });
-  }
+    return pause(4000);
+  });
 
   return (
     <div className="app">
@@ -43,12 +48,13 @@ export default function DesktopSignIn() {
         {waiting ? (
           <>
             <p role="status">Your browser is open. Sign in there if it asks, then press <b>Allow</b>.</p>
-            <button className="link" onClick={start}>Open the browser again</button>
+            <Loader label="Waiting for your browser" />
+            <Button className="link" busy={starting} onClick={start}>Open the browser again</Button>
           </>
         ) : (
           <>
             <p>This happens once, in your browser. I then use your own chats, memory and connections.</p>
-            <button className="primary large" onClick={start}>Continue in browser →</button>
+            <Button className="primary large" busy={starting} onClick={start}>Continue in browser →</Button>
           </>
         )}
         {error && <p className="notice error" role="alert">{error}</p>}

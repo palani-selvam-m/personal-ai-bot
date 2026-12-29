@@ -6,6 +6,7 @@ from fastapi.responses import RedirectResponse
 
 from assistant.domain.errors import DomainError
 from assistant.domain.policies.team_chart import ROLES
+from assistant.interfaces.http.middleware.access import require_trusted
 from assistant.interfaces.http.middleware.current_user import (
     LOGIN_COOKIE,
     SESSION_COOKIE,
@@ -15,10 +16,9 @@ from assistant.interfaces.http.middleware.current_user import (
     tie_to_browser,
     visitor,
 )
-from assistant.interfaces.http.middleware.local_only import require_local
 
 router = APIRouter(prefix="/auth")
-local = [Depends(require_local)]
+trusted = [Depends(require_trusted)]
 
 
 @router.get("/me")
@@ -64,12 +64,12 @@ async def me(request: Request, response: Response) -> dict:
     }
 
 
-@router.get("/google/start", dependencies=local)
+@router.get("/google/start", dependencies=trusted)
 def google_start(request: Request, email: str = "") -> RedirectResponse:
     return _start(request, request.app.state.container.login, email)
 
 
-@router.get("/microsoft/start", dependencies=local)
+@router.get("/microsoft/start", dependencies=trusted)
 def microsoft_start(request: Request, email: str = "") -> RedirectResponse:
     return _start(request, request.app.state.container.microsoft_login, email)
 
@@ -84,18 +84,18 @@ def _start(request: Request, login, email: str) -> RedirectResponse:
         home = container.settings.frontend_origin
         return RedirectResponse(f"{home}/?{urlencode({'error': str(error)})}")
     response = RedirectResponse(url)
-    tie_to_browser(response, state)
+    tie_to_browser(response, request, state)
     return response
 
 
-@router.put("/setup", status_code=204, dependencies=local)
+@router.put("/setup", status_code=204, dependencies=trusted)
 def finish_setup(request: Request, user: CurrentUser) -> None:
     if not user.identity.employee_id:  # onboarding is off
         raise HTTPException(404)
     request.app.state.container.vault.finish_setup(user.identity.id)
 
 
-@router.post("/logout", status_code=204, dependencies=local)
+@router.post("/logout", status_code=204, dependencies=trusted)
 def logout(response: Response) -> None:
     response.delete_cookie(SESSION_COOKIE)
     response.delete_cookie(LOGIN_COOKIE)

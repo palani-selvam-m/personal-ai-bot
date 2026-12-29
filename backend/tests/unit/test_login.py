@@ -1,13 +1,17 @@
+import json
 from urllib.parse import parse_qs, urlsplit
 
+import httplib2
 import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
+from googleapiclient.http import HttpMockSequence
 
 from assistant.config import Settings
 from assistant.container import build_container
 from assistant.domain.entities.identity import Login
 from assistant.domain.errors import DomainError
+from assistant.infrastructure.sources import gmail as gmail_module
 from assistant.interfaces.http.app import create_app
 
 SIGNED_OUT = {
@@ -189,3 +193,33 @@ def test_the_key_can_come_from_the_settings(tmp_path):
     invalid, _ = make(tmp_path / "four", encryption_key="short")
     with pytest.raises(DomainError, match="ENCRYPTION_KEY"):
         invalid.sessions.create("tl@example.com")
+
+
+@pytest.mark.parametrize(
+    ("status", "reason", "said"),
+    [
+        (400, "Mail service not enabled", "no Gmail mailbox"),
+        (403, "Gmail API has not been used in project 1 before or it is disabled.", "switched on"),
+        (403, "Delegation denied", "403"),
+    ],
+)
+def test_a_refusal_by_gmail_is_explained(tmp_path, monkeypatch, status, reason, said):
+    container, _ = make(tmp_path)
+    source = container.workspace(container.vault.join("tl@example.com")).gmail
+    body = json.dumps({"error": {"code": status, "message": reason}}).encode()
+    answer = httplib2.Response({"status": status, "content-type": "application/json"})
+    http = HttpMockSequence([(answer, body)])
+    real = gmail_module.build
+    monkeypatch.setattr(
+        gmail_module, "build", lambda *a, credentials, **k: real(*a, http=http, **k)
+    )
+    with pytest.raises(DomainError, match=said):
+        source._address(None)
+    assert not source.connected
+
+
+def test_a_star_lets_everyone_edit_the_chart(tmp_path):
+    for listed, may in (("*", True), ("boss@example.com", False)):
+        container, client = make(tmp_path, admin_emails=listed)
+        sign_in(container, client, "tl@example.com")
+        assert client.get("/api/auth/me").json()["may_edit_chart"] is may

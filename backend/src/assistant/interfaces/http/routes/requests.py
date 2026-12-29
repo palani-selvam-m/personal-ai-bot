@@ -7,8 +7,8 @@ from pydantic import BaseModel, Field
 from assistant.application.ports.requests import Member
 from assistant.domain.policies.access import MAX_TEXT, SHARING_DEFAULTS, RequestType, Sharing
 from assistant.domain.policies.team_chart import ROLES, Chart
+from assistant.interfaces.http.middleware.access import require_trusted
 from assistant.interfaces.http.middleware.current_user import CurrentUser
-from assistant.interfaces.http.middleware.local_only import require_local
 
 
 def require_onboarding(request: Request) -> None:
@@ -17,7 +17,7 @@ def require_onboarding(request: Request) -> None:
 
 
 router = APIRouter(
-    prefix="/requests", dependencies=[Depends(require_onboarding), Depends(require_local)]
+    prefix="/requests", dependencies=[Depends(require_onboarding), Depends(require_trusted)]
 )
 _refreshing: set[asyncio.Task] = set()
 
@@ -48,6 +48,25 @@ def _name(people: dict[str, Member], user_id: str) -> str:
 def _role(chart: Chart, user_id: str) -> str:
     place = chart.places.get(user_id)
     return ROLES[place.role] if place else ""
+
+
+def _lines(log: list[dict]) -> list[dict]:
+    """One line for each question, with everything it was about. The log has the newest first."""
+    lines: dict[str, dict] = {}
+    for row in log:
+        line = lines.setdefault(
+            row["exchange"] or f"row {row['id']}",
+            {
+                "id": row["exchange"],  # empty for older ones, whose texts were not kept
+                "at": row["at"],
+                "requester": row["requester"],
+                "outcome": row["outcome"],
+                "requests": [],
+            },
+        )
+        if row["request"] not in line["requests"]:
+            line["requests"].append(row["request"])
+    return list(lines.values())
 
 
 @router.get("")
@@ -87,9 +106,19 @@ async def overview(request: Request, user: CurrentUser) -> dict:
                 "requester": _name(people, row["requester"]),
                 "role": _role(chart, row["requester"]),
             }
-            for row in log
+            for row in _lines(log)
         ],
     }
+
+
+@router.get("/log/{exchange_id}")
+async def exchange(exchange_id: UUID, request: Request, user: CurrentUser) -> dict:
+    """What was asked about me, and exactly what was said."""
+    store = request.app.state.container.request_store
+    found = await store.exchange(user.identity.id, str(exchange_id))
+    if found is None:
+        raise HTTPException(404, "This conversation is no longer kept.")
+    return {"question": found.question, "answer": found.answer, "note": found.note}
 
 
 @router.put("/sharing", status_code=204)

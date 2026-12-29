@@ -3,8 +3,14 @@
 from collections.abc import Iterable
 from uuid import UUID
 
-from assistant.application.ports.requests import BotRequest, Member, Profile, Status
-from assistant.domain.policies.access import KEEP_ANSWER, OWNER_TIME, RequestType, Sharing
+from assistant.application.ports.requests import BotRequest, Exchange, Member, Profile, Status
+from assistant.domain.policies.access import (
+    KEEP_ANSWER,
+    KEEP_EXCHANGE,
+    OWNER_TIME,
+    RequestType,
+    Sharing,
+)
 from assistant.infrastructure.persistence.postgres import Postgres
 from assistant.infrastructure.security.knowledge_keys import KnowledgeKeys
 
@@ -180,27 +186,76 @@ class PostgresRequests:
             requester,
             UUID(request_id),
         )
+        await self._change(
+            "delete from exchanges e using bot_requests r where e.id = r.id "
+            "and r.id = $2 and r.requester = $1 and r.status = 'withdrawn'",
+            requester,
+            UUID(request_id),
+        )
 
-    async def record(self, requester: str, owner: str, request: str, outcome: str) -> None:
+    async def save_exchange(self, owner: str, exchange: Exchange) -> None:
+        seal = self._keys.of(owner).seal
+        async with self._database.connection(owner) as db:
+            await db.execute(
+                "delete from exchanges where user_id = $1 and at < now() - $2::interval",
+                owner,
+                KEEP_EXCHANGE,
+            )
+            await db.execute(
+                "insert into exchanges (id, user_id, requester, question, answer, note) "
+                "values ($1, $2, $3, $4, $5, $6) "
+                "on conflict (id) do update set answer = $5, note = $6",
+                UUID(exchange.id),
+                owner,
+                exchange.requester,
+                seal(exchange.question),
+                seal(exchange.answer),
+                seal(exchange.note),
+            )
+
+    async def exchange(self, owner: str, exchange_id: str) -> Exchange | None:
+        async with self._database.connection(owner) as db:
+            row = await db.fetchrow(
+                "select id, requester, question, answer, note, at from exchanges "
+                "where user_id = $1 and id = $2 and at >= now() - $3::interval",
+                owner,
+                UUID(exchange_id),
+                KEEP_EXCHANGE,
+            )
+        if not row:
+            return None
+        values = dict(row) | {name: str(row[name]) for name in ("id", "requester")}
+        cipher = self._keys.of(owner)
+        values |= {name: cipher.open(row[name]) for name in ("question", "answer", "note")}
+        return Exchange(**values)
+
+    async def record(
+        self, requester: str, owner: str, request: str, outcome: str, exchange: str
+    ) -> None:
         async with self._database.system_connection() as db:
             await db.execute(
-                "insert into access_log (requester, owner, request, outcome) "
-                "values ($1, $2, $3, $4)",
+                "insert into access_log (requester, owner, request, outcome, exchange) "
+                "values ($1, $2, $3, $4, $5)",
                 requester,
                 owner,
                 str(request),
                 str(outcome),
+                UUID(exchange),
             )
 
     async def log_about(self, owner: str) -> list[dict]:
         async with self._database.system_connection() as db:
             rows = await db.fetch(
-                "select at, requester, request, outcome from access_log where owner = $1 "
+                "select id, at, requester, request, outcome, exchange from access_log "
+                "where owner = $1 "
                 "order by id desc limit $2",
                 owner,
                 MAX_LOG,
             )
-        return [{**row, "requester": str(row["requester"])} for row in rows]
+        return [
+            {**row, "requester": str(row["requester"]), "exchange": str(row["exchange"] or "")}
+            for row in rows
+        ]
 
     async def _change(self, statement: str, *values) -> bool:
         async with self._database.system_connection() as db:

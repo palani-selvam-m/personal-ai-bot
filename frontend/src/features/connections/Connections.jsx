@@ -4,6 +4,7 @@ import GmailCard from "./GmailCard.jsx";
 import MailCard from "./MailCard.jsx";
 import TeamsCard from "./TeamsCard.jsx";
 import ToolsModal from "./ToolsModal.jsx";
+import Button from "../../shared/components/Button.jsx";
 import {
   AlertIcon,
   CheckIcon,
@@ -15,6 +16,7 @@ import {
   RetryIcon,
   TeamsLogo,
 } from "../../shared/components/Icons.jsx";
+import Loader from "../../shared/components/Loader.jsx";
 import "./connections.css";
 
 const SOURCES = {
@@ -43,23 +45,16 @@ function subtitle(item, about, me) {
 export default function Connections({ me, connections, compact = false }) {
   const { data, error, load, run } = connections;
   const [tools, setTools] = useState(""); // the source whose tools are shown
-  const [syncing, setSyncing] = useState(false);
 
   // A sign-in may have finished while another page was open.
   useEffect(() => {
     if (data) load();
   }, []);
 
-  async function sync() {
-    setSyncing(true);
-    await run(async () => {});
-    setSyncing(false);
-  }
-
   const refresh = (
-    <button onClick={sync} disabled={syncing}>
-      <RetryIcon /> {syncing ? "Checking…" : "Sync all connectors"}
-    </button>
+    <Button onClick={() => run(async () => {})}>
+      <RetryIcon /> Sync all connectors
+    </Button>
   );
   const items = data?.items ?? [];
   const shown = items.find((i) => i.name === tools);
@@ -67,7 +62,7 @@ export default function Connections({ me, connections, compact = false }) {
   const list = (
     <>
       {error && <p className="notice error" role="alert">{error}</p>}
-      {!data && !error && <p className="muted">Checking your sources…</p>}
+      {!data && !error && <Loader label="Checking your sources" cards={3} />}
       {data && !data.editable && (
         <p className="notice">Change connections on the computer running the app.</p>
       )}

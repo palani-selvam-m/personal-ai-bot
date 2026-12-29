@@ -9,6 +9,7 @@ from functools import partial
 import asyncpg
 import pytest
 
+from assistant.application.ports.requests import Exchange
 from assistant.domain.entities.answer import Source
 from assistant.domain.entities.conversation import SavedMessage
 from assistant.domain.entities.identity import LOCAL_USER, Employee, Login
@@ -39,7 +40,7 @@ from tests.integration.test_persistence import (
 )
 
 A, B = ID["asha"], ID["ravi"]
-TABLES = ("memories", "conversations", "messages", "actions", "jobs", "job_messages")
+TABLES = ("memories", "conversations", "messages", "actions", "jobs", "job_messages", "exchanges")
 SECRET = "Zanzibar"  # in every text that A saves
 NOW = datetime.now(UTC)
 
@@ -60,6 +61,8 @@ async def fill(database, name):
     await jobs.claim_message(job.id, Person("X", "19:x"), 0, f"{SECRET} message", NOW)
     await jobs.note(job.id, f"{SECRET} progress")
     await jobs.ran(job.id, f"{SECRET} result")
+    told = Exchange(str(uuid.uuid4()), ID["eli"], f"{SECRET}?", f"{SECRET}.", f"{SECRET} note")
+    await PostgresRequests(database, KEYS).save_exchange(ID[name], told)
     return {"memory": fact, "chat": chat, "action": action, "job": job}
 
 
@@ -131,7 +134,7 @@ def test_a_row_put_under_someone_else_cannot_be_opened():
     async def test(database):
         saved = await fill(database, "asha")
         async with database.system_connection() as db:
-            for table in ("memories", "conversations", "jobs"):
+            for table in ("memories", "conversations", "jobs", "exchanges"):
                 await db.execute(f"update {table} set user_id = $1", B)
         for read in (
             memories_of(database, "ravi").all(),

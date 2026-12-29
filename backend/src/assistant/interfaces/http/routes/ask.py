@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator
@@ -20,11 +21,12 @@ from assistant.domain.entities.answer import (
     TextReset,
 )
 from assistant.domain.errors import DomainError
+from assistant.interfaces.http.middleware.access import is_trusted
 from assistant.interfaces.http.middleware.current_user import CurrentUser
-from assistant.interfaces.http.middleware.local_only import is_local
 from assistant.interfaces.http.routes import jobs
 
 router = APIRouter()
+PING_EVERY = 15  # seconds; a proxy such as Cloudflare ends a connection that stays silent
 
 
 class HistoryItem(BaseModel):
@@ -38,18 +40,18 @@ class AskRequest(BaseModel):
     conversation_id: UUID | None = None  # chosen by the client; without it the chat is not saved
 
     def arguments(self, request: Request) -> dict:
-        # Like changing connections: a visitor through a tunnel may not be the user, so they
+        # Like changing connections: a visitor through a plain tunnel may not be the user, so they
         # cannot teach the assistant, prepare changes or follow-ups, or add to the saved chats.
-        local = is_local(request)
-        saved = local and self.conversation_id
+        trusted = is_trusted(request)
+        saved = trusted and self.conversation_id
         return {
             "question": self.question,
             "history": [Message(item.role, item.content) for item in self.history],
             "conversation_id": str(self.conversation_id) if saved else None,
-            "can_teach": local,
-            "can_act": local,
-            "can_follow_up": local,
-            "can_ask_people": local,
+            "can_teach": trusted,
+            "can_act": trusted,
+            "can_follow_up": trusted,
+            "can_ask_people": trusted,
         }
 
 
@@ -65,6 +67,16 @@ def as_dict(answer: Answer) -> dict:
     return data
 
 
+PING = '{"type": "ping"}\n'
+
+
+def spoken(error: Exception, request: Request) -> str:
+    """The details help whoever runs the app; for everyone else they are in its log."""
+    if request.app.state.container.settings.public_url:
+        return "Something went wrong. Try again, or tell the person running the app."
+    return f"{type(error).__name__}: {error}"
+
+
 def as_line(event: AnswerEvent) -> str:
     match event:
         case Progress(text):
@@ -76,6 +88,26 @@ def as_line(event: AnswerEvent) -> str:
         case Answer():
             data = {"type": "done", **as_dict(event)}
     return json.dumps(jsonable_encoder(data)) + "\n"
+
+
+async def with_pings(events: AsyncIterator[AnswerEvent]) -> AsyncIterator[AnswerEvent | None]:
+    """The same events, and None whenever nothing has happened for a while."""
+    waiting = asyncio.ensure_future(anext(events))
+    try:
+        while True:
+            done, _ = await asyncio.wait([waiting], timeout=PING_EVERY)
+            if not done:
+                yield None
+                continue
+            try:
+                event = waiting.result()
+            except StopAsyncIteration:
+                return
+            yield event
+            waiting = asyncio.ensure_future(anext(events))
+    finally:
+        waiting.cancel()
+        await asyncio.gather(waiting, return_exceptions=True)
 
 
 @router.post("/ask")
@@ -92,18 +124,22 @@ async def ask_stream(body: AskRequest, request: Request, user: CurrentUser) -> S
         # The status is already sent by now, so a failure has to be a line of its own.
         try:
             async with aclosing(ask_agent.stream(**body.arguments(request))) as events:
-                async for event in events:
-                    yield as_line(event)
+                async with aclosing(with_pings(events)) as parts:
+                    async for event in parts:
+                        yield as_line(event) if event else PING
         except DomainError as error:
             yield json.dumps({"type": "error", "detail": str(error)}) + "\n"
         except Exception as error:
             logging.getLogger("assistant").exception("Request failed")
-            detail = f"{type(error).__name__}: {error}"
+            detail = spoken(error, request)
             yield json.dumps({"type": "error", "detail": detail}) + "\n"
 
     return StreamingResponse(
-        lines(), media_type="application/x-ndjson", headers={"Cache-Control": "no-cache"}
+        lines(),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-cache, no-transform"},
     )
+
 
 @router.post("/feedback", status_code=204)
 def feedback(body: Feedback, request: Request, user: CurrentUser) -> None:

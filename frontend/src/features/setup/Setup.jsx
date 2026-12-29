@@ -1,3 +1,5 @@
+import Button from "../../shared/components/Button.jsx";
+import { leaveTo, useOnce } from "../../shared/utils/useOnce.js";
 import { useState } from "react";
 import Connections from "../connections/Connections.jsx";
 import { ERP_START } from "../connections/ErpCard.jsx";
@@ -13,8 +15,7 @@ import { RobotFace } from "../../shared/components/Robot.jsx";
 import { agentName } from "../../shared/utils/agentName.js";
 import "./setup.css";
 
-// The providers redirect back to localhost, so sign in on the machine running the app.
-const LOGIN_START = "http://localhost:8000/api/auth";
+const LOGIN_START = "/api/auth";
 
 const STEPS = ["Sign in", "Confirm ERP", "Connect"];
 
@@ -30,10 +31,9 @@ function SignIn({ me }) {
   const providers = PROVIDERS.filter((p) => p.id !== "microsoft" || me.microsoft);
   const chosen = PROVIDERS.find((p) => p.id === provider);
 
-  function signIn(event) {
-    event.preventDefault();
-    window.location.assign(`${LOGIN_START}/${provider}/start?email=${encodeURIComponent(address.trim())}`);
-  }
+  const [signIn, leaving] = useOnce(() =>
+    leaveTo(`${LOGIN_START}/${provider}/start?email=${encodeURIComponent(address.trim())}`),
+  );
 
   return (
     <>
@@ -65,7 +65,7 @@ function SignIn({ me }) {
           <input type="email" value={address} onChange={(e) => setAddress(e.target.value)}
             placeholder="you@company.com" autoComplete="email" required />
         </label>
-        <button className="primary large">Continue with {chosen.name} →</button>
+        <Button className="primary large" busy={leaving}>Continue with {chosen.name} →</Button>
       </form>
     </>
   );
@@ -81,9 +81,9 @@ function Confirm() {
           everything your assistant learns is kept under your employee ID alone.
         </p>
       </div>
-      <button className="primary large" onClick={() => window.location.assign(ERP_START)}>
+      <Button className="primary large" onClick={() => leaveTo(ERP_START)}>
         Confirm with ERP →
-      </button>
+      </Button>
       <p className="muted">
         If the ERP shows its home page instead of coming back, open this page again and click once
         more. Without an ERP account the assistant cannot be used.
@@ -149,7 +149,7 @@ export default function Setup({ me, error, look, onSignOut, onDone }) {
                   <strong>{me.name || me.email}</strong>
                   <small>{me.employee_id ? `Employee ${me.employee_id}` : "Signed in"}</small>
                 </span>
-                <button className="link danger" onClick={onSignOut}>Sign out</button>
+                <Button className="link danger" onClick={onSignOut}>Sign out</Button>
               </div>
             )}
             {current === 1 && <SignIn me={me} />}

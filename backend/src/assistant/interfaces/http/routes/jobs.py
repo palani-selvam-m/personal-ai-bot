@@ -7,11 +7,11 @@ from pydantic import BaseModel, Field
 
 from assistant.domain.entities.job import Job
 from assistant.domain.policies.jobs import MAX_IN_ANSWER, MAX_PEOPLE
+from assistant.interfaces.http.middleware.access import require_trusted
 from assistant.interfaces.http.middleware.current_user import CurrentUser
-from assistant.interfaces.http.middleware.local_only import require_local
 
-# require_local also refuses requests that another website makes from this computer's browser.
-router = APIRouter(prefix="/jobs", dependencies=[Depends(require_local)])
+# require_trusted also refuses requests that another website makes from this computer's browser.
+router = APIRouter(prefix="/jobs", dependencies=[Depends(require_trusted)])
 
 
 class Confirmed(BaseModel):

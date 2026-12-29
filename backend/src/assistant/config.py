@@ -1,4 +1,6 @@
 from pathlib import Path
+from typing import Literal, Self
+from urllib.parse import urlsplit
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -17,16 +19,24 @@ TEAMS_READ_TOOLS = (
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ROOT_DIR / ".env", extra="ignore")
 
+    # The address of the app on the internet, when it is hosted. Empty: only this computer.
+    public_url: str = ""
     frontend_origin: str = "http://localhost:5173"
-    company_name: str = ""  # shown at the top of the page
-    data_dir: Path = BACKEND_DIR / "data"
+    pages_dir: Path = ROOT_DIR / "frontend/dist"  # built pages, served when hosted
     # The floating robot for colleagues, made with "npm run build" in desktop/.
     installer: Path = ROOT_DIR / "desktop/dist/Work-Agent-Setup.exe"
+    company_name: str = ""  # shown at the top of the page
+    data_dir: Path = BACKEND_DIR / "data"
     # Google sign-in, the setup page and per-user connections. Off: one user, no login.
     onboarding_enabled: bool = False
     # Who may open the team chart: ERP emails, comma separated. Empty: everyone who is signed in.
     admin_emails: str = ""
 
+    # Who answers. Gemini is for trying things out: on its free plan Google may read and keep
+    # what is sent, and no new facts or playbooks can be saved.
+    ai_provider: Literal["openai", "gemini"] = "openai"
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.5-flash-lite"
     openai_api_key: str = ""
     openai_model: str = "gpt-6-luna"
     openai_embedding_model: str = "text-embedding-3-small"  # 1536 numbers, as in the database
@@ -65,6 +75,47 @@ class Settings(BaseSettings):
     # Used when TEAMS_MCP_PATH is not set and the MCP has been installed here.
     teams_mcp_default: Path = ROOT_DIR / "vendor/msteams-personal-mcp/src/index.js"
     teams_mcp_allowed_tools: str = TEAMS_READ_TOOLS
+
+    def for_hosting(self) -> Self:
+        """With PUBLIC_URL, every address follows it. Refuses to be hosted unsafely."""
+        if not self.public_url.strip():
+            return self
+        url = self.public_url.strip().rstrip("/")
+        parts = urlsplit(url)
+        problems = [
+            why
+            for wrong, why in (
+                (
+                    parts.scheme != "https" or not parts.netloc or parts.path or parts.query,
+                    "PUBLIC_URL must look like https://agent.example.com.",
+                ),
+                (
+                    not self.onboarding_enabled,
+                    "Set ONBOARDING_ENABLED=true: without sign-in, anyone could read your data.",
+                ),
+                (
+                    not self.admin_emails.strip(" ,"),
+                    "Set ADMIN_EMAILS to those who may change the team chart, or * for everyone.",
+                ),
+                (
+                    not (self.pages_dir / "index.html").is_file(),
+                    "Build the pages first: npm run build, in frontend/.",
+                ),
+            )
+            if wrong
+        ]
+        if problems:
+            raise ValueError("The app cannot be hosted yet. " + " ".join(problems))
+        connections = f"{url}/api/connections"
+        return self.model_copy(
+            update={
+                "public_url": url,
+                "frontend_origin": url,
+                "google_redirect_uri": f"{connections}/gmail/callback",
+                "ms_redirect_uri": f"{connections}/outlook/callback",
+                "erp_redirect_uri": f"{connections}/erp/callback",
+            }
+        )
 
     def teams_script(self) -> str:
         if self.teams_mcp_path:

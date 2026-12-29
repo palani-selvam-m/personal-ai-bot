@@ -6,11 +6,12 @@ the signed pass of the call, never from a message or a model. No model takes par
 
 import asyncio
 import logging
-from uuid import UUID, uuid5
+from uuid import UUID, uuid4, uuid5
 
 from assistant.application.ports.requests import (
     BotAnswer,
     BotRequest,
+    Exchange,
     Member,
     OrgDirectory,
     Reply,
@@ -56,30 +57,39 @@ class Orchestrator:
         open_ = [t for t, o in outcomes.items() if o is Outcome.ALLOWED]
         asks = [t for t, o in outcomes.items() if o is Outcome.NEEDS_OWNER]
         if not open_ and not asks:
-            await self._store.record(requester, owner, RequestType.QUESTION, Outcome.DENIED)
+            await self._refused(requester, owner, question)
             return REFUSED
 
         connected = await self._responder.connected(owner)
         warnings = [f"{LABELS[t]} is not connected." for t in open_ if not _sources(t, connected)]
         open_ = [t for t in open_ if _sources(t, connected)]
         asks = [t for t in asks if _sources(t, connected)]
-        if asks:
-            asks = await self._responder.useful(question, asks)
+        # Here the asker is above the owner, so what is denied is what the owner switched off.
+        off = [t for t, o in outcomes.items() if o is Outcome.DENIED]
+        if asks or off:
+            useful = await self._responder.useful(question, [*asks, *off])
+            asks = [t for t in asks if t in useful]
+            warnings += [f"{LABELS[t]} is set to “Never share”." for t in off if t in useful]
         if not open_:
             outcome = Outcome.NEEDS_OWNER if asks else "not_connected"
-            await self._store.record(requester, owner, RequestType.QUESTION, outcome)
+            # With a card, the asker may still put it to the owner. That is an exchange of its own.
+            await self._keep(
+                requester, owner, question, [RequestType.QUESTION], outcome, note=" ".join(warnings)
+            )
             return Reply("answered", can_ask=asks, warnings=warnings)
         try:
             answer = await self._answer(requester, owner, question, open_)
         except Exception as error:
             log.warning("A bot could not answer: %s", type(error).__name__)
-            for topic in open_:
-                await self._store.record(requester, owner, topic, "failed")
             reason = "took too long" if isinstance(error, TimeoutError) else "could not answer"
+            note = " ".join([*warnings, f"The assistant {reason}."])
+            await self._keep(requester, owner, question, open_, "failed", note=note)
             return Reply("failed", can_ask=asks, warnings=[*warnings, f"The assistant {reason}."])
-        for topic in open_:
-            await self._store.record(requester, owner, topic, Outcome.ALLOWED)
-        return Reply("answered", answer.text, open_, asks, [*warnings, *answer.warnings])
+        warnings += answer.warnings
+        await self._keep(
+            requester, owner, question, open_, Outcome.ALLOWED, answer.text, " ".join(warnings)
+        )
+        return Reply("answered", answer.text, open_, asks, warnings)
 
     async def ask_owner(
         self, requester: str, bot_id: str, question: str, topics: list[RequestType], key: str
@@ -95,7 +105,7 @@ class Orchestrator:
             t for t in topics if outcomes.get(t) in (Outcome.NEEDS_OWNER, Outcome.ALLOWED)
         ]
         if not topics:
-            await self._store.record(requester, owner, RequestType.QUESTION, Outcome.DENIED)
+            await self._refused(requester, owner, question)
             return REFUSED
         waiting = [r for r in await self._store.waiting(owner) if r.requester == requester]
         if len(waiting) >= MAX_WAITING:
@@ -104,8 +114,9 @@ class Orchestrator:
             request_id_of(requester, key), requester, owner, topics, question
         )
         if new:
-            for topic in topics:
-                await self._store.record(requester, owner, topic, Outcome.NEEDS_OWNER)
+            await self._keep(
+                requester, owner, question, topics, Outcome.NEEDS_OWNER, key=request.id
+            )
             self._start_draft(request)
         return _standing(request)
 
@@ -135,8 +146,15 @@ class Orchestrator:
             owner, request_id, status, text if send else ""
         ):
             raise DomainError("That question is not waiting for you.")
-        for topic in request.topics:
-            await self._store.record(request.requester, owner, topic, status)
+        await self._keep(
+            request.requester,
+            owner,
+            request.question,
+            request.topics,
+            status,
+            text if send else "",
+            key=request_id,
+        )
 
     # Drafts
 
@@ -175,6 +193,26 @@ class Orchestrator:
             log.warning("A draft was not saved: %s", error)
 
     # Shared
+
+    async def _keep(
+        self,
+        requester: str,
+        owner: str,
+        question: str,
+        topics: list[RequestType],
+        outcome: str,
+        answer: str = "",
+        note: str = "",
+        key: str = "",
+    ) -> None:
+        """So that the owner can see what was asked about them, and what was said."""
+        key = key or str(uuid4())
+        await self._store.save_exchange(owner, Exchange(key, requester, question, answer, note))
+        for topic in topics:
+            await self._store.record(requester, owner, topic, outcome, key)
+
+    async def _refused(self, requester: str, owner: str, question: str) -> None:
+        await self._keep(requester, owner, question, [RequestType.QUESTION], Outcome.DENIED)
 
     async def _answer(
         self, requester: str, owner: str, question: str, topics: list[RequestType]

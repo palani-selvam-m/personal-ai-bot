@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { apiPost } from "../../shared/api/client.js";
+import Button from "../../shared/components/Button.jsx";
 import "../actions/approval.css";
 
 export const STATUS = {
@@ -99,7 +100,7 @@ export function JobDetails({ job }) {
 // Work the assistant prepared. Nothing is sent or started until the button is pressed.
 export default function JobCard({ job, onChange, extra }) {
   const [unticked, setUnticked] = useState(() => new Set());
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(""); // "confirm" or "dismiss" while that is being done
   const [error, setError] = useState("");
   const waiting = job.status === "waiting";
   const people = job.kind === "ask" ? job.details.people : [];
@@ -116,7 +117,7 @@ export default function JobCard({ job, onChange, extra }) {
   }
 
   async function decide(path, data) {
-    setBusy(true);
+    setBusy(path);
     setError("");
     try {
       await apiPost(`/jobs/${job.id}/${path}`, data);
@@ -124,7 +125,7 @@ export default function JobCard({ job, onChange, extra }) {
       setError(e.message);
     } finally {
       await onChange();
-      setBusy(false);
+      setBusy("");
     }
   }
 
@@ -147,7 +148,7 @@ export default function JobCard({ job, onChange, extra }) {
                 <input
                   type="checkbox"
                   checked={!unticked.has(p.chat_id)}
-                  disabled={busy}
+                  disabled={busy !== ""}
                   onChange={() => toggle(p.chat_id)}
                 />
               )}
@@ -164,24 +165,25 @@ export default function JobCard({ job, onChange, extra }) {
             {FOOTNOTES[job.kind] ??
               "This sends nothing to anyone. It works while this app is running."}
           </span>
-          <button disabled={busy} onClick={() => decide("dismiss", {})}>
+          <Button disabled={busy} busy={busy === "dismiss"} onClick={() => decide("dismiss", {})}>
             Dismiss
-          </button>
-          <button
+          </Button>
+          <Button
             className="primary"
+            busy={busy === "confirm"}
             disabled={busy || (job.kind === "ask" && !chosen.length)}
             onClick={() => {
               // Asked here, because browsers only allow it right after a click.
               if ("Notification" in window && Notification.permission === "default")
                 Notification.requestPermission();
-              decide(
+              return decide(
                 "confirm",
                 job.kind === "ask" ? { chat_ids: chosen.map((p) => p.chat_id) } : {},
               );
             }}
           >
-            {busy ? "Working…" : confirmLabel}
-          </button>
+            {busy === "confirm" ? "Working…" : confirmLabel}
+          </Button>
         </footer>
       )}
     </section>

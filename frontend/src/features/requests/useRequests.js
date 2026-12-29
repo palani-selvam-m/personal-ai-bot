@@ -22,5 +22,5 @@ export function useRequests(enabled) {
     return () => clearInterval(timer);
   }, [refresh]);
 
-  return { data, error, refresh };
+  return { data, error, loaded: !enabled || data !== null || error !== "", refresh };
 }

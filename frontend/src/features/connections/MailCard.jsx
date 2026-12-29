@@ -1,9 +1,9 @@
 import { apiDelete } from "../../shared/api/client.js";
 import { openTab } from "../../shared/utils/openTab.js";
+import Button from "../../shared/components/Button.jsx";
 import { PlugIcon } from "../../shared/components/Icons.jsx";
 
-// The providers redirect back to localhost, so sign in on the machine running the app.
-const BASE = "http://localhost:8000/api/connections";
+const BASE = "/api/connections";
 
 // Gmail or Outlook of a signed-in user. Each has a card, and both can be connected.
 export default function MailCard({ source, name, status, run }) {
@@ -15,14 +15,14 @@ export default function MailCard({ source, name, status, run }) {
           : "Searches and reads mail. Sending is not possible."}
       </p>
       {status === "disconnected" && (
-        <button className="primary" onClick={() => openTab(`${BASE}/${source}/start`)}>
+        <Button className="primary" onClick={() => openTab(`${BASE}/${source}/start`)}>
           <PlugIcon /> Connect {name}
-        </button>
+        </Button>
       )}
       {status === "connected" && (
-        <button className="link danger" onClick={() => run(() => apiDelete(`/connections/${source}`))}>
+        <Button className="link danger" onClick={() => run(() => apiDelete(`/connections/${source}`))}>
           Disconnect
-        </button>
+        </Button>
       )}
     </div>
   );

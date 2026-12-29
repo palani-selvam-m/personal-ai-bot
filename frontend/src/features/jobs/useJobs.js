@@ -12,7 +12,7 @@ function notify(agent, job) {
 
 // The follow-ups, read again regularly. `onResult` gets each job that has a new result.
 export function useJobs(agent, onResult) {
-  const [data, setData] = useState({ items: [], problem: "", error: "" });
+  const [data, setData] = useState({ items: [], problem: "", error: "", loaded: false });
   const known = useRef(null); // job -> its result, as last seen by this page
   const latest = useRef(onResult);
   latest.current = onResult;
@@ -30,9 +30,9 @@ export function useJobs(agent, onResult) {
         }
       }
       known.current = results;
-      setData({ ...found, error: "" });
+      setData({ ...found, error: "", loaded: true });
     } catch (e) {
-      setData((now) => ({ ...now, error: e.message }));
+      setData((now) => ({ ...now, error: e.message, loaded: true }));
     }
   }, []);
 

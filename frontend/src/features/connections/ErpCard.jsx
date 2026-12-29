@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { apiDelete, apiPost, apiPut } from "../../shared/api/client.js";
 import { openTab } from "../../shared/utils/openTab.js";
+import { useOnce } from "../../shared/utils/useOnce.js";
+import Button from "../../shared/components/Button.jsx";
 import { GearIcon, PlugIcon, TrashIcon } from "../../shared/components/Icons.jsx";
 
-// The ERP redirects back to localhost, so sign in on the machine running the app.
-export const ERP_START = "http://localhost:8000/api/connections/erp/start";
+export const ERP_START = "/api/connections/erp/start";
 
 export default function ErpCard({ me, status, email, tools, signedIn, savedUrl, run }) {
   const [url, setUrl] = useState(savedUrl);
@@ -14,17 +15,16 @@ export default function ErpCard({ me, status, email, tools, signedIn, savedUrl, 
   const allowed = tools.filter((t) => t.allowed).length;
   const locked = tools.filter((t) => !t.read_only).length;
 
-  function save(event) {
-    event.preventDefault();
+  const [save, saving] = useOnce(() =>
     run(async () => {
       await apiPut("/connections/erp", { url, token });
       setToken("");
-    });
-  }
+    }),
+  );
 
-  function signOut() {
+  async function signOut() {
     const again = me.employee_id ? "\n\nThe ERP confirms who you are, so you have to confirm again." : "";
-    if (window.confirm(`Sign out of the ERP?${again}`)) run(() => apiPost("/connections/erp/signout", {}));
+    if (window.confirm(`Sign out of the ERP?${again}`)) await run(() => apiPost("/connections/erp/signout", {}));
   }
 
   return (
@@ -39,14 +39,14 @@ export default function ErpCard({ me, status, email, tools, signedIn, savedUrl, 
           </p>
           <div>
             {broken && (
-              <button className="primary" onClick={() => openTab(ERP_START)}>
+              <Button className="primary" onClick={() => openTab(ERP_START)}>
                 <PlugIcon /> {status === "error" ? "Reconnect to ERP" : "Connect to ERP"}
-              </button>
+              </Button>
             )}
             {!broken && me.employee_id && (
-              <button className="link" onClick={() => openTab(ERP_START)}>Re-confirm identity</button>
+              <Button className="link" onClick={() => openTab(ERP_START)}>Re-confirm identity</Button>
             )}
-            {signedIn && <button className="link danger" onClick={signOut}>Sign out</button>}
+            {signedIn && <Button className="link danger" onClick={signOut}>Sign out</Button>}
           </div>
         </div>
       )}
@@ -63,11 +63,11 @@ export default function ErpCard({ me, status, email, tools, signedIn, savedUrl, 
               placeholder="Token (only if not using Connect)" aria-label="Token" autoComplete="off" />
             <div className="end">
               {saved && (
-                <button type="button" onClick={() => run(() => apiDelete("/connections/erp"))}>
+                <Button type="button" onClick={() => run(() => apiDelete("/connections/erp"))}>
                   <TrashIcon /> Remove server
-                </button>
+                </Button>
               )}
-              <button className="primary">Save</button>
+              <Button className="primary" busy={saving}>Save</Button>
             </div>
           </form>
         </details>

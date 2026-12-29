@@ -239,6 +239,13 @@ def test_nothing_is_asked_when_nothing_is_shared(company):
     assert (company.bots.asked, asked.jobs) == ([], [])
 
 
+def test_what_is_switched_off_is_named_as_the_reason(company):
+    company.store.choices[ID[ELI]] = {TEAMS: Sharing.OFF}
+    asked = company.ask(KARTHIK, QUESTION, "Eli")
+    assert any("Teams is set to" in w and "Eli" in w for w in asked.warnings)
+    assert all("teams" not in sources for *_, sources in company.bots.asked)
+
+
 def test_without_jev_people_must_be_named(tmp_path):
     company = Company(tmp_path, PretendJev(configured=False))
     assert "Tell me the name" in company.ask(KARTHIK).said[0].text
@@ -451,6 +458,27 @@ def test_the_owner_sees_and_answers_on_the_page(company):
         assert page["pending"] == []
         assert page["log"][-1]["role"] == item["from_role"]
         assert page["log"][-1]["outcome"] == "answered" and "Yes." not in json.dumps(page)
+        (line,) = page["log"]  # the same one from asking to sending
+        kept = f"/api/requests/log/{line['id']}"
+        assert eli.get(kept).json() == {"question": QUESTION, "answer": "Yes.", "note": ""}
+        assert company.browser(KARTHIK).get(kept).status_code == 404
+        assert company.browser().get(kept).status_code == 401
+
+
+def test_one_line_for_a_question_leads_to_what_was_said(company):
+    company.store.choices[ID[ELI]] = {MAIL: Sharing.ALLOW, TEAMS: Sharing.OFF}
+    company.ask(KARTHIK, QUESTION, "Eli")
+    company.store.choices[ID[ELI]] = dict.fromkeys((ERP, TEAMS, MAIL), Sharing.OFF)
+    company.ask(KARTHIK, "And now?", "Eli")
+    eli = company.browser(ELI)
+    refused, answered = eli.get("/api/requests").json()["log"]
+    assert (refused["outcome"], answered["outcome"]) == ("denied", "allowed")
+    assert "task_status" in answered["requests"]
+    said = eli.get(f"/api/requests/log/{answered['id']}").json()
+    assert said["question"] == QUESTION and "says: fine" in said["answer"]
+    assert "Teams is set to" in said["note"]
+    said = eli.get(f"/api/requests/log/{refused['id']}").json()
+    assert (said["question"], said["answer"]) == ("And now?", "")
 
 
 def test_sharing_is_the_signed_in_users_own(company):

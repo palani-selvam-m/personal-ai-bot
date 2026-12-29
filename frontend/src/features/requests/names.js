@@ -18,3 +18,13 @@ export const OUTCOMES = {
   not_connected: "nothing connected to look in",
   failed: "could not be answered",
 };
+// The same outcomes, told in full to the person who was asked about.
+export const DECISIONS = {
+  allowed: "Answered automatically, because you always share this",
+  needs_owner: "Waits for your answer. Nothing was shared.",
+  answered: "You checked the answer and sent it",
+  rejected: "You declined. Nothing was shared.",
+  denied: "Refused. Nothing was shared.",
+  not_connected: "Nothing was shared: no connected source to look in",
+  failed: "No answer was given",
+};

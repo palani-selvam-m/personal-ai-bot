@@ -12,15 +12,15 @@ from assistant.domain.entities.memory import (
     Origin,
     checked,
 )
+from assistant.interfaces.http.middleware.access import require_trusted
 from assistant.interfaces.http.middleware.current_user import CurrentUser
-from assistant.interfaces.http.middleware.local_only import require_local
 
 
 def as_dict(memory: Memory) -> dict:
     return {k: v for k, v in asdict(memory).items() if k != "user_id"}
 
 
-router = APIRouter(prefix="/memories", dependencies=[Depends(require_local)])
+router = APIRouter(prefix="/memories", dependencies=[Depends(require_trusted)])
 
 
 class MemoryBody(BaseModel):

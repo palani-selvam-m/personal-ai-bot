@@ -67,7 +67,7 @@ class Store:
             ID[e]: Profile(str(uuid.uuid4()), ID[e], projects=PROJECTS.get(e, []), updated_at=now())
             for e in joined
         }
-        self.choices, self.requests, self.log = {}, {}, []
+        self.choices, self.requests, self.log, self.exchanges = {}, {}, [], {}
 
     def bot(self, email):
         return self.bots[ID[email]].bot_id
@@ -145,13 +145,19 @@ class Store:
                 request_id, (found.status,), status=status, question="", draft="", answer=""
             )
 
-    async def record(self, requester, owner, request, outcome):
-        self.log.append((requester, owner, str(request), str(outcome)))
+    async def save_exchange(self, owner, exchange):
+        self.exchanges[owner, exchange.id] = exchange
+
+    async def exchange(self, owner, exchange_id):
+        return self.exchanges.get((owner, exchange_id))
+
+    async def record(self, requester, owner, request, outcome, exchange):
+        self.log.append((requester, owner, exchange, str(request), str(outcome)))
 
     async def log_about(self, owner):
         return [
-            {"at": now(), "requester": r, "request": q, "outcome": o}
-            for r, who, q, o in self.log
+            {"id": i, "at": now(), "requester": r, "request": q, "outcome": o, "exchange": e}
+            for i, (r, who, e, q, o) in reversed(list(enumerate(self.log)))
             if who == owner
         ]
 

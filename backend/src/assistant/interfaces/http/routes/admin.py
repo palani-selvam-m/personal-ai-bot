@@ -9,8 +9,8 @@ from pydantic import BaseModel
 
 from assistant.domain.policies.team_chart import ROLES
 from assistant.infrastructure.persistence.org_chart import PostgresOrgChart
+from assistant.interfaces.http.middleware.access import require_trusted
 from assistant.interfaces.http.middleware.current_user import CurrentUser, may_edit_chart
-from assistant.interfaces.http.middleware.local_only import require_local
 
 
 def require_editor(request: Request, user: CurrentUser) -> None:
@@ -19,7 +19,7 @@ def require_editor(request: Request, user: CurrentUser) -> None:
 
 
 router = APIRouter(
-    prefix="/admin", dependencies=[Depends(require_local), Depends(require_editor)]
+    prefix="/admin", dependencies=[Depends(require_trusted), Depends(require_editor)]
 )
 
 

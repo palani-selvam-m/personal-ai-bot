@@ -42,9 +42,10 @@
 .history ul { list-style: none; margin: 0; padding: 0; }
 .history li { display: flex; align-items: center; border-radius: 10px; }
 .history li:hover, .history li:focus-within { background: var(--bg-subtle); }
+.history-loader { display: flex; flex-direction: column; gap: 0.9rem; padding: 0.6rem 0.4rem; }
 .history .open-chat { flex: 1; min-width: 0; justify-content: flex-start; border: 0; background: none; color: var(--text-secondary);
   padding: 0.42rem 0.6rem; font-weight: 450; font-size: 0.89rem; }
-.history .open-chat > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history .open-chat > span:not(.spinner, .dot) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .history [aria-current] { color: var(--text-primary); font-weight: 600; }
 .history .tool-btn { opacity: 0; width: 28px; height: 28px; }
 .history li:hover .tool-btn, .history .tool-btn:focus-visible { opacity: 1; }

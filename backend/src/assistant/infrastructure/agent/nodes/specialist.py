@@ -11,7 +11,6 @@ from langchain_core.messages import AIMessageChunk, ToolMessage
 from langchain_core.tools import BaseTool
 from langgraph.config import get_stream_writer
 from langgraph.errors import GraphRecursionError
-from openai import APIError
 
 from assistant.config import Settings
 from assistant.domain.entities.action import Action
@@ -26,7 +25,7 @@ from assistant.infrastructure.agent.state import (
     playbook_text,
     taught_text,
 )
-from assistant.infrastructure.models.openai import chat_model
+from assistant.infrastructure.models.chat import MODEL_ERRORS, chat_model
 from assistant.infrastructure.sources.gmail import Gmail
 from assistant.infrastructure.sources.mcp import McpSources
 from assistant.infrastructure.sources.microsoft import Outlook
@@ -94,7 +93,7 @@ class SpecialistNode:
             try:
                 found = await self._run(specialist, state, tools, available) if tools else {}
                 return {**found, "warnings": warnings}
-            except APIError:
+            except MODEL_ERRORS:
                 raise
             except GraphRecursionError:
                 warnings.append(

@@ -3,10 +3,10 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends
 
+from assistant.interfaces.http.middleware.access import require_trusted
 from assistant.interfaces.http.middleware.current_user import CurrentUser
-from assistant.interfaces.http.middleware.local_only import require_local
 
-router = APIRouter(prefix="/conversations", dependencies=[Depends(require_local)])
+router = APIRouter(prefix="/conversations", dependencies=[Depends(require_trusted)])
 
 
 @router.get("")

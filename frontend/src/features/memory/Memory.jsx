@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { apiDelete, apiPost, apiPut } from "../../shared/api/client.js";
+import Button from "../../shared/components/Button.jsx";
+import Loader from "../../shared/components/Loader.jsx";
 import Modal from "../../shared/components/Modal.jsx";
 import Tabs from "../../shared/components/Tabs.jsx";
 import MemoryForm, { KINDS } from "./MemoryForm.jsx";
@@ -45,7 +47,7 @@ function Card({ memory, onSwitch, onEdit, onForget }) {
       <footer>
         <small className="muted">{added(memory)}</small>
         <button className="link" onClick={onEdit}>Edit</button>
-        <button className="link" onClick={onForget}>Forget</button>
+        <Button className="link" onClick={onForget}>Forget</Button>
       </footer>
     </article>
   );
@@ -77,9 +79,9 @@ export default function Memory({ memories, onChange }) {
     await refresh();
   }
 
-  function forget(memory) {
+  async function forget(memory) {
     if (window.confirm(`Forget this ${memory.kind}?\n\n${memory.title || memory.text}`))
-      change(() => apiDelete(`/memories/${memory.id}`));
+      await change(() => apiDelete(`/memories/${memory.id}`));
   }
 
   return (
@@ -100,7 +102,7 @@ export default function Memory({ memories, onChange }) {
         {[failed, error].filter(Boolean).map((text) => (
           <p key={text} className="notice error" role="alert">{text}</p>
         ))}
-        {!loaded && !error && <p className="muted">Loading…</p>}
+        {!loaded && !error && <Loader label="Opening your memory" cards={3} />}
         {loaded && !configured && (
           <p className="notice">Off. Set DATABASE_URL in .env to let the assistant remember.</p>
         )}

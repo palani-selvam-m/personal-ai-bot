@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { TrashIcon } from "../../shared/components/Icons.jsx";
+import Loader from "../../shared/components/Loader.jsx";
 import Initials from "../../shared/components/Initials.jsx";
 import PageLink from "../../shared/components/PageLink.jsx";
 import { apiDelete, apiGet, apiPut } from "../../shared/api/client.js";
+import { useOnce } from "../../shared/utils/useOnce.js";
 import "./team.css";
 
 const FIRST_ROLE = "tl"; // for someone placed at the top who has no role yet
@@ -27,7 +29,8 @@ export default function TeamChart({ me, go, onChange }) {
   const tops = people.filter((p) => p.role && !p.reports_to);
   const waiting = people.filter((p) => !p.role);
 
-  async function change(work) {
+  // One change after the other: the next one builds on the chart as it is then.
+  const [change, saving] = useOnce(async (work) => {
     setError("");
     setOver(null);
     setPicked("");
@@ -38,7 +41,7 @@ export default function TeamChart({ me, go, onChange }) {
       setError(e.message);
     }
     await load();
-  }
+  });
 
   const save = (id, role, above) =>
     change(() => apiPut(`/admin/chart/${id}`, { role, reports_to: above || null }));
@@ -119,11 +122,11 @@ export default function TeamChart({ me, go, onChange }) {
             <small>{about(person)}</small>
           </button>
           {!active && <span className="badge disconnected">Not active</span>}
-          <select value={role} aria-label={`Role of ${name}`} onClick={(e) => e.stopPropagation()}
+          <select value={role} disabled={saving} aria-label={`Role of ${name}`} onClick={(e) => e.stopPropagation()}
             onChange={(e) => save(id, e.target.value, person.reports_to)}>
             {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
           </select>
-          <button className="tool-btn" onClick={(e) => { e.stopPropagation(); remove(id); }}
+          <button className="tool-btn" disabled={saving} onClick={(e) => { e.stopPropagation(); remove(id); }}
             aria-label={`Take ${name} off the chart`} title="Take off the chart">
             <TrashIcon />
           </button>
@@ -147,13 +150,14 @@ export default function TeamChart({ me, go, onChange }) {
           <PageLink to="chat" go={go} className="button">← Back to Chat</PageLink>
         </div>
         {error && <p className="notice error" role="alert">{error}</p>}
-        {!data && !error && <p className="muted">Loading…</p>}
+        {!data && !error && <Loader label="Opening the team chart" cards={2} />}
         {data && !data.configured && (
           <p className="notice">
             The team chart needs sign-in and a database. Set ONBOARDING_ENABLED and DATABASE_URL in
             .env, then restart.
           </p>
         )}
+        {saving && <Loader label="Saving" />}
         {picked && (
           <p className="notice with-icon picking" role="status">
             <span>

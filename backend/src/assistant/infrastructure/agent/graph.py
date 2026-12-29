@@ -1,11 +1,11 @@
 import asyncio
+import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import aclosing
 from typing import Any
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
-from openai import APIError
 
 from assistant.application.ports.memory import MemoryPort
 from assistant.application.use_cases.ask_people import AskPeople
@@ -21,6 +21,7 @@ from assistant.infrastructure.agent.nodes.supervise import SuperviseNode
 from assistant.infrastructure.agent.nodes.write import WriteNode
 from assistant.infrastructure.agent.sources import MAX_SOURCES
 from assistant.infrastructure.agent.state import AgentState
+from assistant.infrastructure.models.chat import MODEL_ERRORS, missing_key, problem
 from assistant.infrastructure.models.jev import JevRouter
 from assistant.infrastructure.sources.gmail import Gmail
 from assistant.infrastructure.sources.mcp import McpSources
@@ -130,8 +131,8 @@ class LangGraphAgent:
         can_follow_up: bool = False,
         can_ask_people: bool = False,
     ) -> AsyncGenerator[AnswerEvent, None]:
-        if not self._settings.openai_api_key:
-            raise DomainError("Set OPENAI_API_KEY in .env.")
+        if missing := missing_key(self._settings):
+            raise DomainError(f"Set {missing} in .env.")
 
         connected = (["gmail"] if self._gmail.connected else []) + self._mcp.configured
         if self._outlook and self._outlook.connected:
@@ -153,8 +154,9 @@ class LangGraphAgent:
                         yield part
                     else:
                         state = part
-        except APIError as error:
-            raise DomainError(f"OpenAI could not answer: {error.message}") from error
+        except MODEL_ERRORS as error:
+            logging.getLogger("assistant").warning("The model failed: %s", type(error).__name__)
+            raise DomainError(problem(error)) from error
         yield Answer(
             text=state["text"],
             tools_used=list(dict.fromkeys(state["tools_used"])),

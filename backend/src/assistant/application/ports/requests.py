@@ -48,6 +48,18 @@ class BotRequest:
 
 
 @dataclass(frozen=True)
+class Exchange:
+    """One question about someone and what was said, for that person to read."""
+
+    id: str
+    requester: str
+    question: str
+    answer: str = ""  # exactly what was sent, or nothing
+    note: str = ""
+    at: datetime | None = None
+
+
+@dataclass(frozen=True)
 class BotAnswer:
     text: str
     warnings: list[str] = field(default_factory=list)
@@ -115,7 +127,15 @@ class RequestStore(Protocol):
     async def withdraw(self, requester: str, request_id: str) -> None:
         """The asker needs it no more: it stops waiting, and its texts go."""
 
-    async def record(self, requester: str, owner: str, request: str, outcome: str) -> None: ...
+    async def save_exchange(self, owner: str, exchange: Exchange) -> None:
+        """An ID that exists already gets the new answer and note."""
+
+    async def exchange(self, owner: str, exchange_id: str) -> Exchange | None:
+        """None if it is not about this person, or no longer kept."""
+
+    async def record(
+        self, requester: str, owner: str, request: str, outcome: str, exchange: str
+    ) -> None: ...
 
     async def log_about(self, owner: str) -> list[dict]: ...
 

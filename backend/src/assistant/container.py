@@ -31,15 +31,14 @@ from assistant.infrastructure.agent.summarise import SummariseReplies
 from assistant.infrastructure.models.jev import JevRouter
 from assistant.infrastructure.models.openai import embed
 from assistant.infrastructure.org.erp_identity import ErpSignIn
-from assistant.infrastructure.org.file_directory import FileDirectory
 from assistant.infrastructure.org.profiles import Profiles
 from assistant.infrastructure.org.still_employed import StillEmployed
-from assistant.infrastructure.org.team_chart import TeamChart
 from assistant.infrastructure.persistence.actions import PostgresActions
 from assistant.infrastructure.persistence.conversations import PostgresConversations
 from assistant.infrastructure.persistence.feedback import FeedbackLog
 from assistant.infrastructure.persistence.jobs import PostgresJobRegistry, PostgresJobs
 from assistant.infrastructure.persistence.memories import PostgresMemories
+from assistant.infrastructure.persistence.org_chart import PostgresOrgChart
 from assistant.infrastructure.persistence.postgres import Postgres
 from assistant.infrastructure.persistence.requests import PostgresRequests
 from assistant.infrastructure.persistence.vault import APP, Vault, VaultTokenStore
@@ -112,12 +111,11 @@ class Container(Assistant):
     teams: TeamsAuth
     # Between people's bots. `network` carries the questions, `orchestrator` decides on them.
     request_store: PostgresRequests
-    org: FileDirectory
+    org: PostgresOrgChart
     profiles: Profiles
     passes: Passes
     network: A2ANetwork
     orchestrator: Orchestrator
-    team_chart: TeamChart
     feedback: FeedbackLog
     _workspaces: dict[str, Workspace] = field(default_factory=dict)
     _building: Lock = field(default_factory=Lock)
@@ -310,7 +308,7 @@ def build_container(settings: Settings | None = None) -> Container:
     postgres = Postgres(settings.database_url)
     keys = KnowledgeKeys(store)
     request_store = PostgresRequests(postgres, keys)
-    org = FileDirectory(settings.org_file)
+    org = PostgresOrgChart(postgres)
     passes = Passes(store)
     bots = Bots(settings, jev, lambda user_id: container.workspace(user_id))
     registry = PostgresJobRegistry(postgres, keys)
@@ -346,7 +344,6 @@ def build_container(settings: Settings | None = None) -> Container:
         passes=passes,
         network=A2ANetwork(passes),
         orchestrator=Orchestrator(org, request_store, bots),
-        team_chart=TeamChart(settings.data_dir / "team_chart.json"),
         **vars(assistant),
     )
     return container

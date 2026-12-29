@@ -3,6 +3,7 @@ from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, Response
 
+from assistant.config import Settings
 from assistant.container import Workspace
 from assistant.domain.entities.identity import Identity, Login
 from assistant.infrastructure.security.sessions import CONFIRM_WITHIN, MAX_AGE_SECONDS
@@ -65,6 +66,12 @@ async def current_workspace(request: Request) -> Workspace:
     if not user.ready:
         raise HTTPException(401, "Confirm with the ERP who you are first.")
     return container.workspace(user.id)
+
+
+def may_edit_chart(settings: Settings, user: Identity) -> bool:
+    """By what the ERP confirmed, not by the address someone signed in with."""
+    listed = {email.strip().lower() for email in settings.admin_emails.split(",")} - {""}
+    return not listed or user.email in listed
 
 
 CurrentUser = Annotated[Workspace, Depends(current_workspace)]

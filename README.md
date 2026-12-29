@@ -73,22 +73,26 @@ An administrator registers an app once in Microsoft Entra: single tenant, platfo
 
 ## Team chart
 
-Open `http://localhost:5173/admin` to say who is in whose team. The chart has three levels:
-managers, the Team Leads under them, and each Team Lead's members. Drag people onto each other. It saves as you go, to `backend/data/team_chart.json`, and the request rules
-below read it. For now it starts with made-up people and no real ones: a manager, four TLs and three
-members in each team. With sign-in on, only the
-emails in `ADMIN_EMAILS` can open it; put yours there.
+**Team chart** in the menu at the top right (`http://localhost:5173/admin`) says who has which role and
+who reports to whom: CEO, SPM, PM, Team Lead, Member. It needs sign-in and `DATABASE_URL` with the
+latest tables (run the `migrate` command again after an update).
+
+- People appear under **Not placed** once they have signed in and the ERP has confirmed them.
+- Drag someone onto the person they report to, or click one and then the other. Change the role in the
+  list on the card. Levels can be skipped, and the person above always needs a higher role.
+- Taking someone off the chart leaves their team there, with nobody above it.
+- **The chart decides whose work people can ask about**, from the next question on. Everyone above sees
+  someone's ERP work status without a question first, unless that person changes it under Requests.
+- **Anyone who is signed in can change it**, also to put themselves above others. Every change is kept in
+  the table `org_changes`, with who made it. Before more people join, put the ERP emails of those who
+  may in `ADMIN_EMAILS`.
 
 ## Requests between people
 
 Ask, for example: "Is the banner approved, and is the client portal late?" Your assistant finds the
 right people below you, has their assistants asked, and combines what they say into one answer.
 
-This needs sign-in, `DATABASE_URL` with the latest tables (run the `migrate` command again after an
-update), and a list of who works for whom. Until the admin panel supplies that list, copy
-`org.example.json` to `backend/org.json`, fill it in and restart. Use the email addresses that people have
-in the ERP. Git ignores your copy. Someone can
-be asked once they have signed in here and connected a source.
+This needs the team chart above. Someone can be asked once they are on it and have connected a source.
 
 - **Each person chooses what their assistant may tell**, on the **Requests** page: Always, Ask me
   each time, or Never. ERP tasks and projects start on Always, Teams and mail on Ask me. Tell people
@@ -96,7 +100,7 @@ be asked once they have signed in here and connected a source.
 - **Ask me:** you get a card with an Ask button. The other person sees the question and a draft,
   changes it if they like, and presses Send or Decline. The reply comes to your chat. Without one,
   the question ends after 3 days.
-- **Only downwards** in the hierarchy, plus the `links` in the file, which work in one direction.
+- **Only downwards** in the chart, through all levels.
 - **Never used for others:** memory, saved chats, and ERP records other than tasks and projects.
 - **At most 5 people** for one message: each of their assistants uses OpenAI like a normal question.
 - Name the people to ask. With `TYPESAFE_API_KEY`, Jev also finds them when you don't. It then

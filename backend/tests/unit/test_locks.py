@@ -10,8 +10,10 @@ from assistant.infrastructure.security.knowledge_keys import KnowledgeKeys
 from assistant.infrastructure.security.token_store import TokenStore
 
 CODE = Path(assistant.__file__).parent
-# Sign-in and connections, the orchestrator, the follow-up timer, and what migrates.
-MAY_SEE_EVERYONE = {"postgres.py", "vault.py", "requests.py", "jobs.py", "move_files.py"}
+# Sign-in and connections, the orchestrator and its chart, the follow-up timer, and what migrates.
+MAY_SEE_EVERYONE = {
+    "postgres.py", "vault.py", "requests.py", "org_chart.py", "jobs.py", "move_files.py",
+}  # fmt: skip
 
 
 def test_only_the_agreed_parts_can_reach_everyones_rows():

@@ -3,14 +3,13 @@
 Karthik manages Palani and Kumaresan. Eli and Dev are in Kumaresan's team, Mia and Raj in Palani's.
 """
 
-import json
 import uuid
 from dataclasses import replace
 from datetime import UTC, datetime
 
 from assistant.application.ports.requests import BotAnswer, BotRequest, Member, Profile
 from assistant.domain.policies.access import OWNER_TIME
-from assistant.infrastructure.org.file_directory import FileDirectory
+from assistant.domain.policies.team_chart import Chart, Place
 
 KARTHIK, PALANI, KUMARESAN = "karthik@x.com", "palani@x.com", "kumaresan@x.com"
 ELI, DEV, MIA, RAJ = "eli@x.com", "dev@x.com", "mia@x.com", "raj@x.com"
@@ -23,22 +22,35 @@ PEOPLE = [
     (MIA, "Mia Rao", "Developer", PALANI),
     (RAJ, "Raj Iyer", "Tester", PALANI),
 ]
-# Emails are only for the hierarchy. Everything else goes by the ID of the identity.
+ROLES = {"Manager": "pm", "Team lead": "tl"}
+# Emails are for reading the tests. The app goes by the ID of the identity.
 ID = {email: str(uuid.uuid5(uuid.NAMESPACE_URL, email)) for email, *_ in PEOPLE}
 EMAIL = {user_id: email for email, user_id in ID.items()}
 PROJECTS = {PALANI: ["Client portal"], ELI: ["Banner"], DEV: ["Brochure"], MIA: ["Payments"]}
 
 
-def directory(tmp_path, links=()):
-    path = tmp_path / "org.json"
-    people = [
-        {"email": e, "name": n, "role": r, **({"reports_to": m} if m else {})}
-        for e, n, r, m in PEOPLE
-    ]
-    path.write_text(
-        json.dumps({"people": people, "links": [{"from": a, "to": b} for a, b in links]})
-    )
-    return FileDirectory(path)
+class Org:
+    """Like PostgresOrgChart, in memory."""
+
+    configured = True
+
+    def __init__(self):
+        self.now = Chart()
+        for email, name, title, leader in PEOPLE:
+            self.put(email, ROLES.get(title, "employee"), leader, name=name, title=title)
+
+    def put(self, email, role, leader="", **values):
+        old = self.now.places.get(ID[email]) or Place(ID[email], "", role)
+        values |= {"role": role, "reports_to": ID.get(leader, "")}
+        self.now = self.now.placed(replace(old, **values))
+
+    def leaves(self, email):
+        places = dict(self.now.places)
+        places[ID[email]] = replace(places[ID[email]], active=False)
+        self.now = Chart(places)
+
+    async def chart(self):
+        return self.now
 
 
 def now():
@@ -73,8 +85,8 @@ class Store:
         names = {email: name for email, name, *_ in PEOPLE}
         return {o: Member(EMAIL[o], names[EMAIL[o]]) for o in owners if o in EMAIL}
 
-    async def profiles(self, emails):
-        return {e: self.bots[ID[e]] for e in emails if ID.get(e) in self.bots}
+    async def profiles(self, owners):
+        return {o: self.bots[o] for o in owners if o in self.bots}
 
     async def profile_of(self, bot_id):
         return next((p for p in self.bots.values() if p.bot_id == bot_id), None)

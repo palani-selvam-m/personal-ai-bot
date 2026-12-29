@@ -4,13 +4,13 @@ import re
 from dataclasses import dataclass, field
 
 from assistant.application.ports.requests import (
-    Member,
     OrgDirectory,
     Profile,
     RequestStore,
     Scorer,
 )
 from assistant.domain.policies.access import MAX_PEOPLE
+from assistant.domain.policies.team_chart import Chart, Place
 
 THRESHOLD = 0.5
 BATCH = 20  # choices in one request to the scorer
@@ -20,7 +20,7 @@ LISTED = 5
 
 @dataclass(frozen=True)
 class Found:
-    people: list[Member] = field(default_factory=list)
+    people: list[Place] = field(default_factory=list)
     problem: str = ""  # for the user, when it is not clear who is meant
     warnings: list[str] = field(default_factory=list)
 
@@ -31,16 +31,19 @@ class FindPeople:
         self._store = store
         self._scorer = scorer
 
-    def anyone(self, person: str) -> bool:
-        return bool(self._org.below(person))
+    async def anyone(self, person: str) -> bool:
+        return bool((await self._org.chart()).below(person))
 
     async def __call__(self, person: str, question: str, names: list[str]) -> Found:
+        chart = await self._org.chart()
         names = [n for n in names if n.strip()]
-        return self._named(person, names) if names else await self._scored(person, question)
+        if names:
+            return self._named(chart, person, names)
+        return await self._scored(chart, person, question)
 
-    def _named(self, person: str, names: list[str]) -> Found:
-        everyone = self._reachable(person)
-        people: dict[str, Member] = {}
+    def _named(self, chart: Chart, person: str, names: list[str]) -> Found:
+        everyone = _reachable(chart, person)
+        people: dict[str, Place] = {}
         for name in names:
             found = _matching(everyone, name)
             if not found:
@@ -48,41 +51,36 @@ class FindPeople:
             if len(found) > 1:
                 listed = ", ".join(_described(m) for m in found[:LISTED])
                 return Found(problem=f"Several people fit {name}: {listed}. Which one do you mean?")
-            people[found[0].email] = found[0]
+            people[found[0].user_id] = found[0]
         chosen = list(people.values())
         if len(chosen) > MAX_PEOPLE:
             return Found(problem=f"I can ask at most {MAX_PEOPLE} people for one question.")
         return Found(chosen)
 
-    async def _scored(self, person: str, question: str) -> Found:
+    async def _scored(self, chart: Chart, person: str, question: str) -> Found:
         if not self._scorer.configured:
             return Found(problem="Tell me the name of the person whose assistant I should ask.")
-        everyone = self._reachable(person)
-        allowed = {m.email for m in everyone}
-        profiles = await self._store.profiles(allowed)
-        chosen: dict[str, tuple[float, Member]] = {}
-        seen = {person}
-        level = self._org.below(person)
+        profiles = await self._store.profiles([m.user_id for m in _reachable(chart, person)])
+        chosen: dict[str, tuple[float, Place]] = {}
+        level = chart.below(person)
         try:
             while level:
-                level = [m for m in level if m.email in allowed and m.email not in seen]
-                seen |= {m.email for m in level}
                 branches = await self._fitting(
-                    question, {m.email: (m, self._branch(m, profiles)) for m in level}
+                    question, {m.user_id: (m, _branch(chart, m, profiles)) for m in level}
                 )
                 level = []
                 # Someone with a team is scored a second time, on their own work alone.
                 leads = {
-                    m.email: (m, _summary(m, profiles))
+                    m.user_id: (m, _summary(m, profiles))
                     for _, m in branches
-                    if self._org.below(m.email)
+                    if chart.below(m.user_id)
                 }
-                own = {m.email for _, m in await self._fitting(question, leads)}
+                own = {m.user_id for _, m in await self._fitting(question, leads)}
                 for score, member in branches:
-                    if member.email not in leads or member.email in own:
-                        chosen[member.email] = score, member
-                    if member.email in leads:
-                        level += self._org.below(member.email)
+                    if member.user_id not in leads or member.user_id in own:
+                        chosen[member.user_id] = score, member
+                    if member.user_id in leads:
+                        level += chart.below(member.user_id)
         except Exception as error:
             problem = "I could not work out whom to ask. Tell me the name of the person."
             return Found(problem=problem, warnings=[f"Jev could not choose: {error}"])
@@ -96,8 +94,8 @@ class FindPeople:
         return Found(best[:MAX_PEOPLE], warnings=warnings)
 
     async def _fitting(
-        self, question: str, choices: dict[str, tuple[Member, str]]
-    ) -> list[tuple[float, Member]]:
+        self, question: str, choices: dict[str, tuple[Place, str]]
+    ) -> list[tuple[float, Place]]:
         found = []
         listed = list(choices.values())
         for start in range(0, len(listed), BATCH):
@@ -114,41 +112,39 @@ class FindPeople:
             found += [(scores[key], m) for key, (m, _) in batch.items() if scores[key] >= THRESHOLD]
         return found
 
-    def _branch(self, member: Member, profiles: dict[str, Profile]) -> str:
-        """Covers their team too, or those further down would never be found."""
-        parts = [_summary(member, profiles)]
-        parts += [_summary(m, profiles) for m in self._reachable(member.email)]
-        return " | ".join(dict.fromkeys(p for p in parts if p))[:MAX_SUMMARY]
 
-    def _reachable(self, person: str) -> list[Member]:
-        found: dict[str, Member] = {}
-        todo = self._org.below(person)
-        while todo:
-            member = todo.pop(0)
-            if member.email == person or member.email in found:
-                continue
-            if self._org.relation(person, member.email) is None:
-                continue  # linked to someone below, which does not make them this person's
-            found[member.email] = member
-            todo += self._org.below(member.email)
-        return list(found.values())
+def _reachable(chart: Chart, person: str) -> list[Place]:
+    """Everyone below, through every level."""
+    found: dict[str, Place] = {}
+    todo = chart.below(person)
+    while todo:
+        member = todo.pop(0)
+        if member.user_id not in found:
+            found[member.user_id] = member
+            todo += chart.below(member.user_id)
+    return list(found.values())
 
 
-def _summary(member: Member, profiles: dict[str, Profile]) -> str:
-    profile = profiles.get(member.email)
-    role = member.role or (profile.role if profile else "")
+def _branch(chart: Chart, member: Place, profiles: dict[str, Profile]) -> str:
+    """Covers their team too, or those further down would never be found."""
+    parts = [_summary(m, profiles) for m in [member, *_reachable(chart, member.user_id)]]
+    return " | ".join(dict.fromkeys(parts))[:MAX_SUMMARY]
+
+
+def _summary(member: Place, profiles: dict[str, Profile]) -> str:
+    profile = profiles.get(member.user_id)
     projects = f"Projects: {', '.join(profile.projects)}" if profile and profile.projects else ""
-    return ". ".join(part for part in (role, projects) if part)
+    return ". ".join(part for part in (member.described_as, projects) if part)
 
 
-def _described(member: Member) -> str:
-    return f"{member.name} ({member.role})" if member.role else member.name
+def _described(member: Place) -> str:
+    return f"{member.name} ({member.described_as})"
 
 
-def _matching(everyone: list[Member], name: str) -> list[Member]:
+def _matching(everyone: list[Place], name: str) -> list[Place]:
     wanted = re.findall(r"\w+", name.lower())
 
-    def words(member: Member) -> list[str]:
+    def words(member: Place) -> list[str]:
         return re.findall(r"\w+", member.name.lower())
 
     whole = [m for m in everyone if words(m) == wanted]

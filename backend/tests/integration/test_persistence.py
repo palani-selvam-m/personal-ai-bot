@@ -78,6 +78,7 @@ def with_database(test):
                 "004_agents.sql",
                 "005_connections.sql",
                 "006_identity.sql",
+                "007_org_chart.sql",
             ]
             assert await database.migrate() == []
             async with database.system_connection() as db:
@@ -448,7 +449,7 @@ def test_questions_between_people():
         assert (again.bot_id, again.projects) == (eli.bot_id, ["Banner"])
         assert (await store.profile_of(eli.bot_id)).name == "Eli T"
         assert await store.profile_of("nonsense") is None
-        assert set(await store.profiles(["eli", "dev"])) == {"eli"}
+        assert set(await store.profiles([ID["eli"], ID["dev"]])) == {ID["eli"]}
         assert (await store.people([ID["eli"]]))[ID["eli"]].email == "eli"
 
         await store.save_sharing(ID["eli"], RequestType.TASK_STATUS, Sharing.ASK)

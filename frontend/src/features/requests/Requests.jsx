@@ -107,7 +107,7 @@ export default function Requests({ requests }) {
             <div className="card">
               <h3>What your assistant may tell others</h3>
               <p className="muted">
-                Only people above you, or linked to you by an administrator, can ask. "Always" means it
+                Only people above you on the team chart can ask. "Always" means it
                 answers at once, without asking you. Your private memory and chats with
                 your assistant are never used.
               </p>

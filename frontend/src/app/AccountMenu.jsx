@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import Avatar from "../shared/components/Avatar.jsx";
-import { GearIcon, LogOutIcon } from "../shared/components/Icons.jsx";
+import { GearIcon, LogOutIcon, TeamIcon } from "../shared/components/Icons.jsx";
 
 // The signed-in user, at the top right: who they are, setup and sign out.
 export default function AccountMenu({ me, name, onSetup, onSignOut }) {
-  const { email, employee_id: employeeId, logins = [] } = me;
+  const { email, employee_id: employeeId, logins = [], may_edit_chart: mayEditChart } = me;
   const [open, setOpen] = useState(false);
   const box = useRef(null);
 
@@ -41,6 +41,11 @@ export default function AccountMenu({ me, name, onSetup, onSignOut }) {
               <button onClick={onSetup}>
                 <GearIcon /> Setup
               </button>
+              {mayEditChart && (
+                <a className="button" href="/admin">
+                  <TeamIcon /> Team chart
+                </a>
+              )}
               <button onClick={onSignOut}>
                 <LogOutIcon /> Sign out
               </button>

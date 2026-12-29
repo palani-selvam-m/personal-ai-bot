@@ -140,8 +140,8 @@ class LangGraphAgent:
         messages.append({"role": "user", "content": question})
         state = {"messages": messages, "connected": connected, "can_teach": can_teach}
         state |= {"can_act": can_act, "can_follow_up": can_follow_up}
-        others = bool(self._ask_people and self._ask_people.available)
-        state["can_ask_people"] = can_ask_people and others
+        ask_people = self._ask_people if can_ask_people else None
+        state["can_ask_people"] = bool(ask_people and await ask_people.available())
         try:
             async with aclosing(self._parts(state)) as parts:
                 async for mode, part in parts:

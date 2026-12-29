@@ -198,8 +198,7 @@ class Orchestrator:
         if requester == owner:
             return {}
         try:
-            people = await self._store.people([requester, owner])
-            relation = self._org.relation(people[requester].email, people[owner].email)
+            relation = (await self._org.chart()).relation(requester, owner)
             chosen = await self._store.sharing(owner)
             return {t: decide(relation, t, chosen.get(t)) for t in SOURCES}
         except Exception as error:  # if the rules cannot be read, nobody gets in

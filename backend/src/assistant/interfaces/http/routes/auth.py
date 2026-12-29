@@ -9,6 +9,7 @@ from assistant.interfaces.http.middleware.current_user import (
     LOGIN_COOKIE,
     SESSION_COOKIE,
     CurrentUser,
+    may_edit_chart,
     start_session,
     tie_to_browser,
     visitor,
@@ -32,6 +33,7 @@ async def me(request: Request, response: Response) -> dict:
         "employee_id": "",
         "logins": [],
         "setup_done": False,
+        "may_edit_chart": False,
     }
     if not container.settings.onboarding_enabled:
         return {**nobody, "step": "ready"}
@@ -52,6 +54,7 @@ async def me(request: Request, response: Response) -> dict:
         "employee_id": user.employee_id,
         "logins": await asyncio.to_thread(container.vault.logins, user.id),
         "setup_done": user.setup_done,
+        "may_edit_chart": may_edit_chart(container.settings, user),
     }
 
 

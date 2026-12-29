@@ -38,16 +38,18 @@ from tests.unit.test_agent_graph import (
 )
 from tests.unit.test_jobs import START, FakeChats, FakeJobs, FakeScheduler
 
-ELI_JOB = Job("Ask Eli", Colleague("Eli", ELI, "Approved?", ["messages_summary"], now()))
+ELI_JOB = Job("Ask Eli", Colleague("Eli", ID[ELI], "Approved?", ["messages_summary"], now()))
 
 
 class PretendPeople:
     """In place of AskPeople."""
 
-    available = True
-
-    def __init__(self, *said, jobs=()):
+    def __init__(self, *said, jobs=(), available=True):
+        self.offered = available
         self.said, self.jobs, self.asked = said, list(jobs), []
+
+    async def available(self):
+        return self.offered
 
     async def __call__(self, questions, tell):
         self.asked.append(questions)
@@ -104,8 +106,7 @@ def test_colleagues_and_own_records_are_combined(agent):
 
 @pytest.mark.parametrize("why", ["not local", "nobody below"])
 def test_others_are_not_asked_when_that_is_not_on_offer(agent, why):
-    people = PretendPeople(ELI_SAID)
-    people.available = why != "nobody below"
+    people = PretendPeople(ELI_SAID, available=why != "nobody below")
     made = agent(people, people_plan("Eli", specialists=("task",)))
     asyncio.run(made.ask("Ask Eli", [], can_ask_people=why != "not local"))
     assert people.asked == []
@@ -153,7 +154,8 @@ class World:
         self.withdrawn.append(job.id)
 
     async def start(self):
-        details = Colleague("Eli", ELI, "Approved?", ["mail_summary"], START + timedelta(days=3))
+        until = START + timedelta(days=3)
+        details = Colleague("Eli", ID[ELI], "Approved?", ["mail_summary"], until)
         (job,) = await self.jobs.add([Job("Ask Eli", details)], "chat")
         assert self.asked == []  # nothing before the button
         return await self.manage.confirm(job.id)

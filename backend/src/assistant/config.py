@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     data_dir: Path = BACKEND_DIR / "data"
     # Google sign-in, the setup page and per-user connections. Off: one user, no login.
     onboarding_enabled: bool = False
-    # Who may open /admin when sign-in is on: emails, comma separated.
+    # Who may open the team chart: ERP emails, comma separated. Empty: everyone who is signed in.
     admin_emails: str = ""
 
     openai_api_key: str = ""
@@ -35,9 +35,6 @@ class Settings(BaseSettings):
     # Encrypts the connections, knowledge and chats kept there. Losing it loses them.
     # Without it: the key in data/secret.key.
     encryption_key: str = ""
-
-    # Who works for whom, for asking other people's assistants. See org.example.json.
-    org_file: Path | None = BACKEND_DIR / "org.json"
 
     # Follow-ups. Without an address, a small Temporal server is started inside the app.
     timezone: str = "Asia/Kolkata"

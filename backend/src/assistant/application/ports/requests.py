@@ -3,7 +3,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal, Protocol
 
-from assistant.domain.policies.access import Relation, RequestType, Sharing
+from assistant.domain.policies.access import RequestType, Sharing
+from assistant.domain.policies.team_chart import Chart
 
 Status = Literal[
     "drafting", "pending", "answered", "rejected", "withdrawn", "expired"
@@ -15,7 +16,6 @@ ReplyState = Literal["answered", "waiting", "refused", "failed"]
 class Member:
     email: str
     name: str
-    role: str = ""
 
 
 @dataclass(frozen=True)
@@ -66,17 +66,12 @@ class Reply:
 
 
 class OrgDirectory(Protocol):
-    """People are known by their email in the ERP."""
-
-    def relation(self, requester: str, owner: str) -> Relation | None:
-        """None when the requester may not ask, or either is unknown."""
-
-    def below(self, person: str) -> list[Member]:
-        """Those one step below, and those an administrator linked."""
+    async def chart(self) -> Chart:
+        """As it is now. Read it again for every question."""
 
 
 class RequestStore(Protocol):
-    """People are given and returned by the ID of their identity, unless it says email."""
+    """People are given and returned by the ID of their identity."""
 
     @property
     def configured(self) -> bool: ...
@@ -89,10 +84,10 @@ class RequestStore(Protocol):
     async def profile(self, owner: str) -> Profile | None: ...
 
     async def people(self, owners: Iterable[str]) -> dict[str, Member]:
-        """What the ERP calls them, and the address the hierarchy knows them by."""
+        """What the ERP calls them, and their address there."""
 
-    async def profiles(self, emails: Iterable[str]) -> dict[str, Profile]:
-        """By email, as in the hierarchy. Only of people who can use the app now."""
+    async def profiles(self, owners: Iterable[str]) -> dict[str, Profile]:
+        """Only of people who can use the app now."""
 
     async def profile_of(self, bot_id: str) -> Profile | None: ...
 

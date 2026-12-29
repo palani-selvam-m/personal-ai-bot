@@ -1,8 +1,0 @@
-{
-  "people": [
-    { "email": "asha@example.com", "name": "Asha Rao", "role": "Manager" },
-    { "email": "ravi@example.com", "name": "Ravi Kumar", "role": "Team lead, design", "reports_to": "asha@example.com" },
-    { "email": "eli@example.com", "name": "Eli Thomas", "role": "Designer", "reports_to": "ravi@example.com" }
-  ],
-  "links": [{ "from": "ravi@example.com", "to": "asha@example.com" }]
-}

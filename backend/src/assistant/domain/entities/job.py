@@ -59,7 +59,7 @@ class Colleague:
     """Puts a question to another person, whose assistant drafts an answer for them to send."""
 
     person: str
-    email: str
+    user_id: str
     question: str
     topics: list[str]  # where to look; they decide on each of these
     deadline: datetime

@@ -16,7 +16,7 @@ MAX_LOG = 30
 
 
 class PostgresRequests:
-    """People are given and returned by their ID, except where it says email.
+    """People are given and returned by their ID.
 
     A question and its answer are encrypted with the key of the owner, who decides on them.
     """
@@ -59,14 +59,14 @@ class PostgresRequests:
             )
         return {str(r["id"]): Member(r["erp_user"] or "", r["name"]) for r in rows}
 
-    async def profiles(self, emails: Iterable[str]) -> dict[str, Profile]:
+    async def profiles(self, owners: Iterable[str]) -> dict[str, Profile]:
         async with self._database.system_connection() as db:
             rows = await db.fetch(
-                "select a.*, u.erp_user from agents a join app_users u on u.id = a.user_id "
-                "where u.active and u.erp_user = any($1::text[])",
-                list(emails),
+                "select a.* from agents a join app_users u on u.id = a.user_id "
+                "where u.active and a.user_id = any($1::uuid[])",
+                list(owners),
             )
-        return {row["erp_user"]: _profile(row) for row in rows}
+        return {str(row["user_id"]): _profile(row) for row in rows}
 
     async def profile_of(self, bot_id: str) -> Profile | None:
         try:

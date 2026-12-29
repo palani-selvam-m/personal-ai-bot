@@ -24,7 +24,6 @@ class Relation(StrEnum):
 
     ABOVE = "above"
     BELOW = "below"
-    LINKED = "linked"  # may ask, because an administrator said so
 
 
 class Sharing(StrEnum):
@@ -54,9 +53,6 @@ PERMITTED: dict[Relation, frozenset[RequestType]] = {
     # Nobody reads upwards.
     Relation.BELOW: frozenset(
         {RequestType.REQUEST_ATTENDANCE, RequestType.ATTENDANCE_STATUS, RequestType.QUESTION}
-    ),
-    Relation.LINKED: frozenset(
-        {RequestType.TASK_STATUS, RequestType.MESSAGES_SUMMARY, RequestType.MAIL_SUMMARY}
     ),
 }
 

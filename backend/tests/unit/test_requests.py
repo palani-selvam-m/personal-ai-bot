@@ -26,7 +26,6 @@ from assistant.domain.policies.access import (
     decide,
 )
 from assistant.infrastructure.agent.answer_for_others import refusal
-from assistant.infrastructure.org.file_directory import FileDirectory
 from assistant.interfaces.http.app import create_app
 from tests.conftest import RealServiceError
 from tests.unit.company import (
@@ -38,10 +37,10 @@ from tests.unit.company import (
     MIA,
     PALANI,
     RAJ,
+    Org,
     PretendBots,
     PretendJev,
     Store,
-    directory,
     now,
 )
 
@@ -56,10 +55,10 @@ QUESTION = "Is the banner approved, and is the client portal late?"
 class Company:
     """The app with a pretend hierarchy, store and bots."""
 
-    def __init__(self, tmp_path, jev=None, links=(), store=None):
+    def __init__(self, tmp_path, jev=None, store=None):
         settings = Settings(_env_file=None, data_dir=tmp_path / "data", onboarding_enabled=True)
         self.container = c = build_container(settings)
-        self.org, self.store = directory(tmp_path, links), store or Store()
+        self.org, self.store = Org(), store or Store()
         self.bots, self.jev = PretendBots(), jev or PretendJev()
         c.org, c.request_store = self.org, self.store
         c.orchestrator = Orchestrator(self.org, self.store, self.bots)
@@ -123,8 +122,6 @@ def test_a_test_cannot_reach_a_real_service():
         (Relation.ABOVE, MAIL, None, Outcome.NEEDS_OWNER),
         (Relation.ABOVE, MAIL, Sharing.ALLOW, Outcome.ALLOWED),
         (Relation.ABOVE, ERP, Sharing.OFF, Outcome.DENIED),
-        (Relation.LINKED, ERP, None, Outcome.ALLOWED),
-        (Relation.LINKED, RequestType.VIEW_ATTENDANCE, None, Outcome.DENIED),
         (Relation.BELOW, ERP, Sharing.ALLOW, Outcome.DENIED),
         (Relation.BELOW, RequestType.REQUEST_ATTENDANCE, None, Outcome.ALLOWED),
         (Relation.ABOVE, RequestType.APPROVE_ATTENDANCE, None, Outcome.NEEDS_HUMAN),
@@ -135,22 +132,38 @@ def test_rules(relation, topic, sharing, outcome):
     assert decide(relation, topic, sharing) is outcome
 
 
-def test_the_hierarchy(tmp_path):
-    org = directory(tmp_path, links=[(MIA, ELI)])
-    assert org.relation(KARTHIK, ELI) is Relation.ABOVE  # through Kumaresan
-    assert org.relation(ELI, KARTHIK) is Relation.BELOW
-    assert org.relation(PALANI, ELI) is None
-    assert (org.relation(MIA, ELI), org.relation(ELI, MIA)) == (Relation.LINKED, None)
-    assert org.relation("stranger@x.com", ELI) is None
-    assert [m.email for m in org.below(MIA)] == [ELI]
+def test_if_the_chart_cannot_be_read_nobody_gets_in(company):
+    async def broken():
+        raise DomainError("away")
+
+    company.org.chart = broken
+    assert asyncio.run(company.asks(KARTHIK).available()) is False
+    reply = asyncio.run(company.network.ask(ID[KARTHIK], company.store.bot(ELI), QUESTION))
+    assert reply.state == "refused" and company.bots.asked == []
 
 
-@pytest.mark.parametrize("text", ["not json", "[]", '{"people": [{"name": "x"}]}', '{"people": 1}'])
-def test_a_broken_hierarchy_lets_nobody_in(tmp_path, text):
-    path = tmp_path / "org.json"
-    path.write_text(text)
-    assert FileDirectory(path).relation(KARTHIK, ELI) is None
-    assert FileDirectory(tmp_path / "none.json").below(KARTHIK) == []
+def test_a_change_of_the_chart_counts_from_the_next_question(company):
+    company.ask(KUMARESAN, QUESTION, "Eli")
+    assert company.bots.who == [ELI]
+    company.org.put(ELI, "employee", PALANI)
+    assert "nobody called Eli" in company.ask(KUMARESAN, QUESTION, "Eli").said[0].text
+    reply = asyncio.run(company.network.ask(ID[KUMARESAN], company.store.bot(ELI), QUESTION))
+    assert reply.state == "refused" and len(company.bots.asked) == 1
+    assert "says: fine" in company.ask(PALANI, QUESTION, "Eli").said[0].text
+
+
+def test_only_who_has_people_below_is_offered_to_ask(company):
+    offered = {p: asyncio.run(company.asks(p).available()) for p in (KARTHIK, PALANI, ELI)}
+    assert offered == {KARTHIK: True, PALANI: True, ELI: False}
+
+
+def test_the_team_of_someone_who_left_can_still_be_asked_from_above(company):
+    company.org.leaves(KUMARESAN)
+    company.ask(KARTHIK, QUESTION, "Eli")
+    assert company.bots.who == [ELI]
+    assert "nobody called Kumaresan" in company.ask(KARTHIK, QUESTION, "Kumaresan").said[0].text
+    reply = asyncio.run(company.network.ask(ID[KUMARESAN], company.store.bot(ELI), QUESTION))
+    assert reply.state == "refused"
 
 
 # Asking, over A2A
@@ -172,7 +185,7 @@ def test_only_what_is_always_shared_is_used_and_the_rest_waits_on_a_card(company
     ((owner, asker, question, sources),) = company.bots.asked
     assert (owner, asker, question, sources) == (ELI, "Karthik V", QUESTION, {"erp"})
     (job,) = asked.jobs
-    assert (job.title, job.details.email) == ("Ask Eli Thomas", ELI)
+    assert (job.title, job.details.user_id) == ("Ask Eli Thomas", ID[ELI])
     assert set(job.details.topics) == {TEAMS, MAIL}
     assert company.store.requests == {}  # not asked before the button
 
@@ -198,13 +211,6 @@ def test_when_it_is_not_clear_who_is_meant_the_user_is_asked(company, user, name
     asked = company.ask(user, "What about the weather?", *([name] if name else []))
     assert said in asked.said[0].text
     assert company.bots.asked == [] and asked.jobs == []
-
-
-def test_a_link_lets_someone_ask_outside_the_line_but_not_their_team(tmp_path):
-    company = Company(tmp_path, links=[(PALANI, KUMARESAN)])
-    company.ask(PALANI, QUESTION, "Kumaresan")
-    assert company.bots.who == [KUMARESAN]
-    assert "nobody called Eli" in company.ask(PALANI, QUESTION, "Eli").said[0].text
 
 
 def test_the_entrance_refuses_even_if_the_search_went_wrong(company):

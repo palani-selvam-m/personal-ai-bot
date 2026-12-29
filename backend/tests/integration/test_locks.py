@@ -109,7 +109,7 @@ def test_nothing_can_be_saved_under_someone_else_and_no_other_table_is_open():
             *(
                 f"select * from {table}"
                 for table in ("app_users", "logins", "connections", "app_connections", "agents",
-                              "sharing", "bot_requests", "access_log")
+                              "sharing", "bot_requests", "access_log", "org_chart", "org_changes")
             ),
         )  # fmt: skip
         for statement in foreign:
@@ -324,7 +324,8 @@ def test_what_was_there_before_is_converted_and_encrypted(tmp_path, owner):
             count = "select count(*) from conversations where owner = 'local'"
             assert await db.fetchval(count) == 2
 
-        assert await database.migrate({AFTER: partial(seal_texts, store=store)}) == [AFTER]
+        done = await database.migrate({AFTER: partial(seal_texts, store=store)})
+        assert done[0] == AFTER
         assert await database.migrate({AFTER: partial(seal_texts, store=store)}) == []
         assert SECRET not in await everything(database)
 

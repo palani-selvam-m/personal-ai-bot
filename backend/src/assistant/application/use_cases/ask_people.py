@@ -7,7 +7,6 @@ from datetime import datetime
 
 from assistant.application.ports.requests import (
     BotNetwork,
-    Member,
     Reply,
     RequestStore,
 )
@@ -22,6 +21,7 @@ from assistant.domain.policies.access import (
     QUESTION_TIME,
     RequestType,
 )
+from assistant.domain.policies.team_chart import Place
 
 
 @dataclass(frozen=True)
@@ -59,25 +59,26 @@ class AskPeople:
         self._network = network
         self._now = now
 
-    @property
-    def available(self) -> bool:
-        me = self._user.email
-        return bool(me) and self._store.configured and self._find.anyone(me)
+    async def available(self) -> bool:
+        try:
+            return self._store.configured and await self._find.anyone(self._user.id)
+        except DomainError:  # if the chart cannot be read, nobody is asked
+            return False
 
     async def __call__(self, questions: list[PeopleQuestion], tell: Callable[[str], None]) -> Asked:
         said: list[Said] = []
         warnings: list[str] = []
-        todo: list[tuple[Member, str]] = []
+        todo: list[tuple[Place, str]] = []
         try:
             async with asyncio.timeout(QUESTION_TIME.total_seconds()):
                 tell("Finding the right people")
                 for item in questions:
-                    found = await self._find(self._user.email, item.question, item.names)
+                    found = await self._find(self._user.id, item.question, item.names)
                     warnings += found.warnings
                     if found.problem:
                         said.append(Said("Nobody asked yet", item.question, found.problem))
                     todo += [(member, item.question) for member in found.people]
-                if len({m.email for m, _ in todo}) > MAX_PEOPLE:
+                if len({m.user_id for m, _ in todo}) > MAX_PEOPLE:
                     problem = f"I can ask at most {MAX_PEOPLE} people for one message."
                     return Asked([Said("Nobody asked yet", "", problem)], [], warnings)
                 if todo:
@@ -93,21 +94,21 @@ class AskPeople:
                 jobs.append(self._card(member, question, reply.can_ask))
         return Asked(said, jobs, warnings)
 
-    async def _ask(self, member: Member, question: str) -> Reply:
+    async def _ask(self, member: Place, question: str) -> Reply:
         try:
-            profile = (await self._store.profiles([member.email])).get(member.email)
+            profile = (await self._store.profiles([member.user_id])).get(member.user_id)
             if profile is None:
                 return Reply("failed", f"{member.name} does not use the assistant yet.")
             return await self._network.ask(self._user.id, profile.bot_id, question)
         except DomainError as error:
             return Reply("failed", warnings=[str(error)])
 
-    def _card(self, member: Member, question: str, topics: list[RequestType]) -> Job:
+    def _card(self, member: Place, question: str, topics: list[RequestType]) -> Job:
         return Job(
             title=f"Ask {member.name}",
             details=Colleague(
                 person=member.name,
-                email=member.email,
+                user_id=member.user_id,
                 question=question,
                 topics=[t.value for t in topics],
                 deadline=self._now() + OWNER_TIME,
@@ -127,13 +128,13 @@ class AskPeople:
         await self._network.withdraw(self._user.id, await self._bot(job.details), job.id)
 
     async def _bot(self, asked: Colleague) -> str:
-        profile = (await self._store.profiles([asked.email])).get(asked.email)
+        profile = (await self._store.profiles([asked.user_id])).get(asked.user_id)
         if profile is None:
             raise DomainError(f"{asked.person} does not use the assistant yet.")
         return profile.bot_id
 
 
-def _spoken(member: Member, reply: Reply) -> str:
+def _spoken(member: Place, reply: Reply) -> str:
     parts = []
     if reply.text and reply.state == "answered":
         parts.append(

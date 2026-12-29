@@ -17,6 +17,3 @@ vendor/
 # Internal notes and planning documents, kept local
 docs/
 plan_docs/
-
-# The local test hierarchy: names and addresses of real people
-org.json

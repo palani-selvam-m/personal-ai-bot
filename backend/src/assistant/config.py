@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     data_dir: Path = BACKEND_DIR / "data"
     # Google sign-in, the setup page and per-user connections. Off: one user, no login.
     onboarding_enabled: bool = False
+    # Who may open /admin when sign-in is on: emails, comma separated.
+    admin_emails: str = ""
 
     openai_api_key: str = ""
     openai_model: str = "gpt-6-luna"

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import Admin from "../features/admin/Admin.jsx";
 import Setup from "../features/setup/Setup.jsx";
 import { apiGet, apiPost, apiPut } from "../shared/api/client.js";
 import Assistant from "./Assistant.jsx";
@@ -50,7 +51,10 @@ export default function App() {
       {me && !ready && (
         <Setup me={me} error={error} onSignOut={signOut} onDone={finishSetup} />
       )}
-      {ready && <Assistant me={me} onSetup={() => setDone(false)} onSignOut={signOut} />}
+      {ready && window.location.pathname === "/admin" && <Admin />}
+      {ready && window.location.pathname !== "/admin" && (
+        <Assistant me={me} onSetup={() => setDone(false)} onSignOut={signOut} />
+      )}
     </>
   );
 }

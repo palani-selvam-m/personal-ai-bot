@@ -71,6 +71,14 @@ An administrator registers an app once in Microsoft Entra: single tenant, platfo
 `offline_access`, `User.Read` and `Mail.Read`. Put `MS_TENANT_ID`, `MS_CLIENT_ID` and
 `MS_CLIENT_SECRET` in `.env`.
 
+## Team chart
+
+Open `http://localhost:5173/admin` to say who is in whose team. The chart has three levels:
+managers, the Team Leads under them, and each Team Lead's members. Drag people onto each other. It saves as you go, to `backend/data/team_chart.json`, and the request rules
+below read it. For now it starts with made-up people and no real ones: a manager, four TLs and three
+members in each team. With sign-in on, only the
+emails in `ADMIN_EMAILS` can open it; put yours there.
+
 ## Requests between people
 
 Ask, for example: "Is the banner approved, and is the client portal late?" Your assistant finds the

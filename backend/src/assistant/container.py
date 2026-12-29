@@ -34,6 +34,7 @@ from assistant.infrastructure.org.erp_identity import ErpSignIn
 from assistant.infrastructure.org.file_directory import FileDirectory
 from assistant.infrastructure.org.profiles import Profiles
 from assistant.infrastructure.org.still_employed import StillEmployed
+from assistant.infrastructure.org.team_chart import TeamChart
 from assistant.infrastructure.persistence.actions import PostgresActions
 from assistant.infrastructure.persistence.conversations import PostgresConversations
 from assistant.infrastructure.persistence.feedback import FeedbackLog
@@ -116,6 +117,7 @@ class Container(Assistant):
     passes: Passes
     network: A2ANetwork
     orchestrator: Orchestrator
+    team_chart: TeamChart
     feedback: FeedbackLog
     _workspaces: dict[str, Workspace] = field(default_factory=dict)
     _building: Lock = field(default_factory=Lock)
@@ -344,6 +346,7 @@ def build_container(settings: Settings | None = None) -> Container:
         passes=passes,
         network=A2ANetwork(passes),
         orchestrator=Orchestrator(org, request_store, bots),
+        team_chart=TeamChart(settings.data_dir / "team_chart.json"),
         **vars(assistant),
     )
     return container

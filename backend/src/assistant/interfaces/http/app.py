@@ -15,6 +15,7 @@ from assistant.infrastructure.a2a.server import routes as a2a_routes
 from assistant.interfaces.http.middleware.local_only import LocalOnly
 from assistant.interfaces.http.routes import (
     actions,
+    admin,
     ask,
     auth,
     connections,
@@ -69,6 +70,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         jobs,
         ask,
         requests,
+        admin,
     ):
         app.include_router(module.router, prefix="/api")
     if container.settings.onboarding_enabled:  # without sign-in there is nobody else to ask

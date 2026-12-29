@@ -1,0 +1,33 @@
+.team { display: grid; grid-template-columns: minmax(250px, 325px) minmax(0, 1fr); gap: 1.4rem; align-items: start; }
+.not-placed { display: flex; flex-direction: column; gap: 0.6rem; padding: 1rem; }
+.not-placed > header { display: flex; align-items: center; justify-content: space-between; padding: 0.15rem 0 0.3rem; }
+.not-placed > header h2 { color: var(--text-secondary); }
+.person { display: flex; align-items: center; gap: 0.8rem; width: 100%; min-height: 62px; padding: 0.65rem 0.85rem; text-align: left;
+  border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--bg-card); cursor: pointer;
+  transition: border-color 0.15s, background 0.15s; }
+.person:hover { background: var(--bg-elevated); border-color: var(--border-strong); }
+.person.over, .drop-top.over { border-color: var(--brand-500); background: var(--brand-50); }
+.person .initials { width: 36px; height: 36px; }
+.person-name { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0.1rem;
+  border: 0; padding: 0; background: none; text-align: left; font-size: 0.93rem; font-weight: 550; overflow-wrap: anywhere; }
+.person-name:hover { background: none; }
+.person-name small { color: var(--text-muted); font-weight: 450; }
+.you { margin-left: 0.5rem; padding: 0.1rem 0.4rem; border-radius: 5px; background: var(--brand-600); color: #fff;
+  font-size: 0.68rem; vertical-align: 1px; }
+.select { color: var(--brand-text); font-size: 0.82rem; white-space: nowrap; }
+.chart, .chart ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.75rem; }
+.chart ul { margin: 0.75rem 0 0 1rem; padding-left: 2.1rem; border-left: 2px solid var(--border-strong); }
+.chart ul ul { padding-left: 1.6rem; border-color: var(--border-subtle); }
+.drop-top { width: 100%; margin-top: 0.9rem; padding: 1rem; border: 2px dashed var(--border-strong); border-radius: 14px;
+  background: none; color: var(--text-secondary); font-weight: 450; }
+.chart:empty + .drop-top { margin-top: 0; padding: 2.5rem 1rem; }
+.picking { align-items: center; justify-content: space-between; }
+@media (max-width: 900px) { .team { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) {
+  .tree { padding: 0.75rem; }
+  .chart ul { margin-left: 0.35rem; padding-left: 0.6rem; }
+  .chart ul ul { padding-left: 0.5rem; }
+  .chart .person { flex-wrap: wrap; gap: 0.5rem; padding: 0.6rem; }
+  .chart .person .initials { width: 30px; height: 30px; font-size: 0.72rem; }
+  .chart .person select { flex: 1; }
+}

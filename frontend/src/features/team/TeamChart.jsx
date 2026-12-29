@@ -1,24 +1,17 @@
 import { useEffect, useState } from "react";
-import {
-  BotIcon,
-  ChatIcon,
-  MoonIcon,
-  SidebarIcon,
-  SunIcon,
-  TrashIcon,
-} from "../../shared/components/Icons.jsx";
+import { TrashIcon } from "../../shared/components/Icons.jsx";
+import Initials from "../../shared/components/Initials.jsx";
+import PageLink from "../../shared/components/PageLink.jsx";
 import { apiDelete, apiGet, apiPut } from "../../shared/api/client.js";
-import { useSidebar, useTheme } from "../../shared/utils/useShell.js";
+import "./team.css";
 
 const FIRST_ROLE = "tl"; // for someone placed at the top who has no role yet
 
-export default function Admin() {
+export default function TeamChart({ me, go, onChange }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [over, setOver] = useState(null); // where a dragged person is: an ID, or "" for the top
   const [picked, setPicked] = useState(""); // for placing by click, where dragging is not possible
-  const [theme, toggleTheme] = useTheme();
-  const [open, toggleSidebar] = useSidebar();
 
   const load = () => apiGet("/admin/chart").then(setData).catch((e) => setError(e.message));
 
@@ -40,6 +33,7 @@ export default function Admin() {
     setPicked("");
     try {
       await work();
+      onChange(); // it may have been the user's own place
     } catch (e) {
       setError(e.message);
     }
@@ -108,26 +102,28 @@ export default function Admin() {
       else setPicked(above);
     },
   });
-  const about = (p) => [p.title, p.employee_id].filter(Boolean).join(" · ");
+  const about = (p) => [p.title, p.employee_id].filter(Boolean).join(" • ");
 
   function node(person) {
     const { id, name, role, active } = person;
+    const you = person.employee_id === me.employee_id;
     const members = team(id);
     return (
       <li key={id}>
         <div className={`person${over === id || picked === id ? " over" : ""}`} {...dragged(id)}
           {...target(id)}>
-          <span className="logo small"><BotIcon /></span>
-          <span className="card-title">
-            {name}
+          <Initials name={name} look={you ? "brand" : role === "employee" ? "" : "dark"} />
+          {/* A button for the keyboard; its click is handled by the card around it. */}
+          <button className="person-name" aria-pressed={picked === id}>
+            <span>{name}{you && <b className="you">You</b>}</span>
             <small>{about(person)}</small>
-          </span>
+          </button>
           {!active && <span className="badge disconnected">Not active</span>}
           <select value={role} aria-label={`Role of ${name}`} onClick={(e) => e.stopPropagation()}
             onChange={(e) => save(id, e.target.value, person.reports_to)}>
             {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
           </select>
-          <button className="icon-button" onClick={(e) => { e.stopPropagation(); remove(id); }}
+          <button className="tool-btn" onClick={(e) => { e.stopPropagation(); remove(id); }}
             aria-label={`Take ${name} off the chart`} title="Take off the chart">
             <TrashIcon />
           </button>
@@ -138,35 +134,57 @@ export default function Admin() {
   }
 
   return (
-    <div className={`shell${open ? " sidebar-open" : ""}`}>
-      <aside className="sidebar" id="sidebar">
-        <div className="sidebar-inner" onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            e.preventDefault();
-            const id = e.dataTransfer.getData("text/plain");
-            if (find(id)?.role) remove(id);
-          }}>
-          <div className="brand">
-            <span className="logo"><BotIcon /></span>
-            <div>
-              <h1>TL Agent</h1>
-              <p>Team chart</p>
-            </div>
+    <main className="canvas">
+      <div className="canvas-inner wide">
+        <div className="page-title">
+          <div>
+            <h1>Team Reporting Hierarchy</h1>
+            <p>
+              Everyone above can ask about the work of the people below them. Click a person, then who
+              they report to. Each change is saved at once, with your name.
+            </p>
           </div>
-          {data?.configured && (
-            <section className="connections">
-              <div className="section-title">
-                <h2>Not placed ({waiting.length})</h2>
-              </div>
+          <PageLink to="chat" go={go} className="button">← Back to Chat</PageLink>
+        </div>
+        {error && <p className="notice error" role="alert">{error}</p>}
+        {!data && !error && <p className="muted">Loading…</p>}
+        {data && !data.configured && (
+          <p className="notice">
+            The team chart needs sign-in and a database. Set ONBOARDING_ENABLED and DATABASE_URL in
+            .env, then restart.
+          </p>
+        )}
+        {picked && (
+          <p className="notice with-icon picking" role="status">
+            <span>
+              Who does <strong>{find(picked)?.name}</strong> report to? Click that person, or “Nobody
+              above”.
+            </span>
+            <button className="link" onClick={() => setPicked("")}>Cancel</button>
+          </p>
+        )}
+        {data?.configured && (
+          <div className="team">
+            <section className="card not-placed" aria-label="Not placed"
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                const id = e.dataTransfer.getData("text/plain");
+                if (find(id)?.role) remove(id);
+              }}>
+              <header>
+                <h2 className="caps">Not placed ({waiting.length})</h2>
+                {waiting.length > 0 && <small className="muted">Click to assign</small>}
+              </header>
               {waiting.map((p) => (
                 <button key={p.id} className={`person${picked === p.id ? " over" : ""}`}
                   {...dragged(p.id)} aria-pressed={picked === p.id}
                   onClick={() => setPicked(picked === p.id ? "" : p.id)}>
-                  <span className="logo small"><BotIcon /></span>
-                  <span className="card-title">
-                    {p.name}
+                  <span className="person-name">
+                    <span>{p.name}{p.employee_id === me.employee_id && <b className="you">You</b>}</span>
                     <small>{about(p)}</small>
                   </span>
+                  <span className="select">{picked === p.id ? "Selected" : "Select →"}</span>
                 </button>
               ))}
               <p className="muted">
@@ -174,51 +192,16 @@ export default function Admin() {
                 People appear here once they have signed in and the ERP has confirmed them.
               </p>
             </section>
-          )}
-        </div>
-      </aside>
-      <div className="backdrop" onClick={toggleSidebar} aria-hidden="true" />
-      <div className="workspace">
-        <header className="topbar">
-          <button className="icon-button" onClick={toggleSidebar} aria-controls="sidebar"
-            aria-expanded={open} aria-label={open ? "Hide sidebar" : "Show sidebar"}>
-            <SidebarIcon />
-          </button>
-          <span className="spacer" />
-          <a className="button top-link" href="/"><ChatIcon /><span>Back to chat</span></a>
-          <button className="icon-button" onClick={toggleTheme}
-            aria-label={theme === "dark" ? "Use light theme" : "Use dark theme"}>
-            {theme === "dark" ? <SunIcon /> : <MoonIcon />}
-          </button>
-        </header>
-        <div className="scroll">
-          <div className="column">
-            <div>
-              <h2>Team chart</h2>
-              <p className="muted">
-                Drag someone onto the person they report to, or click them and then that person.
-                Everyone above can ask about the work of the people below them. Each change is
-                saved at once, with your name.
-              </p>
-            </div>
-            {error && <p className="notice error" role="alert">{error}</p>}
-            {data && !data.configured && (
-              <p className="notice">
-                The team chart needs sign-in and a database. Set ONBOARDING_ENABLED and
-                DATABASE_URL in .env, then restart.
-              </p>
-            )}
-            {data?.configured && (
-              <>
-                <ul className="chart">{tops.map(node)}</ul>
-                <div className={`drop-top${over === "" ? " over" : ""}`} {...target("")}>
-                  Drop here for someone with nobody above them
-                </div>
-              </>
-            )}
+            <section className="card tree" aria-label="Chart">
+              <ul className="chart">{tops.map(node)}</ul>
+              <button className={`drop-top${over === "" ? " over" : ""}`} {...target("")}
+                disabled={!people.length}>
+                Nobody above: click or drop someone here for the top of the chart
+              </button>
+            </section>
           </div>
-        </div>
+        )}
       </div>
-    </div>
+    </main>
   );
 }

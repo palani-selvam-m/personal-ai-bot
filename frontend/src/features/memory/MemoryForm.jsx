@@ -1,9 +1,10 @@
 import { useState } from "react";
+import "./memory.css";
 
 export const KINDS = {
-  rule: { one: "Rule", many: "Rules", about: "Always applies, such as what a word means" },
-  fact: { one: "Fact", many: "Facts", about: "Used when it fits the question" },
-  playbook: { one: "Playbook", many: "Playbooks", about: "Steps to follow for a kind of request" },
+  rule: { one: "Rule", label: "Always-on rule", about: "Always applies, such as what a word means" },
+  fact: { one: "Fact", label: "Context fact", about: "Used when it fits the question" },
+  playbook: { one: "Playbook", label: "Workflow playbook", about: "Steps to follow for a kind of request" },
 };
 
 export default function MemoryForm({ memory, onSave, onCancel }) {
@@ -45,7 +46,7 @@ export default function MemoryForm({ memory, onSave, onCancel }) {
         placeholder={playbook ? "1. First step…" : "What to remember"}
         aria-label="What to remember" maxLength={6000} required />
       {error && <p className="notice error">{error}</p>}
-      <div className="row">
+      <div className="end">
         <button type="button" onClick={onCancel}>Cancel</button>
         <button className="primary" disabled={saving}>Save</button>
       </div>

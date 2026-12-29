@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { apiPost } from "../../shared/api/client.js";
+import "../actions/approval.css";
 
 export const STATUS = {
   running: "Running",
@@ -10,7 +11,7 @@ export const STATUS = {
   expired: "Expired",
 };
 const DAYS = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
-const HEADINGS = {
+export const HEADINGS = {
   ask: "Ask and wait for replies",
   watch: "Watch and tell me",
   schedule: "Repeat every week",
@@ -96,7 +97,7 @@ export function JobDetails({ job }) {
 }
 
 // Work the assistant prepared. Nothing is sent or started until the button is pressed.
-export default function JobCard({ job, onChange }) {
+export default function JobCard({ job, onChange, extra }) {
   const [unticked, setUnticked] = useState(() => new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -130,12 +131,13 @@ export default function JobCard({ job, onChange }) {
   return (
     <section className="approval job" aria-label={HEADINGS[job.kind]}>
       <header>
-        <strong>{HEADINGS[job.kind]}</strong>
+        <strong className="caps">{HEADINGS[job.kind]}</strong>
         {waiting ? (
-          <span className="muted">Not started yet</span>
+          <span className="badge attention">Not started yet</span>
         ) : (
           <span className={`badge ${job.status}`}>{STATUS[job.status]}</span>
         )}
+        {extra && <><span className="spacer" />{extra}</>}
       </header>
       {people.length > 0 && (
         <div className="people">

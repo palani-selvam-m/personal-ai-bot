@@ -1,0 +1,147 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import ActionCenter from "../features/actionCenter/ActionCenter.jsx";
+import { useActions } from "../features/actions/useActions.js";
+import Chat from "../features/chat/Chat.jsx";
+import Connections from "../features/connections/Connections.jsx";
+import { sourcesOf, useConnections } from "../features/connections/useConnections.js";
+import { useJobs } from "../features/jobs/useJobs.js";
+import Memory from "../features/memory/Memory.jsx";
+import { useMemories } from "../features/memory/useMemories.js";
+import { useRequests } from "../features/requests/useRequests.js";
+import TeamChart from "../features/team/TeamChart.jsx";
+import { apiGet, apiPost } from "../shared/api/client.js";
+import BrandBar from "../shared/components/BrandBar.jsx";
+import { agentName } from "../shared/utils/agentName.js";
+import { useSidebar } from "../shared/utils/useShell.js";
+import Header from "./Header.jsx";
+import Rail from "./Rail.jsx";
+import { useRoute } from "./useRoute.js";
+
+const newChat = () => ({ id: crypto.randomUUID(), messages: [] });
+
+// Everything once the user is ready to chat. `me.enabled` says whether there is a sign-in.
+export default function Shell({ me, look, error, onCloseError, onSignOut, onChart }) {
+  const [page, go] = useRoute();
+  const [open, toggleRail, closeDrawer] = useSidebar();
+  const [chat, setChat] = useState(newChat);
+  const [answers, setAnswers] = useState(0);
+  const [taught, setTaught] = useState(0);
+  const [decided, setDecided] = useState(0);
+  const onAction = useCallback(() => setDecided((n) => n + 1), []);
+  const onAnswer = useCallback(() => setAnswers((n) => n + 1), []);
+  const onMemory = useCallback(() => setTaught((n) => n + 1), []);
+  const busy = useRef(false); // whether an answer is being written in the open chat
+
+  // A chat gets a new version when messages were added to it from outside, which shows it afresh.
+  const loadChat = useCallback(async (id) => {
+    const messages = await apiGet(`/conversations/${id}`);
+    setChat({
+      id,
+      version: Date.now(),
+      messages: messages.map(({ tools_used, ...m }) => ({ ...m, tools: tools_used })),
+    });
+  }, []);
+
+  const connections = useConnections();
+  const memories = useMemories(taught);
+  const actions = useActions(decided);
+  const requests = useRequests(me.enabled);
+  const agent = agentName(me.role);
+  const jobs = useJobs(agent, (job) => {
+    onAnswer();
+    onAction();
+    if (job.conversation_id === chat.id && !busy.current) loadChat(chat.id).catch(() => {});
+  });
+
+  const sources = sourcesOf(connections.data);
+  const rules = memories.items.filter((m) => m.kind === "rule" && m.active).length;
+  const waitingActions = actions.items.filter((a) => a.status === "waiting");
+  const waitingJobs = jobs.items.filter((j) => j.status === "waiting");
+  // What needs a click from the user. Follow-ups that are running do not.
+  const waiting = waitingActions.length + waitingJobs.length + (requests.data?.pending.length ?? 0);
+  // Chats with something to decide or to read.
+  const marked = new Set(
+    [...waitingActions, ...waitingJobs, ...jobs.items.filter((j) => j.unseen)].map(
+      (item) => item.conversation_id,
+    ),
+  );
+  const name = connections.data?.user_name || me.name;
+
+  function show(next) {
+    go(next);
+    closeDrawer();
+  }
+
+  function startChat() {
+    setChat(newChat());
+    show("chat");
+  }
+
+  async function openChat(id) {
+    if (id !== chat.id || !busy.current) await loadChat(id);
+    show("chat");
+    // Results are written into the chat too, so now they have been seen.
+    const unseen = jobs.items.filter((j) => j.unseen && j.conversation_id === id);
+    if (unseen.length) {
+      await apiPost("/jobs/seen", { ids: unseen.map((j) => j.id) }).catch(() => {});
+      jobs.refresh();
+    }
+  }
+
+  const shared = { go: show, connections, me };
+  useEffect(() => {
+    document.title = waiting ? `(${waiting}) ${agent}` : agent;
+  }, [waiting, agent]);
+
+  return (
+    <div className="app">
+      <BrandBar name={agent} company={me.company} {...look} />
+      <div className={`shell${open ? " open" : ""}`}>
+        <Rail
+          me={me}
+          name={name}
+          page={page}
+          go={show}
+          counts={{ waiting, memories: memories.items.length, sources }}
+          history={{ version: answers, current: chat.id, marked, onOpen: openChat, onNew: startChat }}
+          onSignOut={onSignOut}
+        />
+        <div className="backdrop" onClick={toggleRail} aria-hidden="true" />
+        <div className="workspace">
+          <Header page={page} go={show} open={open} onToggle={toggleRail} sources={sources}
+            rules={rules} waiting={waiting} />
+          {error && (
+            <p className="notice error banner with-icon" role="alert">
+              {error} <button className="link" onClick={onCloseError}>Close</button>
+            </p>
+          )}
+          {/* The chat stays mounted, so an answer goes on while another page is open. */}
+          <div className="page-chat" hidden={page !== "chat"}>
+            <Chat
+              key={`${chat.id} ${chat.version ?? ""}`}
+              chat={chat}
+              shown={page === "chat"}
+              onAnswer={onAnswer}
+              onMemory={onMemory}
+              actionsVersion={decided}
+              onAction={onAction}
+              jobs={jobs}
+              busyRef={busy}
+              userName={name}
+              sources={sources}
+              rules={rules}
+              go={show}
+            />
+          </div>
+          {page === "actions" && (
+            <ActionCenter {...shared} actions={actions} version={decided} onAction={onAction}
+              jobs={jobs} requests={requests} onOpenChat={openChat} />
+          )}
+          {page === "memory" && <Memory memories={memories} onChange={onMemory} />}
+          {page === "connections" && <Connections {...shared} />}
+          {page === "team" && <TeamChart me={me} go={show} onChange={onChart} />}
+        </div>
+      </div>
+    </div>
+  );
+}

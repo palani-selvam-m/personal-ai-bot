@@ -1,0 +1,60 @@
+import History from "../features/history/History.jsx";
+import {
+  ChartTreeIcon,
+  ChatIcon,
+  ClipboardIcon,
+  LinkIcon,
+  MemoryIcon,
+  PlusIcon,
+  ShieldIcon,
+} from "../shared/components/Icons.jsx";
+import PageLink from "../shared/components/PageLink.jsx";
+import ProfileMenu from "./ProfileMenu.jsx";
+
+export default function Rail({ me, name, page, go, counts, history, onSignOut }) {
+  const { waiting, memories, sources } = counts;
+  const live = sources?.filter((s) => s.on).length;
+  const items = [
+    ["chat", "Assistant Chat", ChatIcon],
+    ["actions", "Action Center", ClipboardIcon,
+      waiting > 0 && <span className="count" aria-label={`${waiting} waiting`}>{waiting}</span>],
+    ["memory", "Memory & Rules", MemoryIcon,
+      memories > 0 && <span className="tail">{memories}</span>],
+    ["connections", "Connections", LinkIcon,
+      sources && (
+        <span className={`tail${live ? " live" : ""}`} aria-label={`${live} of ${sources.length} connected`}>
+          <span className={`dot${live ? "" : " off"}`} /> {live}/{sources.length}
+        </span>
+      )],
+    me.may_edit_chart && ["team", "Team Chart", ChartTreeIcon],
+  ].filter(Boolean);
+
+  return (
+    <aside className="rail" id="rail">
+      <div className="rail-inner">
+        <div className="rail-top">
+          <button className="primary" onClick={history.onNew}>
+            <PlusIcon /> New chat
+          </button>
+          <p className="caps">Workspace</p>
+          <nav aria-label="Pages">
+            {items.map(([key, label, Icon, tail]) => (
+              <PageLink key={key} to={key} go={go} aria-current={key === page ? "page" : undefined}>
+                <Icon />
+                <span>{label}</span>
+                {tail}
+              </PageLink>
+            ))}
+          </nav>
+        </div>
+        <History {...history} />
+        <div className="rail-foot">
+          <p className="trust">
+            <ShieldIcon /> Zero silent writes • Approval-gated
+          </p>
+          <ProfileMenu me={me} name={name} go={go} onSignOut={onSignOut} />
+        </div>
+      </div>
+    </aside>
+  );
+}

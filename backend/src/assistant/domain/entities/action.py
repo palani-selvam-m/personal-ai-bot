@@ -28,6 +28,7 @@ class Action:
     id: str = ""
     created_at: datetime | None = None
     decided_at: datetime | None = None
+    conversation_id: str = ""  # the chat it was suggested in, when it is listed
 
 
 @dataclass(frozen=True)

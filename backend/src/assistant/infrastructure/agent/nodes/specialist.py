@@ -22,6 +22,7 @@ from assistant.infrastructure.agent.specialists import SPECIALISTS, Call, Specia
 from assistant.infrastructure.agent.state import (
     AgentState,
     SpecialistInput,
+    described,
     playbook_text,
     taught_text,
 )
@@ -31,7 +32,7 @@ from assistant.infrastructure.sources.mcp import McpSources
 from assistant.infrastructure.sources.microsoft import Outlook
 
 PROMPT = """{focus}
-You work for a Team Lead's personal assistant. Today is {today}.
+You work for a personal assistant. Its user is {user}. Today is {today}.
 The user's last message is the question. Your part of it is: {task}
 Cover only your part, using the tools. Other specialists handle the rest, so do not look for it or
 mention sources that are not yours.
@@ -139,6 +140,7 @@ class SpecialistNode:
             tools,
             system_prompt=PROMPT.format(
                 focus=specialist.focus,
+                user=described(state["role"]),
                 today=date.today().isoformat(),
                 task=assignment["task"],
                 limit=limit,

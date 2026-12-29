@@ -99,8 +99,15 @@ def test_memories_can_be_managed_on_this_computer_only(tmp_path):
     changed = api.put(f"/api/memories/{saved['id']}", json={**fact, "text": "John does."}).json()
     assert api.get("/api/memories").json() == {"configured": True, "items": [changed]}
     assert api.post("/api/memories", json={"kind": "playbook", "text": "1."}).status_code == 400
+    assert (changed["active"], changed["origin"]) == (True, "page")
+    switch = f"/api/memories/{saved['id']}/active"
+    assert api.put(switch, json={"active": False}).status_code == 204
+    assert api.get("/api/memories").json()["items"] == [{**changed, "active": False}]
+    unknown = "/api/memories/00000000-0000-0000-0000-000000000009/active"
+    assert api.put(unknown, json={"active": False}).status_code == 400
     for method, path in (
         ("GET", "/api/memories"),
+        ("PUT", switch),
         ("DELETE", f"/api/memories/{saved['id']}"),
         ("GET", "/api/conversations"),
         ("GET", f"/api/conversations/{CHAT}"),

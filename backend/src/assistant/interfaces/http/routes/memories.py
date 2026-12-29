@@ -9,6 +9,7 @@ from assistant.domain.entities.memory import (
     MAX_USE_WHEN,
     Kind,
     Memory,
+    Origin,
     checked,
 )
 from assistant.interfaces.http.middleware.current_user import CurrentUser
@@ -27,9 +28,23 @@ class MemoryBody(BaseModel):
     text: str = Field(min_length=1, max_length=MAX_TEXT)
     title: str = Field(default="", max_length=MAX_TITLE)
     use_when: str = Field(default="", max_length=MAX_USE_WHEN)
+    origin: Origin = "page"  # "chat" when something forgotten there is brought back
 
     def memory(self, memory_id: str = "") -> Memory:
-        return checked(Memory(self.kind, self.text, self.title, self.use_when, memory_id))
+        return checked(
+            Memory(
+                self.kind,
+                self.text,
+                self.title,
+                self.use_when,
+                memory_id,
+                origin=self.origin,
+            )
+        )
+
+
+class Switch(BaseModel):
+    active: bool
 
 
 @router.get("")
@@ -48,6 +63,11 @@ async def add_memory(body: MemoryBody, user: CurrentUser) -> dict:
 @router.put("/{memory_id}")
 async def change_memory(memory_id: str, body: MemoryBody, user: CurrentUser) -> dict:
     return as_dict(await user.memories.update(body.memory(memory_id)))
+
+
+@router.put("/{memory_id}/active", status_code=204)
+async def switch_memory(memory_id: str, body: Switch, user: CurrentUser) -> None:
+    await user.memories.switch(memory_id, body.active)
 
 
 @router.delete("/{memory_id}", status_code=204)

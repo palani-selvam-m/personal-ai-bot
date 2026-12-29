@@ -20,6 +20,8 @@ SIGNED_OUT = {
     "logins": [],
     "setup_done": False,
     "may_edit_chart": False,
+    "role": "",
+    "company": "",
 }
 ONBOARDING_OFF = {**SIGNED_OUT, "enabled": False, "step": "ready"}
 GOOGLE = {"google_client_id": "id", "google_client_secret": "secret"}

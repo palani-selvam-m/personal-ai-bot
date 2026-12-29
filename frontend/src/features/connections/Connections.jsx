@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
-import { apiGet } from "../../shared/api/client.js";
+import { useEffect, useState } from "react";
 import ErpCard from "./ErpCard.jsx";
 import GmailCard from "./GmailCard.jsx";
 import MailCard from "./MailCard.jsx";
 import TeamsCard from "./TeamsCard.jsx";
-import { signInStarted } from "../../shared/utils/openTab.js";
+import ToolsModal from "./ToolsModal.jsx";
 import {
   AlertIcon,
   CheckIcon,
@@ -15,15 +14,14 @@ import {
   PlugIcon,
   RetryIcon,
   TeamsLogo,
-  WrenchIcon,
 } from "../../shared/components/Icons.jsx";
-import SectionToggle from "../../shared/components/SectionToggle.jsx";
+import "./connections.css";
 
 const SOURCES = {
   gmail: { name: "Gmail", about: "Client mail and threads", Logo: GmailLogo, Card: GmailCard },
-  mail: { name: "Mail", about: "Outlook or Gmail", Logo: OutlookLogo, Card: MailCard },
+  outlook: { name: "Outlook", about: "Office mail", Logo: OutlookLogo, Card: MailCard },
   erp: { name: "ERP", about: "Projects and tasks", Logo: ErpLogo, Card: ErpCard },
-  teams: { name: "Teams", about: "Chats and follow-ups", Logo: TeamsLogo, Card: TeamsCard },
+  teams: { name: "Microsoft Teams", about: "Chats, mentions and follow-ups", Logo: TeamsLogo, Card: TeamsCard },
 };
 
 const BADGES = {
@@ -33,129 +31,91 @@ const BADGES = {
   error: { label: "Error", Icon: AlertIcon },
 };
 
-function ToolList({ tools }) {
-  if (!tools?.length) return null;
-  const available = tools.filter((t) => t.allowed).length;
-  return (
-    <details className="tools">
-      <summary>
-        <WrenchIcon /> Tools ({available} of {tools.length} available)
-      </summary>
-      <ul>
-        {tools.map((t) => (
-          <li key={t.name} className={t.allowed ? "" : "blocked"} title={t.description}>
-            <code>{t.name}</code>
-            {!t.allowed && <small>blocked</small>}
-          </li>
-        ))}
-      </ul>
-    </details>
-  );
+function subtitle(item, about, me) {
+  if (item.status === "error") return item.detail || "It could not be reached.";
+  if (item.name === "erp" && me.employee_id)
+    return <>Bound to Employee ID <strong>{me.employee_id}</strong> • You see what your ERP role allows</>;
+  if (item.name !== "erp" && item.detail) return <>Signed in as <strong>{item.detail}</strong></>;
+  return item.detail || about;
 }
 
-export default function Connections({ me, onStatus }) {
-  const [provider, setProvider] = useState("");
-  const [data, setData] = useState(null);
-  const [error, setError] = useState("");
+// `compact`: as a step of the sign-in, without a title of its own.
+export default function Connections({ me, connections, compact = false }) {
+  const { data, error, load, run } = connections;
+  const [tools, setTools] = useState(""); // the source whose tools are shown
+  const [syncing, setSyncing] = useState(false);
 
-  const load = useCallback(
-    () => apiGet("/connections").then(setData).catch((e) => setError(e.message)),
-    [],
-  );
-
+  // A sign-in may have finished while another page was open.
   useEffect(() => {
-    load();
-    // Sign-ins finish in another tab, so check again when the user comes back to this one.
-    const onReturn = () => signInStarted() && load();
-    window.addEventListener("focus", onReturn);
-    return () => window.removeEventListener("focus", onReturn);
-  }, [load]);
+    if (data) load();
+  }, []);
 
-  useEffect(() => {
-    if (data) onStatus?.(data);
-  }, [data, onStatus]);
-
-  // Run a change, show its error if any, then refresh the statuses.
-  const run = useCallback(
-    async (action) => {
-      setError("");
-      try {
-        await action();
-      } catch (e) {
-        setError(e.message);
-      }
-      await load();
-    },
-    [load],
-  );
-
-  // Signed-in users get one Mail card for both providers. It starts on the connected one.
-  function cards(items) {
-    const outlook = items.find((i) => i.name === "outlook");
-    if (!outlook) return items;
-    const providers = { outlook, gmail: items.find((i) => i.name === "gmail") };
-    const chosen =
-      provider || (providers.gmail.status === "connected" && outlook.status !== "connected"
-        ? "gmail"
-        : "outlook");
-    const rest = items.filter((i) => i.name !== "gmail" && i.name !== "outlook");
-    return [{ ...providers[chosen], name: "mail", provider: chosen, providers }, ...rest];
+  async function sync() {
+    setSyncing(true);
+    await run(async () => {});
+    setSyncing(false);
   }
 
-  return (
-    <nav className="connections" aria-label="Connections">
-      <div className="section-title">
-        <SectionToggle name="connections">
-          <PlugIcon /> Connections
-        </SectionToggle>
-        <button
-          className="tool-btn"
-          onClick={() => run(async () => {})}
-          aria-label="Refresh"
-          title="Refresh"
-        >
-          <RetryIcon />
-        </button>
-      </div>
-      {error && <p className="notice error">{error}</p>}
-      {!data && !error && <p className="muted">Checking…</p>}
+  const refresh = (
+    <button onClick={sync} disabled={syncing}>
+      <RetryIcon /> {syncing ? "Checking…" : "Sync all connectors"}
+    </button>
+  );
+  const items = data?.items ?? [];
+  const shown = items.find((i) => i.name === tools);
+
+  const list = (
+    <>
+      {error && <p className="notice error" role="alert">{error}</p>}
+      {!data && !error && <p className="muted">Checking your sources…</p>}
       {data && !data.editable && (
         <p className="notice">Change connections on the computer running the app.</p>
       )}
-      {data && cards(data.items).map((item) => {
-        const { name, about, Card, ...source } = SOURCES[item.name];
-        // The Mail card shows the logo of the provider picked on it.
-        const Logo = item.provider === "gmail" ? GmailLogo : source.Logo;
+      {items.map((item) => {
+        const { about, Logo, ...source } = SOURCES[item.name];
+        // With sign-in on, the Google client is set for everyone, so it is not entered here.
+        const Card = item.name === "gmail" && me.enabled ? MailCard : source.Card;
+        const name = item.name === "erp" && me.company ? `${me.company} ERP` : source.name;
+        const verified = item.name === "erp" && me.employee_id && item.status === "connected";
         const badge = BADGES[item.status];
+        const allowed = item.tools.filter((t) => t.allowed).length;
+        const canChoose = data.editable && item.name === "erp" && item.status !== "not_configured" &&
+          (item.signed_in || item.status === "connected");
         return (
-          <div key={item.name} className="card">
-            <div className="card-head">
-              <span className="source-logo">
-                <Logo />
-              </span>
-              <div className="card-title">
-                <strong>{name}</strong>
-                <small>{item.detail || about}</small>
+          <section key={item.name} className="card source" aria-label={name}>
+            <header>
+              <span className={`source-logo ${item.name}`}><Logo /></span>
+              <div className="source-title">
+                <h2>
+                  {name}
+                  <span className={`badge ${item.status}`}>
+                    <badge.Icon /> {verified ? "Employee Verified" : badge.label}
+                  </span>
+                </h2>
+                <p>{subtitle(item, about, me)}</p>
               </div>
-              <span
-                className={`badge state-badge ${item.status}`}
-                title={badge.label}
-                role="img"
-                aria-label={badge.label}
-              >
-                <badge.Icon />
-              </span>
-            </div>
-            <ToolList tools={item.tools} />
+              {canChoose ? (
+                <button className={item.status === "connected" && !compact ? "primary" : ""}
+                  onClick={() => setTools(item.name)}>
+                  Configure Tools{item.tools.length > 0 && ` (${allowed} of ${item.tools.length})`}
+                </button>
+              ) : (
+                item.tools.length > 0 && (
+                  <button onClick={() => setTools(item.name)}>
+                    Tools ({allowed} of {item.tools.length})
+                  </button>
+                )
+              )}
+            </header>
             {data.editable && (
-              <div className="card-body">
+              <div className="source-body">
                 <Card
                   me={me}
                   email={me.email}
-                  providers={item.providers}
-                  provider={item.provider}
-                  onProvider={setProvider}
+                  source={item.name}
+                  name={name}
                   status={item.status}
+                  tools={item.tools}
                   signedIn={item.signed_in}
                   savedUrl={data.erp_url}
                   run={run}
@@ -163,9 +123,41 @@ export default function Connections({ me, onStatus }) {
                 />
               </div>
             )}
-          </div>
+          </section>
         );
       })}
-    </nav>
+      {shown && (
+        <ToolsModal
+          title={`Tools: ${SOURCES[shown.name].name}`}
+          tools={shown.tools}
+          editable={shown.name === "erp" && data.editable}
+          run={run}
+          onClose={() => setTools("")}
+        />
+      )}
+    </>
+  );
+
+  if (compact) {
+    return (
+      <div className="sources-step">
+        {list}
+        <div className="end">{refresh}</div>
+      </div>
+    );
+  }
+  return (
+    <main className="canvas">
+      <div className="canvas-inner">
+        <div className="page-title">
+          <div>
+            <h1>Connected Sources &amp; Tool Scopes</h1>
+            <p>Manage your own accounts, and see exactly what the assistant may look up in each.</p>
+          </div>
+          {refresh}
+        </div>
+        {list}
+      </div>
+    </main>
   );
 }

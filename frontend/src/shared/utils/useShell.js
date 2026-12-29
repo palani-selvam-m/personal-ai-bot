@@ -3,9 +3,15 @@ import { readPreference, savePreference } from "./preferences.js";
 
 const NARROW = "(max-width: 760px)";
 
+export const THEMES = {
+  warm: { name: "Warm Light", dot: "#c83e18" },
+  obsidian: { name: "Obsidian Dark", dot: "#f25c33" },
+  slate: { name: "Crisp Slate", dot: "#47546e" },
+};
+
 // index.html sets the first theme, before the page is drawn.
 export function useTheme() {
-  const [theme, setTheme] = useState(document.documentElement.dataset.theme || "light");
+  const [theme, setTheme] = useState(document.documentElement.dataset.theme || "warm");
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -15,19 +21,18 @@ export function useTheme() {
   useEffect(() => {
     const dark = window.matchMedia("(prefers-color-scheme: dark)");
     const follow = () => {
-      if (!readPreference("theme")) setTheme(dark.matches ? "dark" : "light");
+      if (!readPreference("theme")) setTheme(dark.matches ? "obsidian" : "warm");
     };
     dark.addEventListener("change", follow);
     return () => dark.removeEventListener("change", follow);
   }, []);
 
-  function toggle() {
-    const next = theme === "dark" ? "light" : "dark";
+  function choose(next) {
     savePreference("theme", next);
     setTheme(next);
   }
 
-  return [theme, toggle];
+  return [theme, choose];
 }
 
 // On a wide screen the sidebar stays as the user left it. On a narrow one it is

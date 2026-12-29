@@ -9,6 +9,20 @@ from assistant.domain.entities.memory import Memory, MemoryChange
 
 FollowUp = Literal["", "ask", "watch", "schedule"]
 
+# Whom the assistant works for, by role on the team chart. It only sets the wording of a prompt:
+# what someone may see or do is decided in code.
+USERS = {
+    "ceo": "the CEO",
+    "spm": "an SPM",
+    "pm": "a PM",
+    "tl": "a Team Lead",
+    "employee": "a team member, who leads nobody",
+}
+
+
+def described(role: str) -> str:
+    return USERS.get(role, "someone at a company")
+
 
 class Assignment(TypedDict):
     specialist: str
@@ -25,6 +39,7 @@ class AgentState(TypedDict, total=False):
     """Only serialisable data, so the state can be checkpointed."""
 
     messages: list[dict[str, str]]  # history, with the current question last
+    role: str  # the user's, on the team chart; empty when not known
     connected: list[str]
     chosen: list[str]
     can_teach: bool  # whether this user may change what is remembered
@@ -55,6 +70,7 @@ class SpecialistInput(TypedDict):
     """What one specialist is sent: its own assignment and nothing from the others."""
 
     messages: list[dict[str, str]]
+    role: str
     connected: list[str]
     chosen: list[str]
     memories: list[Memory]

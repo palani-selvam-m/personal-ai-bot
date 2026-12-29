@@ -1,9 +1,13 @@
-import { useEffect, useState } from "react";
-import Admin from "../features/admin/Admin.jsx";
+import { useCallback, useEffect, useState } from "react";
+import "@fontsource-variable/inter";
+import "@fontsource-variable/jetbrains-mono";
 import Setup from "../features/setup/Setup.jsx";
 import { apiGet, apiPost, apiPut } from "../shared/api/client.js";
-import Assistant from "./Assistant.jsx";
-import "./app.css";
+import { useTheme } from "../shared/utils/useShell.js";
+import Shell from "./Shell.jsx";
+import "./tokens.css";
+import "./base.css";
+import "./shell.css";
 
 // Errors from signing in come back in the address.
 const SIGN_IN_ERROR = new URLSearchParams(window.location.search).get("error");
@@ -16,6 +20,7 @@ export default function App() {
   const [me, setMe] = useState(null);
   const [done, setDone] = useState(false);
   const [error, setError] = useState(SIGN_IN_ERROR || "");
+  const [theme, setTheme] = useTheme();
 
   useEffect(() => {
     apiGet("/auth/me")
@@ -27,13 +32,14 @@ export default function App() {
       .catch((e) => setError(e.message));
   }, []);
 
+  // The user's own place on the team chart may have changed. If not known, the old one stays.
+  const refreshMe = useCallback(() => apiGet("/auth/me").then(setMe).catch(() => {}), []);
+
   // Remembered on the server, so a returning user goes straight to the chat from any browser.
   function finishSetup() {
     setDone(true);
     apiPut("/auth/setup", {}).catch((e) => setError(e.message));
   }
-
-  const ready = Boolean(me) && (!me.enabled || (me.step === "ready" && done));
 
   async function signOut() {
     await apiPost("/auth/logout", {}).catch((e) => setError(e.message));
@@ -43,18 +49,18 @@ export default function App() {
 
   // Only seen if the browser would not close the tab.
   if (CONNECTED) return <p className="muted banner">Connected. You can close this tab.</p>;
-
+  if (!me) {
+    return error ? (
+      <p className="notice error banner" role="alert">{error}</p>
+    ) : (
+      <p className="muted banner">Loading…</p>
+    );
+  }
+  const look = { theme, onTheme: setTheme };
+  if (me.enabled && !(me.step === "ready" && done))
+    return <Setup me={me} error={error} look={look} onSignOut={signOut} onDone={finishSetup} />;
   return (
-    <>
-      {error && !(me && !ready) && <p className="notice error banner" role="alert">{error}</p>}
-      {!me && !error && <p className="muted banner">Loading…</p>}
-      {me && !ready && (
-        <Setup me={me} error={error} onSignOut={signOut} onDone={finishSetup} />
-      )}
-      {ready && window.location.pathname === "/admin" && <Admin />}
-      {ready && window.location.pathname !== "/admin" && (
-        <Assistant me={me} onSetup={() => setDone(false)} onSignOut={signOut} />
-      )}
-    </>
+    <Shell me={me} look={look} error={error} onCloseError={() => setError("")}
+      onSignOut={signOut} onChart={refreshMe} />
   );
 }

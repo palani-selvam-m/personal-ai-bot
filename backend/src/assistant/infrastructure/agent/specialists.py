@@ -91,10 +91,10 @@ SPECIALISTS = {
         ),
         Specialist(
             name="communication",
-            description="Reads Teams chats and mail (Gmail or Outlook): messages, mentions, "
+            description="Reads Teams chats and mail (Gmail and Outlook): messages, mentions, "
             "threads, requests, follow-ups, who said what.",
             focus="You are the communication specialist. You read Teams chats and mail "
-            "(Gmail or Outlook): messages, threads, requests and follow-ups. "
+            "(Gmail and Outlook, if both are connected): messages, threads, requests, follow-ups. "
             "Check every available source that could hold the answer.",
             sources=("teams", "gmail", "outlook"),
         ),

@@ -1,0 +1,47 @@
+import { useCallback, useEffect, useState } from "react";
+import { apiGet } from "../../shared/api/client.js";
+import { signInStarted } from "../../shared/utils/openTab.js";
+
+const LABELS = { gmail: "Gmail", outlook: "Outlook", erp: "ERP", teams: "Teams" };
+
+// The state of every source. `run` makes a change, keeps its error if any, and reads it again.
+export function useConnections() {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+
+  const load = useCallback(
+    () => apiGet("/connections").then(setData).catch((e) => setError(e.message)),
+    [],
+  );
+
+  useEffect(() => {
+    load();
+    // Sign-ins finish in another tab, so check again when the user comes back to this one.
+    const onReturn = () => signInStarted() && load();
+    window.addEventListener("focus", onReturn);
+    return () => window.removeEventListener("focus", onReturn);
+  }, [load]);
+
+  const run = useCallback(
+    async (action) => {
+      setError("");
+      try {
+        await action();
+      } catch (e) {
+        setError(e.message);
+      }
+      await load();
+    },
+    [load],
+  );
+
+  return { data, error, load, run };
+}
+
+// Every source that can be used, and whether each is on: null while that is not known.
+export function sourcesOf(data) {
+  if (!data) return null;
+  return data.items
+    .filter((i) => i.name !== "outlook" || i.status !== "not_configured") // not offered here
+    .map((i) => ({ name: i.name, label: LABELS[i.name], on: i.status === "connected" }));
+}

@@ -16,6 +16,7 @@ from typing import Any
 from langchain_core.tools import BaseTool, StructuredTool
 
 from assistant.domain.entities.memory import Memory, checked
+from assistant.domain.errors import DomainError
 from evals.data import ALLOWED_DOCTYPES, CHATS, MAILS, NOW, RECORDS, USER
 
 TEXT = {"type": "string"}
@@ -717,15 +718,24 @@ class FakeMemory:
         self._memories = {m.id: m for m in mine}
 
     async def recall(self, question: str) -> list[Memory]:
-        return await self.all()
+        return [m for m in await self.all() if m.active]
 
     async def all(self) -> list[Memory]:
         return list(self._memories.values())
 
     async def add(self, memory: Memory) -> Memory:
-        return await self.update(replace(memory, id=str(uuid.uuid4())))
+        memory = replace(memory, id=str(uuid.uuid4()))
+        self._memories[memory.id] = memory
+        return await self.update(memory)
+
+    async def switch(self, memory_id: str, active: bool) -> None:
+        if memory_id not in self._memories:
+            raise DomainError("That memory no longer exists.")
+        self._memories[memory_id] = replace(self._memories[memory_id], active=active)
 
     async def update(self, memory: Memory) -> Memory:
+        old = self._memories[memory.id]
+        memory = replace(memory, active=old.active, origin=old.origin)
         self._memories[memory.id] = replace(checked(memory), user_id=self.USER)
         return self._memories[memory.id]
 

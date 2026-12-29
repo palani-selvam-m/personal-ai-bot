@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 
 from assistant.application.ports.requests import Member
 from assistant.domain.policies.access import MAX_TEXT, SHARING_DEFAULTS, RequestType, Sharing
+from assistant.domain.policies.team_chart import ROLES, Chart
 from assistant.interfaces.http.middleware.current_user import CurrentUser
 from assistant.interfaces.http.middleware.local_only import require_local
 
@@ -44,6 +45,11 @@ def _name(people: dict[str, Member], user_id: str) -> str:
     return (person and (person.name or person.email)) or "Someone"
 
 
+def _role(chart: Chart, user_id: str) -> str:
+    place = chart.places.get(user_id)
+    return ROLES[place.role] if place else ""
+
+
 @router.get("")
 async def overview(request: Request, user: CurrentUser) -> dict:
     """What waits for me, what I share, and who asked about me."""
@@ -56,12 +62,14 @@ async def overview(request: Request, user: CurrentUser) -> dict:
     waiting = await store.waiting(user.identity.id)
     log = await store.log_about(user.identity.id)
     people = await store.people({r.requester for r in waiting} | {r["requester"] for r in log})
+    chart = await container.org.chart()
     return {
         "configured": True,
         "pending": [
             {
                 "id": r.id,
                 "from": _name(people, r.requester),
+                "from_role": _role(chart, r.requester),
                 "topics": r.topics,
                 "question": r.question,
                 "status": r.status,
@@ -74,7 +82,12 @@ async def overview(request: Request, user: CurrentUser) -> dict:
         ],
         "sharing": {kind: chosen.get(kind, start) for kind, start in SHARING_DEFAULTS.items()},
         "log": [
-            {**row, "requester": _name(people, row["requester"])} for row in log
+            {
+                **row,
+                "requester": _name(people, row["requester"]),
+                "role": _role(chart, row["requester"]),
+            }
+            for row in log
         ],
     }
 

@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 
 from assistant.domain.errors import DomainError
+from assistant.domain.policies.team_chart import ROLES
 from assistant.interfaces.http.middleware.current_user import (
     LOGIN_COOKIE,
     SESSION_COOKIE,
@@ -34,6 +35,8 @@ async def me(request: Request, response: Response) -> dict:
         "logins": [],
         "setup_done": False,
         "may_edit_chart": False,
+        "role": "",
+        "company": container.settings.company_name,
     }
     if not container.settings.onboarding_enabled:
         return {**nobody, "step": "ready"}
@@ -55,6 +58,7 @@ async def me(request: Request, response: Response) -> dict:
         "logins": await asyncio.to_thread(container.vault.logins, user.id),
         "setup_done": user.setup_done,
         "may_edit_chart": may_edit_chart(container.settings, user),
+        "role": ROLES.get(await container.role_of(user.id), ""),
     }
 
 

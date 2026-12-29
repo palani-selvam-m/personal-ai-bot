@@ -9,6 +9,7 @@ from functools import partial
 import asyncpg
 import pytest
 
+from assistant.domain.entities.answer import Source
 from assistant.domain.entities.conversation import SavedMessage
 from assistant.domain.entities.identity import LOCAL_USER, Employee, Login
 from assistant.domain.entities.job import Job, Person, Schedule
@@ -50,7 +51,9 @@ async def fill(database, name):
     fact = await memories.add(Memory("fact", f"{SECRET} fact"))
     await memories.add(Memory("playbook", f"{SECRET} steps", f"{SECRET} plan", f"{SECRET} use"))
     chat = str(uuid.uuid4())
-    await chats.append(chat, [SavedMessage("user", f"{SECRET}?", [], [f"{SECRET} warning"])])
+    record = Source("erp", f"{SECRET} record", f"{SECRET} state")
+    asked = SavedMessage("user", f"{SECRET}?", [], [f"{SECRET} warning"], sources=[record])
+    await chats.append(chat, [asked])
     (action,) = await PostgresActions(database, ID[name]).add([suggestion("T-1")])
     (job,) = await jobs.add([Job(f"{SECRET} job", Schedule(f"{SECRET}?", ["mon"], "10:00"))], chat)
     await jobs.claim(job)
@@ -151,6 +154,8 @@ def test_the_ids_of_someone_elses_things_are_of_no_use():
         actions = PostgresActions(database, B)
         with pytest.raises(DomainError):
             await memories.update(theirs["memory"])
+        with pytest.raises(DomainError):
+            await memories.switch(theirs["memory"].id, False)
         await memories.delete(theirs["memory"].id)
         for use in (
             chats.messages(theirs["chat"]),
@@ -162,7 +167,7 @@ def test_the_ids_of_someone_elses_things_are_of_no_use():
         assert await actions.claim([theirs["action"].id]) == []
         assert not await jobs.close(theirs["job"].id, "cancelled")
 
-        assert len(await memories_of(database, "asha").all()) == 3
+        assert [m.active for m in await memories_of(database, "asha").all()] == [True] * 3
         assert len(await chats_of(database, "asha").messages(theirs["chat"])) == 1
         (action,) = await PostgresActions(database, A).recent()
         (job,) = await jobs_of(database, "asha").recent()

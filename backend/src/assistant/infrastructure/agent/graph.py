@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import aclosing
 from typing import Any
 
@@ -35,6 +35,7 @@ def delegate(state: AgentState) -> list[Send] | str:
         key: state[key]
         for key in (
             "messages",
+            "role",
             "connected",
             "chosen",
             "memories",
@@ -73,12 +74,14 @@ class LangGraphAgent:
         outlook: Outlook | None = None,
         ask_people: AskPeople | None = None,
         user_id: str = "",
+        role: Callable[[], Awaitable[str]] | None = None,
     ) -> None:
         self._settings = settings
         self._gmail = gmail
         self._mcp = mcp
         self._outlook = outlook
         self._ask_people = ask_people
+        self._role = role
         self._runs: set[asyncio.Task] = set()
 
         builder = StateGraph(AgentState)
@@ -139,6 +142,7 @@ class LangGraphAgent:
         messages = [{"role": m.role, "content": m.content} for m in history]
         messages.append({"role": "user", "content": question})
         state = {"messages": messages, "connected": connected, "can_teach": can_teach}
+        state["role"] = await self._role() if self._role else ""
         state |= {"can_act": can_act, "can_follow_up": can_follow_up}
         ask_people = self._ask_people if can_ask_people else None
         state["can_ask_people"] = bool(ask_people and await ask_people.available())

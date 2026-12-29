@@ -1,9 +1,11 @@
 from dataclasses import dataclass, replace
+from datetime import datetime
 from typing import Literal
 
 from assistant.domain.errors import DomainError
 
 Kind = Literal["rule", "fact", "playbook"]
+Origin = Literal["", "chat", "page"]  # empty: from before this was kept
 KINDS: tuple[Kind, ...] = ("rule", "fact", "playbook")
 MAX_TEXT = 6000
 MAX_TITLE = 200
@@ -24,6 +26,9 @@ class Memory:
     use_when: str = ""
     id: str = ""
     user_id: str = ""  # whose it is; set by the store, from the row itself
+    active: bool = True  # switched off, it is kept but never used
+    origin: Origin = ""
+    created_at: datetime | None = None
 
     @property
     def searched_by(self) -> str:

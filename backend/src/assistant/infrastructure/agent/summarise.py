@@ -3,7 +3,7 @@ from assistant.config import Settings
 from assistant.domain.entities.job import Job
 from assistant.infrastructure.models.openai import chat_model
 
-PROMPT = """A Team Lead asked people something in Teams. Tell them what came back.
+PROMPT = """The user asked people something in Teams. Tell them what came back.
 - Start with the overall result in one sentence. Then one bullet for each person, with their name
   in bold and what they answered, including dates, numbers and conditions they gave.
 - Name everyone. Say so if someone did not reply, was not asked, or replied without answering.

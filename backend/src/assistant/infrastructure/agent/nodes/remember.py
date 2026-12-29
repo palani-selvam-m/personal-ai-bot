@@ -22,7 +22,8 @@ class RememberNode:
                     memory = replace(change.memory, id=change.previous.id)
                     change = replace(change, memory=await self._memory.update(memory))
                 else:
-                    change = replace(change, memory=await self._memory.add(change.memory))
+                    memory = replace(change.memory, origin="chat")
+                    change = replace(change, memory=await self._memory.add(memory))
                 learned.append(change)
             except Exception as error:
                 warnings.append(f"Your memory was not changed. {error}")

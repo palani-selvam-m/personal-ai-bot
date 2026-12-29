@@ -102,6 +102,7 @@ class AskAgent:
             answer.warnings,
             [action.id for action in answer.actions],
             [job.id for job in answer.jobs],
+            answer.sources,
         )
         try:
             await self._conversations.append(conversation_id, [asked, reply])

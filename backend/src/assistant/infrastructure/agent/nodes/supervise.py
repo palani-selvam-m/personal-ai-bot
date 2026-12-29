@@ -16,6 +16,7 @@ from assistant.infrastructure.agent.specialists import available_specialists
 from assistant.infrastructure.agent.state import (
     AgentState,
     FollowUp,
+    described,
     findings_text,
     playbook_text,
     taught_text,
@@ -24,7 +25,8 @@ from assistant.infrastructure.models.openai import chat_model
 
 MAX_ROUNDS = 2
 
-PROMPT = """You supervise the specialists of a Team Lead's work assistant. Today is {today}.
+PROMPT = """You supervise the specialists of a personal work assistant. Its user is {user}. Today is
+{today}.
 Decide which of them must look something up to answer the user's last message.
 
 Specialists:
@@ -227,6 +229,7 @@ class SuperviseNode:
             Progress("Checking what is still missing" if findings else "Working out where to look")
         )
         prompt = PROMPT.format(
+            user=described(state["role"]),
             today=date.today().isoformat(),
             specialists="\n".join(f"- {s.name}: {s.description}" for s in available),
             followup=FIRST_ROUND if round_ < MAX_ROUNDS else LAST_ROUND,

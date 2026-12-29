@@ -86,6 +86,9 @@ class Saved:
     def __init__(self):
         self.told = []
 
+    async def chart(self):
+        return Chart()
+
     async def people(self):
         return [Person(ID[ELI], "Eli Thomas", "E-1", "Designer", True, "", "")]
 

@@ -61,11 +61,11 @@ export function GoogleLogo() {
   );
 }
 
-export function ErpLogo() {
+export function ErpLogo(place) {
   // The logo appears more than once, so each copy needs its own gradient id.
   const gradient = useId();
   return (
-    <svg viewBox="0 0 268 310" aria-hidden="true">
+    <svg viewBox="0 0 268 310" aria-hidden="true" {...place}>
       <path
         fill={`url(#${gradient})`}
         d="M250.244 67.2222L133.723 134.444L53.8219 87.7778L133.723 41.1111L178.667 67.2222L214.178 46.6667L133.723 0L0 77.2222V97.7778L115.967 165.556V258.333L35.5114 211.667V160L0 139.444V232.222L133.723 310L152.033 299.444V165.556L231.934 118.889V211.667L187.545 237.778V278.889L268 232.222V77.2222L250.244 67.2222Z"
@@ -99,19 +99,6 @@ export const SidebarIcon = () => (
   <Line>
     <rect x="3" y="4" width="18" height="16" rx="3" />
     <path d="M9.5 4v16" />
-  </Line>
-);
-
-export const SunIcon = () => (
-  <Line>
-    <circle cx="12" cy="12" r="4" />
-    <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4" />
-  </Line>
-);
-
-export const MoonIcon = () => (
-  <Line>
-    <path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z" />
   </Line>
 );
 
@@ -183,30 +170,9 @@ export const SendIcon = () => (
   </Line>
 );
 
-export const BotIcon = () => (
-  <Line>
-    <rect x="4" y="8" width="16" height="12" rx="4" />
-    <path d="M12 8V4.5M9 13v1.5M15 13v1.5M2 13v2M22 13v2" />
-    <circle cx="12" cy="3.5" r="1" />
-  </Line>
-);
-
-export const UserIcon = () => (
-  <Line>
-    <circle cx="12" cy="8" r="4" />
-    <path d="M4.5 20a7.5 7.5 0 0 1 15 0" />
-  </Line>
-);
-
 export const PlugIcon = () => (
   <Line>
     <path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0ZM12 16v5" />
-  </Line>
-);
-
-export const UnplugIcon = () => (
-  <Line>
-    <path d="M9 3v4M15 3v4M7 10v1a5 5 0 0 0 7.5 4.3M12 16v5M3 3l18 18" />
   </Line>
 );
 
@@ -216,24 +182,10 @@ export const LogOutIcon = () => (
   </Line>
 );
 
-export const SlidersIcon = () => (
-  <Line>
-    <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
-    <circle cx="15" cy="7" r="2" />
-    <circle cx="9" cy="17" r="2" />
-  </Line>
-);
-
 export const GearIcon = () => (
   <Line>
     <circle cx="12" cy="12" r="3" />
     <path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1" />
-  </Line>
-);
-
-export const WrenchIcon = () => (
-  <Line>
-    <path d="M14.5 6a4.5 4.5 0 0 0-5.8 5.8L3 17.5 6.5 21l5.7-5.7A4.5 4.5 0 0 0 18 9.5l-3 3-3.5-3.5 3-3Z" />
   </Line>
 );
 
@@ -256,12 +208,6 @@ export const AlertIcon = () => (
   </Line>
 );
 
-export const DotIcon = () => (
-  <Line>
-    <circle cx="12" cy="12" r="4" fill="currentColor" />
-  </Line>
-);
-
 export const RecordsIcon = () => (
   <Line>
     <path d="M6 3h8l4 4v14H6ZM14 3v4h4M9 12h6M9 16h6" />
@@ -278,18 +224,6 @@ export const MailIcon = () => (
 export const ReplyIcon = () => (
   <Line>
     <path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6" />
-  </Line>
-);
-
-export const FlagIcon = () => (
-  <Line>
-    <path d="M5 21V4M5 5h13l-3 4 3 4H5" />
-  </Line>
-);
-
-export const TasksIcon = () => (
-  <Line>
-    <path d="m4 7 1.5 1.5L8 6M4 17l1.5 1.5L8 16M11 7h9M11 17h9" />
   </Line>
 );
 
@@ -318,9 +252,43 @@ export const MemoryIcon = () => (
   </Line>
 );
 
-export const ClockIcon = () => (
+export const CloseIcon = () => (
   <Line>
-    <circle cx="12" cy="12" r="9" />
-    <path d="M12 7v5l3 2" />
+    <path d="M6 6l12 12M18 6 6 18" />
+  </Line>
+);
+
+export const ClipboardIcon = () => (
+  <Line>
+    <rect x="5" y="4.500" width="14" height="16.500" rx="2.500" />
+    <path d="M9 4.500V3h6v3H9ZM9 13.500l2 2 4-4" />
+  </Line>
+);
+
+export const LinkIcon = () => (
+  <Line>
+    <path d="M10 14a4 4 0 0 0 5.700 0l3.600-3.600a4 4 0 0 0-5.700-5.700L12.400 6M14 10a4 4 0 0 0-5.700 0l-3.600 3.600a4 4 0 0 0 5.700 5.700l1.200-1.300" />
+  </Line>
+);
+
+export const ChartTreeIcon = () => (
+  <Line>
+    <circle cx="12" cy="6" r="2.800" />
+    <path d="M12 9v4M5.500 16.500V13h13v3.500" />
+    <circle cx="5.500" cy="18.500" r="2" />
+    <circle cx="18.500" cy="18.500" r="2" />
+  </Line>
+);
+
+export const UpDownIcon = () => (
+  <Line>
+    <path d="m8 9.500 4-4 4 4M8 14.500l4 4 4-4" />
+  </Line>
+);
+
+export const LockIcon = () => (
+  <Line>
+    <rect x="5" y="11" width="14" height="9.500" rx="2.500" />
+    <path d="M8 11V8a4 4 0 0 1 8 0v3" />
   </Line>
 );

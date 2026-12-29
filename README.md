@@ -21,6 +21,10 @@ It changes nothing by itself: it can prepare ERP approvals, Teams questions and 
    ```
 4. Open http://localhost:5173.
 
+The pages are Chat, Action Center (`/actions`), Memory & Rules (`/memory`), Connections (`/connections`)
+and, with sign-in on, Team Chart (`/team`). Pick one of three themes at the top. `COMPANY_NAME` in `.env` puts your company's name
+on the pages. After updating the app, run the `migrate` command below before you restart the backend.
+
 ## Sign in (off by default)
 
 Set `ONBOARDING_ENABLED=true` in `.env` and restart the backend to turn this on. While it is off,
@@ -65,7 +69,8 @@ has both the database and the key, so they could read everything.
 
 ## Sign in and mail with Microsoft
 
-With onboarding on, users can also sign in with an office Microsoft account and connect Outlook.
+With onboarding on, users can also sign in with an office Microsoft account and connect Outlook. Gmail
+and Outlook can be connected at the same time; a question about mail then looks in both.
 An administrator registers an app once in Microsoft Entra: single tenant, platform Web, redirect URI
 `http://localhost:8000/api/connections/outlook/callback`, delegated permissions `openid`, `profile`,
 `offline_access`, `User.Read` and `Mail.Read`. Put `MS_TENANT_ID`, `MS_CLIENT_ID` and
@@ -73,16 +78,18 @@ An administrator registers an app once in Microsoft Entra: single tenant, platfo
 
 ## Team chart
 
-**Team chart** in the menu at the top right (`http://localhost:5173/admin`) says who has which role and
+**Team Chart** in the menu on the left (`http://localhost:5173/team`) says who has which role and
 who reports to whom: CEO, SPM, PM, Team Lead, Member. It needs sign-in and `DATABASE_URL` with the
 latest tables (run the `migrate` command again after an update).
 
+- **The role names the assistant:** CEO Agent, SPM Agent, PM Agent, TL Agent, or Employee Agent for a
+  member. Someone not on the chart, and the sign-in page, get Work Agent.
 - People appear under **Not placed** once they have signed in and the ERP has confirmed them.
 - Drag someone onto the person they report to, or click one and then the other. Change the role in the
   list on the card. Levels can be skipped, and the person above always needs a higher role.
 - Taking someone off the chart leaves their team there, with nobody above it.
 - **The chart decides whose work people can ask about**, from the next question on. Everyone above sees
-  someone's ERP work status without a question first, unless that person changes it under Requests.
+  someone's ERP work status without a question first, unless that person changes it in the Action Center.
 - **Anyone who is signed in can change it**, also to put themselves above others. Every change is kept in
   the table `org_changes`, with who made it. Before more people join, put the ERP emails of those who
   may in `ADMIN_EMAILS`.
@@ -94,8 +101,8 @@ right people below you, has their assistants asked, and combines what they say i
 
 This needs the team chart above. Someone can be asked once they are on it and have connected a source.
 
-- **Each person chooses what their assistant may tell**, on the **Requests** page: Always, Ask me
-  each time, or Never. ERP tasks and projects start on Always, Teams and mail on Ask me. Tell people
+- **Each person chooses what their assistant may tell**, in the **Action Center**, under Privacy
+  boundaries: Always share, Ask me each time, or Never. ERP tasks and projects start on Always share, Teams and mail on Ask me. Tell people
   before they join that those above them see their tasks without a question first.
 - **Ask me:** you get a card with an Ask button. The other person sees the question and a draft,
   changes it if they like, and presses Send or Decline. The reply comes to your chat. Without one,
@@ -166,8 +173,9 @@ person's ID in `app_users`. They are encrypted on this computer before they are 
    ```
 
 Then teach the assistant in the chat: "Pending Review doesn't count as overdue", or explain a whole
-procedure step by step. It shows what it saved, with Undo and Edit. Chats are deleted 30 days after
-their last message, the next time the app is used. Teaching, the Memory panel and saved chats work
+procedure step by step. It shows what it saved, with Undo and Edit. On **Memory & Rules** you can
+add, change or forget each item, or switch it off for a while. Chats are deleted 30 days after
+their last message, the next time the app is used. Teaching, the Memory & Rules page and saved chats work
 only on the computer running the app. Free Supabase projects pause after about a week without use.
 The app cannot use your connections then, until you resume the project.
 
@@ -183,7 +191,8 @@ as you and with your ERP permissions. It cannot be undone here.
 - Possible: completing or rejecting tasks in Pending Review, and approving or rejecting leave
   requests in Draft. At most 20 at a time.
 - A suggestion lapses after 24 hours, or when the record is edited after it was checked.
-- The Activity panel lists what is waiting and what was decided. This log is kept.
+- The **Action Center** lists what is waiting and, under Decided changes, what was decided. This log
+  is kept.
 - Only on the computer running the app, never through ngrok.
 
 ## Follow-ups: work that takes days
@@ -202,7 +211,7 @@ Good to know:
 
 - Everything runs only while this computer and the app are on. It catches up at the next start; a
   weekly run missed by more than 12 hours is left out.
-- Results appear under **Follow-ups** and in the chat where you asked, with a browser notification
+- Results appear in the **Action Center** and in the chat where you asked, with a browser notification
   while the page is open. You can stop a job there at any time.
 - Messages go only to one-to-one chats, at most 10 people, with 2 reminders, for 14 days. Reminders
   go out Monday to Saturday, 9:00 to 19:00. A message is never sent twice: if it is unclear whether

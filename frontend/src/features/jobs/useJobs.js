@@ -3,19 +3,21 @@ import { apiGet } from "../../shared/api/client.js";
 
 const EVERY = 30_000; // milliseconds
 
-function notify(job) {
+function notify(agent, job) {
   if (!("Notification" in window) || Notification.permission !== "granted") return;
   // Only the title: a result can hold private messages, and others may see the screen.
-  const note = new Notification("TL Agent", { body: `${job.title}: there is a result.`, tag: job.id });
+  const note = new Notification(agent, { body: `${job.title}: there is a result.`, tag: job.id });
   note.onclick = () => window.focus();
 }
 
 // The follow-ups, read again regularly. `onResult` gets each job that has a new result.
-export function useJobs(onResult) {
+export function useJobs(agent, onResult) {
   const [data, setData] = useState({ items: [], problem: "", error: "" });
   const known = useRef(null); // job -> its result, as last seen by this page
   const latest = useRef(onResult);
   latest.current = onResult;
+  const name = useRef(agent);
+  name.current = agent;
 
   const refresh = useCallback(async () => {
     try {
@@ -23,7 +25,7 @@ export function useJobs(onResult) {
       const results = new Map(found.items.map((j) => [j.id, `${j.status} ${j.progress} ${j.result}`]));
       for (const job of found.items) {
         if (known.current && job.unseen && known.current.get(job.id) !== results.get(job.id)) {
-          notify(job);
+          notify(name.current, job);
           latest.current(job);
         }
       }

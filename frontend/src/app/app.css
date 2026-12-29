@@ -499,3 +499,14 @@ button.large { padding: 0.75rem 1rem; font-size: 0.95rem; border-radius: 10px; }
 /* ---- The ERP picture. */
 .photo { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
 .account-button { overflow: hidden; }
+
+/* ---- Team chart. */
+.person { display: flex; align-items: center; gap: 0.65rem; width: 100%; text-align: left; cursor: grab;
+  border: 1px solid var(--line); border-radius: 12px; padding: 0.6rem 0.75rem; background: var(--panel); }
+.person.over, .drop-top.over { border-color: var(--accent); background: var(--accent-soft); }
+.logo.small { width: 34px; height: 34px; flex: none; border-radius: 9px; }
+.chart, .chart ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.chart ul { margin: 0.5rem 0 0 1.1rem; padding-left: 1.1rem; border-left: 2px solid var(--line); }
+.drop-top { border: 2px dashed var(--line); border-radius: 12px; padding: 1.5rem; text-align: center;
+  color: var(--muted); }
+.chart-json { background: var(--code); border-radius: 8px; padding: 0.75rem; overflow: auto; font-size: 0.8rem; }

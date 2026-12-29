@@ -273,11 +273,11 @@ def test_one_bot_failing_leaves_the_others(company, monkeypatch):
         await asyncio.sleep(5)
 
     monkeypatch.setattr(orchestrator_module, "ANSWER_TIME", timedelta(seconds=0.2))
-    company.bots.fails = {ELI: [slow], PALANI: [ConnectionError("away"), None]}
+    company.bots.fails = {ELI: [slow], PALANI: [None]}
     asked = company.ask(KARTHIK, QUESTION, "Eli", "Palani")
     texts = {s.who: s.text for s in asked.said}
     assert "gave no answer" in texts["Eli Thomas"]
-    assert "palani@x.com says" in texts["Palani M"]  # the second try worked
+    assert "palani@x.com says" in texts["Palani M"]
     assert asked.warnings == ["Eli Thomas: The assistant took too long."]
 
 
@@ -419,46 +419,30 @@ def test_without_a_draft_the_owner_can_still_answer(company):
     asyncio.run(test())
 
 
-def test_a_draft_is_tried_again_by_itself_while_the_ai_is_busy(company, monkeypatch):
-    monkeypatch.setattr(orchestrator_module, "DRAFT_AGAIN", (0, 0))
-
+@pytest.mark.parametrize(
+    "problem", [Busy("limit"), DomainError("too long"), TimeoutError(), ValueError()]
+)
+def test_nothing_is_tried_again_by_itself_because_it_costs_tokens(company, problem):
     async def test():
-        company.bots.fails = {ELI: [Busy("limit"), Busy("limit")]}
+        company.bots.fails = {ELI: [problem]}
         await waiting_question(company)
         await drafted(company)
         (request,) = company.store.requests.values()
-        assert (request.draft, request.note) == ("eli@x.com says: fine.", "")
-        assert len(company.bots.asked) == 3
-
-    asyncio.run(test())
-
-
-def test_no_new_draft_for_a_question_answered_meanwhile(company, monkeypatch):
-    monkeypatch.setattr(orchestrator_module, "DRAFT_AGAIN", (0.05,))
-
-    async def test():
-        company.bots.fails = {ELI: [Busy("limit")]}
-        await waiting_question(company)
-        await asyncio.sleep(0.01)
-        (request,) = company.store.requests.values()
-        assert request.status == "drafting"
-        await company.container.orchestrator.decide(ID[ELI], request.id, True, "Mine.")
-        await drafted(company)
+        assert (request.status, request.draft) == ("pending", "")
+        assert "Try again" in request.note
         assert len(company.bots.asked) == 1
-        assert company.store.requests[request.id].answer == "Mine."
 
     asyncio.run(test())
 
 
-def test_only_the_owner_can_have_the_draft_written_again(company, monkeypatch):
-    monkeypatch.setattr(orchestrator_module, "DRAFT_AGAIN", ())
+def test_only_the_owner_can_have_the_draft_written_again(company):
 
     async def test():
         company.bots.fails = {ELI: [Busy("limit")]}
         await waiting_question(company)
         await drafted(company)
         (request,) = company.store.requests.values()
-        assert "at its limit" in request.note and request.draft == ""
+        assert "away or at its limit" in request.note and request.draft == ""
         address = f"/api/requests/{request.id}/draft"
         redraft = company.container.orchestrator.redraft
         for wrong in (KARTHIK, DEV):

@@ -31,7 +31,6 @@ from assistant.domain.policies.access import (
 )
 
 KEYS = UUID("6f6b7f0e-7b0c-4a55-9d2e-0a8f4a7f7c11")
-DRAFT_AGAIN = (60, 180)  # seconds to wait before trying a failed draft again
 REFUSED = Reply("refused", "This is not shared with you.")
 log = logging.getLogger("assistant")
 
@@ -188,39 +187,23 @@ class Orchestrator:
     async def _draft(self, request: BotRequest) -> None:
         """Only for the owner's eyes. Without one they can still write the answer themselves."""
         draft, note = "", ""
-        for wait in (*DRAFT_AGAIN, None):
-            try:
-                answer = await self._answer(
-                    request.requester, request.owner, request.question, request.topics
-                )
-                draft, note = answer.text, " ".join(answer.warnings)
-                break
-            except Exception as error:
-                log.warning("No draft: %s", type(error).__name__)
-                why = (
-                    "Your assistant's AI is at its limit right now, so there is no draft yet."
-                    if isinstance(error, Busy)
-                    else "No draft could be prepared."
-                )
-                note = f"{why} Try again, or write the answer yourself."
-                lasting = isinstance(error, DomainError) and not isinstance(error, Busy)
-                if wait is None or lasting:
-                    break
-            await asyncio.sleep(wait)
-            if not await self._still_drafting(request.id):
-                return
+        try:
+            answer = await self._answer(
+                request.requester, request.owner, request.question, request.topics
+            )
+            draft, note = answer.text, " ".join(answer.warnings)
+        except Exception as error:  # never repeated by itself: every attempt costs tokens
+            log.warning("No draft: %s", type(error).__name__)
+            why = (
+                "Your assistant's AI is away or at its limit, so there is no draft yet."
+                if isinstance(error, Busy)
+                else "No draft could be prepared."
+            )
+            note = f"{why} Try again, or write the answer yourself."
         try:
             await self._store.save_draft(request.id, draft, note)
         except DomainError as error:
             log.warning("A draft was not saved: %s", error)
-
-    async def _still_drafting(self, request_id: str) -> bool:
-        """The owner may have answered meanwhile, or the asker withdrawn the question."""
-        try:
-            request = await self._store.get(request_id)
-        except DomainError:  # the next attempt or saving it will tell
-            return True
-        return bool(request) and request.status == "drafting"
 
     # Shared
 
@@ -254,13 +237,7 @@ class Orchestrator:
         people = await self._store.people([requester, owner])
         asker, name = (_name(people.get(person)) for person in (requester, owner))
         async with asyncio.timeout(ANSWER_TIME.total_seconds()):
-            try:
-                return await self._responder.answer(owner, asker, name, question, sources)
-            except (DomainError, TimeoutError):
-                raise
-            except Exception as error:  # most likely a source that could not be reached
-                log.info("Asking a bot once more: %s", type(error).__name__)
-                return await self._responder.answer(owner, asker, name, question, sources)
+            return await self._responder.answer(owner, asker, name, question, sources)
 
     async def _outcomes(self, requester: str, owner: str) -> dict[RequestType, Outcome]:
         if requester == owner:

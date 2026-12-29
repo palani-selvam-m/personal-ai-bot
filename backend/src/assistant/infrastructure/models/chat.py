@@ -2,12 +2,13 @@
 
 from typing import Any
 
+from langchain_core.exceptions import ModelAPIError, ModelError, ModelRateLimitError
 from langchain_core.language_models import BaseChatModel
 from langchain_core.rate_limiters import InMemoryRateLimiter
 from langchain_core.tools import BaseTool
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_google_genai.chat_models import GoogleGenerativeAIError, GoogleRateLimitError
-from openai import APIError, RateLimitError
+from openai import APIConnectionError, APIError, InternalServerError, RateLimitError
 
 from assistant.config import Settings
 from assistant.infrastructure.models import openai
@@ -18,8 +19,16 @@ FREE_PACE = InMemoryRateLimiter(
     requests_per_second=10 / 60, check_every_n_seconds=0.2, max_bucket_size=5
 )
 
-MODEL_ERRORS = (APIError, GoogleGenerativeAIError)
-LIMIT_REACHED = (RateLimitError, GoogleRateLimitError)
+MODEL_ERRORS = (APIError, GoogleGenerativeAIError, ModelError)
+# The limit is reached, or the service is away: the same request can work later. Never add what
+# comes from the request itself, such as a text that is too long: that fails again, for money.
+UNAVAILABLE = (
+    RateLimitError,
+    APIConnectionError,
+    InternalServerError,
+    ModelRateLimitError,
+    ModelAPIError,
+)
 
 
 def with_items(schema: Any) -> Any:

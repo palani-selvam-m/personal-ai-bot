@@ -21,7 +21,7 @@ from assistant.infrastructure.agent.nodes.supervise import SuperviseNode
 from assistant.infrastructure.agent.nodes.write import WriteNode
 from assistant.infrastructure.agent.sources import MAX_SOURCES
 from assistant.infrastructure.agent.state import AgentState
-from assistant.infrastructure.models.chat import LIMIT_REACHED, MODEL_ERRORS, missing_key, problem
+from assistant.infrastructure.models.chat import MODEL_ERRORS, UNAVAILABLE, missing_key, problem
 from assistant.infrastructure.models.jev import JevRouter
 from assistant.infrastructure.sources.gmail import Gmail
 from assistant.infrastructure.sources.mcp import McpSources
@@ -156,7 +156,7 @@ class LangGraphAgent:
                         state = part
         except MODEL_ERRORS as error:
             logging.getLogger("assistant").warning("The model failed: %s", type(error).__name__)
-            kind = Busy if isinstance(error, LIMIT_REACHED) else DomainError
+            kind = Busy if isinstance(error, UNAVAILABLE) else DomainError
             raise kind(problem(error)) from error
         # What others were asked comes first, so that a long list of records never cuts it off.
         sources = sorted(state.get("sources", []), key=lambda s: s.kind != COLLEAGUE)

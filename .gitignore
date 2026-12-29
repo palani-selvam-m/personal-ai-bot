@@ -1,0 +1,19 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.import_linter_cache/
+node_modules/
+dist/
+capture/
+exports/
+data/
+vendor/
+
+# Internal notes and planning documents, kept local
+docs/
+plan_docs/

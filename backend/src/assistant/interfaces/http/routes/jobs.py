@@ -26,7 +26,7 @@ class Seen(BaseModel):
 
 def as_dict(job: Job) -> dict:
     data = {**asdict(job), "kind": type(job.details).__name__.lower()}
-    del data["trace"]  # only for the Activity page
+    del data["trace"]  # only for the Monitoring & Metrics page
     return data
 
 

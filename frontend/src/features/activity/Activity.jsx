@@ -42,7 +42,7 @@ export default function Activity() {
       <div className="canvas-inner wide">
         <div className="page-title">
           <div>
-            <h1>Activity</h1>
+            <h1>Monitoring &amp; Metrics</h1>
             <p>What the app did, how long it took and what it cost. Never what was asked or answered.</p>
           </div>
           <Button onClick={async () => { setVersion((n) => n + 1); await load(); }}><RetryIcon /> Refresh</Button>

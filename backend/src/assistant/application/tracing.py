@@ -291,7 +291,7 @@ async def following[T](
 
 
 class TraceNumber(logging.Filter):
-    """Adds the trace to a line of the log, so that it can be found on the Activity page."""
+    """Adds the trace to a log line, so that it can be found on the Monitoring & Metrics page."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         if number := current():

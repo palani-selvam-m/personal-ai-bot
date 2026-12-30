@@ -17,7 +17,7 @@ from typing import Any
 import asyncpg
 from cryptography.fernet import InvalidToken
 
-from assistant.domain.entities.identity import Employee, Identity, Login
+from assistant.domain.entities.identity import Employee, Identity
 from assistant.domain.errors import DomainError
 from assistant.infrastructure.persistence.postgres import Postgres
 from assistant.infrastructure.security.token_store import TokenStore
@@ -82,38 +82,26 @@ class Vault:
             self._people.pop(user_id, None)
         return known
 
-    def opened_by(self, login: Login) -> Identity | None:
-        return self._wait(
-            self._find(
-                "u.id = (select user_id from logins where provider = $1 and subject = $2)",
-                login.provider,
-                login.subject,
-            )
-        )
-
     def of_employee(self, employee: Employee) -> Identity | None:
         return self._wait(self._find("u.employee_id = $1", employee.id))
 
     def of_erp_user(self, email: str) -> Identity | None:
         return self._wait(self._find("u.erp_user = $1", email))
 
-    def from_before(self, login: Login) -> Identity | None:
-        return self._wait(self._find("u.employee_id is null and u.email = $1", login.email))
+    def from_before(self, email: str) -> Identity | None:
+        return self._wait(self._find("u.employee_id is null and u.email = $1", email))
 
-    def confirm(self, user_id: str, employee: Employee, login: Login | None) -> Identity:
-        user_id = self._wait(self._confirm(user_id, employee, login))
+    def confirm(self, user_id: str, employee: Employee) -> Identity:
+        user_id = self._wait(self._confirm(user_id, employee))
         return self.identity(user_id, fresh=True)
 
-    def signed_in(self, user_id: str, login: Login) -> None:
-        self._wait(self._signed_in(user_id, login))
+    def signed_in(self, user_id: str) -> None:
+        self._change(user_id, "last_sign_in = now()")
 
     def end(self, user_id: str, *, active: bool) -> None:
         self._change(
             user_id, "active = $2, confirm_again = true, checked_at = now()", active
         )
-
-    def logins(self, user_id: str) -> list[str]:
-        return self._wait(self._logins(user_id))
 
     def finish_setup(self, user_id: str) -> None:
         self._change(user_id, "setup_done = true")
@@ -144,7 +132,7 @@ class Vault:
             row = await db.fetchrow(f"select u.* from app_users u where {condition}", *values)
         return _identity(row) if row else None
 
-    async def _confirm(self, user_id: str, employee: Employee, login: Login | None) -> str:
+    async def _confirm(self, user_id: str, employee: Employee) -> str:
         said = (employee.id, employee.email, employee.name)
         async with self._postgres.system_connection() as db:
             if user_id:
@@ -162,20 +150,7 @@ class Vault:
                     "values ($1, $2, $3, now()) returning id",
                     *said,
                 )
-            if login:
-                await _record(db, str(user_id), login)
         return str(user_id)
-
-    async def _signed_in(self, user_id: str, login: Login) -> None:
-        async with self._postgres.system_connection() as db:
-            await _record(db, user_id, login)
-
-    async def _logins(self, user_id: str) -> list[str]:
-        async with self._postgres.system_connection() as db:
-            rows = await db.fetch(
-                "select email from logins where user_id = $1 order by first_sign_in", user_id
-            )
-        return list(dict.fromkeys(row["email"] for row in rows))
 
     async def _fetch(self, owner: str) -> dict[str, str]:
         async with self._postgres.system_connection() as db:
@@ -217,19 +192,6 @@ async def write(db: asyncpg.Connection, owner: str, name: str, value: str) -> No
         name,
         value,
     )
-
-
-async def _record(db: asyncpg.Connection, user_id: str, login: Login) -> None:
-    await db.execute(
-        "insert into logins (provider, subject, email, user_id) values ($1, $2, $3, $4) "
-        "on conflict (provider, subject) do update "
-        "set email = excluded.email, last_sign_in = now()",
-        login.provider,
-        login.subject,
-        login.email,
-        user_id,
-    )
-    await db.execute("update app_users set last_sign_in = now() where id = $1", user_id)
 
 
 def _identity(row: asyncpg.Record) -> Identity:

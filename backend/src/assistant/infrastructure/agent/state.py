@@ -1,11 +1,12 @@
 from operator import add
 from typing import Annotated, Literal, TypedDict
 
-from assistant.application.use_cases.ask_people import NOBODY, PeopleQuestion
+from assistant.application.use_cases.ask_people import NOBODY, Contact, PeopleQuestion
 from assistant.domain.entities.action import Action
 from assistant.domain.entities.answer import Source
 from assistant.domain.entities.job import Job
 from assistant.domain.entities.memory import Memory, MemoryChange
+from assistant.domain.policies.team_chart import Place
 
 FollowUp = Literal["", "ask", "watch", "schedule"]
 
@@ -50,6 +51,9 @@ class AgentState(TypedDict, total=False):
     can_ask_people: bool  # whether this user may have other people's assistants asked
     people: list[PeopleQuestion]  # what the user's own message asks of them, to ask now
     ask_later: list[PeopleQuestion]  # the same, once the user's own sources were searched
+    mentioned: list[Place]  # picked by the user with @, and checked against the team chart
+    contact: str  # what the people found in the ERP are to be told, from the user's own message
+    tell: list[tuple[str, list[Contact]]]  # the same for people the user named
     memories: list[Memory]  # what the user taught that could matter here
     playbook: Memory | None  # the taught procedure the supervisor chose
     to_remember: list[MemoryChange]
@@ -80,6 +84,7 @@ class SpecialistInput(TypedDict):
     assignment: Assignment
     wants_action: bool
     follow_up: FollowUp
+    contact: str
     is_answer: bool  # its finding will be the whole answer, so its text can be shown as it comes
 
 

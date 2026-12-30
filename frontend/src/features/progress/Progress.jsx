@@ -20,7 +20,7 @@ const KINDS = [
 export default function Progress({ go, jobs, requests, onOpenChat }) {
   const [tab, setTab] = useState("all");
   const [failed, setFailed] = useState("");
-  const of = (kind) => jobs.items.filter((j) => kind === "all" || j.kind === kind || (kind === "colleague" && j.kind === "chain") || (kind === "poll" && j.kind === "schedule"));
+  const of = (kind) => jobs.items.filter((j) => kind === "all" || j.kind === kind || (kind === "colleague" && ["chain", "notice"].includes(j.kind)) || (kind === "poll" && j.kind === "schedule"));
   const isRunning = (j) => j.status === "running";
   const running = of(tab).filter(isRunning);
   const over = of(tab).filter((j) => OVER.includes(j.status));

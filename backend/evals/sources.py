@@ -15,7 +15,14 @@ from typing import Any
 
 from langchain_core.tools import BaseTool, StructuredTool
 
-from assistant.application.use_cases.ask_people import Asked, PeopleQuestion, Said
+from assistant.application.use_cases.ask_people import (
+    Asked,
+    Contact,
+    PeopleQuestion,
+    Prepared,
+    Said,
+)
+from assistant.domain.entities.job import Job, Notice, Recipient
 from assistant.domain.entities.memory import Memory, checked
 from assistant.domain.errors import DomainError
 from evals.data import ALLOWED_DOCTYPES, CHATS, MAILS, NOW, RECORDS, USER
@@ -713,9 +720,19 @@ class FakePeople:
     def __init__(self, replies: dict[str, str]) -> None:
         self._replies = replies
         self.asked: list[PeopleQuestion] = []
+        self.told: list[tuple[str, list[Contact]]] = []
 
     async def available(self) -> bool:
         return bool(self._replies)
+
+    async def mentioned(self, ids: list[str]) -> list:
+        return []
+
+    async def prepare(self, message: str, contacts: list[Contact]) -> Prepared:
+        self.told.append((message, contacts))
+        people = [Recipient(c.name, c.name, about=c.about) for c in contacts]
+        listed = "\n".join(f"- {c.name}: on the card, nothing sent yet" for c in contacts)
+        return Prepared(listed, Job("Tell them", Notice(message, people, NOW)))
 
     async def __call__(self, questions: list[PeopleQuestion], tell: Callable) -> Asked:
         self.asked += questions

@@ -640,7 +640,7 @@ def test_sending_hours_and_wording():
 
 
 class PreparingAgent:
-    async def ask(self, question, history, can_teach, can_act, can_follow_up, can_ask_people):
+    async def ask(self, question, history, can_teach, can_act, can_follow_up, *others):
         return Answer("On the card.", jobs=[Job("Watch", WATCH)] if can_follow_up else [])
 
     async def stream(self, *arguments):

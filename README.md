@@ -1,4 +1,4 @@
-# TL Agent (prototype)
+# Autobot (prototype)
 
 Ask questions about your mail, ERP and Teams data. A prototype that runs on one computer.
 It changes nothing by itself: it can prepare ERP approvals, Teams questions and watches, which you confirm with a button.
@@ -31,21 +31,23 @@ Set `ONBOARDING_ENABLED=true` in `.env` and restart the backend to turn this on.
 there is no sign-in or setup page, and the app has one user as described below. Sign-in needs
 `DATABASE_URL`, because users and their connections are kept there (see "Where connections are kept").
 
-When on, getting in takes three steps, and only the first one after that:
+When on, there are two steps, and only the first one after that:
 
-1. **Sign in with Google**, with a company account or Gmail. This uses the Gmail client below and the
-   same redirect URI, and reads only your email address. While the Google app is in Testing, each
-   person must be on its list of test users.
-2. **Confirm with the ERP.** You sign in to the ERP with your own employee account. The app reads your
-   Employee record there and keeps your **employee ID**: that is your identity here. Without an active
-   employee record there is no access, and nothing is stored.
-3. **Connect** mail and Teams. These can be any accounts of yours.
+1. **Sign in with the ERP**, with your own employee account, on the ERP's own page. The app reads your
+   Employee record there and keeps your **employee ID**: that is your identity here. The same sign-in
+   connects the ERP. Without an active employee record there is no access, and nothing is stored.
+2. **Connect** mail and Teams. These can be any accounts of yours, and are not used for signing in.
 
-- Several logins (`.com`, `.org`, Gmail) open the same identity once the ERP has confirmed each.
+- Put the ERP's read tools in `ERP_MCP_ALLOWED_TOOLS`, so that the ERP works right after signing in.
+  Otherwise each person first has to choose them under Connections.
 - About once a day, and whenever you sign in, the app checks that you are still an active employee.
   If you are not, you cannot get in and your follow-ups stop. If your ERP sign-in has ended, you
-  confirm again, and follow-ups wait until then. While the ERP is away, people it confirmed before
-  can still get in.
+  sign in again, and follow-ups wait until then.
+- While the ERP is away nobody can sign in, but those who are signed in stay so, for up to 30 days.
+- Signing out here does not sign you out of the ERP. On a shared computer do both, or the next person
+  may get in as you.
+- Someone who used the app before there were employee IDs gets their things back if their old sign-in
+  address is the same as their ERP user.
 - Only your own employee account can be connected as ERP.
 - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `ERP_MCP_URL` belong in `.env`. With sign-in on, they
   cannot be changed on the page, because they apply to everyone. Each person chooses which ERP tools
@@ -67,12 +69,12 @@ In the Supabase page these texts are scrambled, so they can only be changed in t
 approval cards and the number patterns used for searching are not encrypted. Whoever runs the server
 has both the database and the key, so they could read everything.
 
-## Sign in and mail with Microsoft
+## Mail with Microsoft
 
-With onboarding on, users can also sign in with an office Microsoft account and connect Outlook. Gmail
+With onboarding on, users can also connect the Outlook mail of an office Microsoft account. Gmail
 and Outlook can be connected at the same time; a question about mail then looks in both.
 An administrator registers an app once in Microsoft Entra: single tenant, platform Web, redirect URI
-`http://localhost:8000/api/connections/outlook/callback`, delegated permissions `openid`, `profile`,
+`http://localhost:8000/api/connections/outlook/callback`, delegated permissions
 `offline_access`, `User.Read` and `Mail.Read`. Put `MS_TENANT_ID`, `MS_CLIENT_ID` and
 `MS_CLIENT_SECRET` in `.env`.
 
@@ -82,9 +84,8 @@ An administrator registers an app once in Microsoft Entra: single tenant, platfo
 who reports to whom: CEO, SPM, PM, Team Lead, Member. It needs sign-in and `DATABASE_URL` with the
 latest tables (run the `migrate` command again after an update).
 
-- **The role names the assistant:** CEO Agent, SPM Agent, PM Agent, TL Agent, or Employee Agent for a
-  member. Someone not on the chart, and the sign-in page, get Work Agent.
-- People appear under **Not placed** once they have signed in and the ERP has confirmed them.
+- The assistant knows its user's role from here. Its name is Autobot for everyone.
+- People appear under **Not placed** once they have signed in.
 - Drag someone onto the person they report to, or click one and then the other. Change the role in the
   list on the card. Levels can be skipped, and the person above always needs a higher role.
 - Taking someone off the chart leaves their team there, with nobody above it.
@@ -133,10 +134,21 @@ This needs the team chart above. Someone can be asked once they are on it and ha
 - **Only downwards** in the chart, through all levels.
 - **Never used for others:** memory, saved chats, and ERP records other than tasks, projects, and when
   someone is on leave (never why, or how much is left).
-- **At most 5 people** for one message: each of their assistants uses OpenAI like a normal question.
+- **At most 50 people** for one message. More than 10 are asked only after a click, because each of
+  their assistants uses the AI like a normal question.
 - Name the people to ask. With `TYPESAFE_API_KEY`, Jev also finds them when you don't. It then
   receives the question, and the roles and project names of the people below you.
 - Everyone uses the app on this one computer for now.
+
+Type **@** in the chat to pick somebody below you: then exactly that person is meant. "Check with",
+"communicate with" and "tell" also mean the person's assistant, unless you say Teams.
+
+**Telling people something:** "Check whose mock interview is due in the next 5 days and notify them",
+"notify whoever has not updated the ERP", or simply "tell Ravi that ...". You get a card with the people
+found, the records it is about, and the message. Change the message or untick people, then send it, also
+directly if someone is in between. Those who are not on Autobot are listed too. Everyone sees the
+message and only their own records, and presses "Got it" or replies. You get one list of who answered,
+and after 3 days who did not. No AI takes part after your click.
 
 The assistants talk through [A2A](https://a2a-protocol.org), at `/a2a`. Only the app itself can use
 it: every call needs a signed pass that is valid once, for a minute.

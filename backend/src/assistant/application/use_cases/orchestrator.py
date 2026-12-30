@@ -107,6 +107,9 @@ class Orchestrator:
         leg = asked.leg = await self._leg(requester, owner, leg_id)
         asked.origin = await self._origin(leg)
         outcomes = await self._outcomes(requester, owner, leg, leg_id)
+        if leg and leg.notice and outcomes:  # it reads nothing, so what they share is no matter
+            made = await self._mine(requester, owner, leg.id)
+            return _standing(made) if made else await self._bring(asked)
         open_ = [t for t, o in outcomes.items() if o is Outcome.ALLOWED]
         asks = [t for t, o in outcomes.items() if o is Outcome.NEEDS_OWNER]
         if not open_ and not asks:
@@ -152,6 +155,16 @@ class Orchestrator:
             )
         warnings += answer.warnings + _unread(answer.failed)
         return await self._give(asked, answer, checked, asks, off, warnings)
+
+    async def _bring(self, asked: "_Asked") -> Reply:
+        """A message to confirm: it goes to the owner as it is, or past them to people below."""
+        if not asked.leg.about:
+            return await self._put(asked, [RequestType.QUESTION], asked.leg.id, "")
+        await self._keep(
+            asked.requester, asked.owner, asked.text, [RequestType.QUESTION], Outcome.ALLOWED,
+            key=asked.leg.id, origin=asked.origin, steps=[("received", {"at": asked.began})],
+        )  # fmt: skip
+        return Reply("answered")
 
     async def _give(
         self,
@@ -335,6 +348,8 @@ class Orchestrator:
     async def redraft(self, owner: str, request_id: str) -> None:
         """The owner's click on Try again. The question stays theirs to answer meanwhile."""
         found = await self._store.get(request_id)
+        if found and found.notice:
+            raise DomainError("This is a message to confirm. There is nothing to look up.")
         if found and found.owner == owner and found.talk and found.talk[-1].by == "owner":
             # It never got to what the owner told it last, so it does that now.
             request = await self._store.tell(owner, request_id, found.talk, found.draft)
@@ -354,6 +369,8 @@ class Orchestrator:
         request = await self._store.get(request_id)
         if not request or request.owner != owner or request.status != "pending":
             raise DomainError("That question is not waiting for you, or a draft is being written.")
+        if request.notice:
+            raise DomainError("This is a message to confirm. Reply to it directly.")
         if left(request) < 1:
             raise DomainError("That was the last message for this question. Write the answer.")
         said = [*request.talk, Line("owner", text)]
@@ -385,6 +402,13 @@ class Orchestrator:
     async def _draft(self, request: BotRequest) -> None:
         """Only for the owner's eyes. Without one they can still write the answer themselves."""
         draft, note, say = request.draft, "", ""
+        try:
+            if request.notice:  # its user only reads it
+                await self._store.save_draft(request.id, "", "")
+                return
+        except DomainError as error:
+            log.warning("A message was not made ready: %s", error)
+            return
         try:
             with self._tracer.of(request.owner).trace(
                 "draft", "for a colleague", cause=request.trace, apart=True

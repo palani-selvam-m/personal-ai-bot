@@ -39,28 +39,6 @@ export function TeamsLogo() {
   );
 }
 
-export function MicrosoftLogo() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path fill="#f25022" d="M3 3h8.500v8.500H3Z" />
-      <path fill="#7fba00" d="M12.500 3H21v8.500h-8.500Z" />
-      <path fill="#00a4ef" d="M3 12.500h8.500V21H3Z" />
-      <path fill="#ffb900" d="M12.500 12.500H21V21h-8.500Z" />
-    </svg>
-  );
-}
-
-export function GoogleLogo() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" strokeWidth="3.6">
-      <path stroke="#ea4335" d="M18.360 5.640A9 9 0 0 0 4.210 7.500" />
-      <path stroke="#fbbc04" d="M4.210 7.500a9 9 0 0 0 0 9" />
-      <path stroke="#34a853" d="M4.210 16.500a9 9 0 0 0 14.150 1.860" />
-      <path stroke="#4285f4" d="M18.360 18.360A9 9 0 0 0 21 12h-9" />
-    </svg>
-  );
-}
-
 export function ErpLogo(place) {
   // The logo appears more than once, so each copy needs its own gradient id.
   const gradient = useId();

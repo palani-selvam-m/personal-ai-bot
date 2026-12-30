@@ -16,6 +16,7 @@ from assistant.domain.entities.job import (
     Job,
     JobMessage,
     MessageState,
+    Notice,
     Person,
     Poll,
     Schedule,
@@ -31,7 +32,7 @@ from assistant.infrastructure.security.knowledge_keys import Cipher, KnowledgeKe
 MAX_LISTED = 40
 KINDS = {
     kind.__name__.lower(): TypeAdapter(kind)
-    for kind in (Ask, Watch, Schedule, Colleague, Chain, Poll)
+    for kind in (Ask, Watch, Schedule, Colleague, Chain, Poll, Notice)
 }
 COLUMNS = (
     "id, conversation_id, kind, title, details, status, progress, result, unseen, "

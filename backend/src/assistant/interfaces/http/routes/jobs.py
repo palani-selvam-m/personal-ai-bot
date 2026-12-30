@@ -7,10 +7,18 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import AwareDatetime, BaseModel, Field
 
-from assistant.application.use_cases.manage_jobs import Timing
+from assistant.application.use_cases.manage_jobs import Telling, Timing
 from assistant.domain.entities.job import Job, Poll, Schedule
 from assistant.domain.entities.timeline import shown
-from assistant.domain.policies.jobs import MAX_CRONS, MAX_IN_ANSWER, MAX_PEOPLE, next_run, upcoming
+from assistant.domain.policies import access
+from assistant.domain.policies.jobs import (
+    MAX_CRONS,
+    MAX_IN_ANSWER,
+    MAX_PEOPLE,
+    MAX_TEXT,
+    next_run,
+    upcoming,
+)
 from assistant.interfaces.http.middleware.access import require_trusted
 from assistant.interfaces.http.middleware.current_user import CurrentUser
 
@@ -27,10 +35,17 @@ class ChosenTiming(BaseModel):
     until: AwareDatetime | None = None
 
 
+class Told(BaseModel):
+    people: Annotated[list[UUID], Field(max_length=access.MAX_PEOPLE)]
+    message: Annotated[str, Field(max_length=MAX_TEXT)]
+    sure: bool = False
+
+
 class Confirmed(BaseModel):
     chat_ids: Annotated[list[str], Field(max_length=MAX_PEOPLE)] | None = None
     direct: bool = False
     timing: ChosenTiming | None = None
+    telling: Told | None = None
 
 
 class Seen(BaseModel):
@@ -89,7 +104,11 @@ async def list_jobs(
 async def confirm(job_id: UUID, body: Confirmed, user: CurrentUser) -> dict:
     manage = user.manage_jobs
     timing = Timing(**dict(body.timing)) if body.timing else None
-    return as_dict(await manage.confirm(str(job_id), body.chat_ids, body.direct, timing))
+    told = body.telling
+    telling = Telling([str(p) for p in told.people], told.message, told.sure) if told else None
+    return as_dict(
+        await manage.confirm(str(job_id), body.chat_ids, body.direct, timing, telling)
+    )
 
 
 @router.post("/{job_id}/dismiss")

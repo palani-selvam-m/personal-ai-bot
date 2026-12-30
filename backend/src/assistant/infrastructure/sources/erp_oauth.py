@@ -144,7 +144,7 @@ class ErpOAuth:
             response = http.post(
                 server["registration_endpoint"],
                 json={
-                    "client_name": "TL Agent",
+                    "client_name": "Autobot",
                     "redirect_uris": [self._redirect_uri],
                     "grant_types": ["authorization_code", "refresh_token"],
                     "response_types": ["code"],

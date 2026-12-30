@@ -56,7 +56,7 @@ def create_app(container: Container | None = None) -> FastAPI:
 
     hosted = bool(container.settings.public_url)
     docs = {"openapi_url": None} if hosted else {}  # nobody outside needs the list of addresses
-    app = FastAPI(title="TL Agent", lifespan=lifespan, **docs)
+    app = FastAPI(title="Autobot", lifespan=lifespan, **docs)
     app.state.container = container
     app.state.temporal = temporal.client()
     app.add_middleware(

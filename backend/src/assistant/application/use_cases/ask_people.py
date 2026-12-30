@@ -1,7 +1,7 @@
 """Asks other people's bots on behalf of one user, and gathers what they say."""
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -13,11 +13,13 @@ from assistant.application.ports.requests import (
 from assistant.application.use_cases.find_people import FindPeople
 from assistant.application.use_cases.run_chain import RunChain, Standing
 from assistant.domain.entities.identity import Identity
-from assistant.domain.entities.job import Chain, Colleague, Job, Target
-from assistant.domain.errors import DomainError
+from assistant.domain.entities.job import Chain, Colleague, Job, Notice, Recipient, Target
+from assistant.domain.errors import DomainError, NotAllowed
 from assistant.domain.policies.access import (
     LABELS,
+    MAX_AT_ONCE,
     MAX_PEOPLE,
+    MAX_WORKING,
     OWNER_TIME,
     QUESTION_TIME,
     RequestType,
@@ -26,6 +28,9 @@ from assistant.domain.policies.access import (
 from assistant.domain.policies.team_chart import Place
 
 NOBODY = "Nobody asked yet"
+NOT_HERE = "not on Autobot yet"
+NOT_BELOW = "not below you on the Team Chart"
+OWN = "the user themselves"
 
 
 @dataclass(frozen=True)
@@ -33,10 +38,27 @@ class PeopleQuestion:
     question: str
     names: list[str] = field(default_factory=list)  # empty: find out who could know
     wanted: str = ""  # only these parts of it, one on each line. Empty: all of it
+    ids: tuple[str, ...] = ()  # people the user picked with @
 
     @property
     def text(self) -> str:
         return worded(self.question, self.wanted)
+
+
+@dataclass(frozen=True)
+class Contact:
+    """Someone who is to be told something. Known by one of the IDs, or else only by name."""
+
+    name: str
+    employee_id: str = ""
+    user_id: str = ""
+    about: list[str] = field(default_factory=list)  # their own records, for them to read
+
+
+@dataclass(frozen=True)
+class Prepared:
+    text: str  # who is on the card, who is not, and why
+    job: Job | None = None
 
 
 @dataclass(frozen=True)
@@ -86,7 +108,7 @@ class AskPeople:
             async with asyncio.timeout(QUESTION_TIME.total_seconds()):
                 tell("Finding the right people")
                 for item in questions:
-                    found = await self._find(self._user.id, item.question, item.names)
+                    found = await self._find(self._user.id, item.question, item.names, item.ids)
                     warnings += found.warnings
                     if found.problem:
                         said.append(Said(NOBODY, item.text, found.problem, False))
@@ -107,6 +129,16 @@ class AskPeople:
                 if len(asked) > MAX_PEOPLE:
                     problem = f"I can ask at most {MAX_PEOPLE} people for one message."
                     return Asked([Said(NOBODY, "", problem, False)], [], warnings)
+                if len(asked) > MAX_AT_ONCE:  # each costs an answer, so this needs a click
+                    for item in questions:
+                        targets = [Target(m.name, m.user_id, []) for m, q in todo if q is item]
+                        if not targets:
+                            continue
+                        further.append(self._way(item, targets))
+                        names = _listed(t.person for t in targets)
+                        text = f"Nothing was asked yet. These are many: {names}. Press the button."
+                        said.append(Said(NOBODY, item.text, text, False))
+                    todo = []
                 if todo:
                     tell(f"Asking {_listed(dict.fromkeys(m.name for m, _ in todo))}")
                 replies = await asyncio.gather(*(self._ask(m, q) for m, q in todo))
@@ -154,6 +186,79 @@ class AskPeople:
             ),
         )
 
+    # For messages that people confirm, without any AI on their side
+
+    async def mentioned(self, ids: Sequence[str]) -> list[Place]:
+        """Those of them the user may have asked. A page can send any ID."""
+        below = await self._find.below(self._user.id)
+        return [below[i] for i in ids if i in below]
+
+    async def prepare(self, message: str, contacts: list[Contact]) -> Prepared:
+        """A card with everyone who can be told. Nothing goes out before the user's click."""
+        below = await self._find.below(self._user.id)
+        known = await self._find.employees() if any(c.employee_id for c in contacts) else {}
+        ids = {}
+        for contact in contacts:
+            user_id = contact.user_id or known.get(contact.employee_id, "")
+            if not user_id and not contact.employee_id:
+                found = await self._find(self._user.id, message, [contact.name])
+                if found.problem:
+                    return Prepared(f"Nothing was prepared. {found.problem}")
+                user_id = found.people[0].user_id
+            ids[id(contact)] = user_id
+        bots = await self._store.profiles([i for i in ids.values() if i in below])
+        people: dict[str, Recipient] = {}
+        others: list[Recipient] = []
+        own: list[Contact] = []
+        for contact in contacts:
+            user_id = ids[id(contact)]
+            if user_id == self._user.id or (
+                contact.employee_id and contact.employee_id == self._user.employee_id
+            ):
+                own.append(contact)
+            elif user_id in bots:
+                through = [p.name for p in await self._find.between(self._user.id, user_id)]
+                name = below[user_id].name
+                people[user_id] = Recipient(name, user_id, through, contact.about)
+            else:
+                here = user_id and user_id not in below
+                why = NOT_BELOW if here else NOT_HERE
+                name = below[user_id].name if user_id in below else contact.name
+                others.append(Recipient(name, about=contact.about, why_not=why))
+        listed = list(people.values())
+        if len(listed) > MAX_PEOPLE:
+            raise DomainError(f"At most {MAX_PEOPLE} people can be told at once.")
+        lines = [f"- {p.person}: on the card, nothing sent yet{_about(p.about)}" for p in listed]
+        lines += [f"- {p.person}: cannot be told, {p.why_not}{_about(p.about)}" for p in others]
+        lines += [f"- {c.name}: {OWN}, so not on the card{_about(c.about)}" for c in own]
+        if not listed:
+            return Prepared("\n".join(["Nobody can be told, so there is no card.", *lines]))
+        head = "Nothing was sent. A card below waits for the user to check it and press the button."
+        return Prepared("\n".join([head, *lines]), self._notice(message, listed, others))
+
+    def _notice(self, message: str, people: list[Recipient], others: list[Recipient]) -> Job:
+        who = _listed(p.person for p in people) if len(people) < 4 else f"{len(people)} people"
+        deadline = self._now() + OWNER_TIME
+        return Job(title=f"Tell {who}", details=Notice(message, people, deadline, others))
+
+    async def notify(self, job: Job) -> list[Standing]:
+        """Puts it before each of them the first time, and then says how it stands."""
+        notice: Notice = job.details
+        places = asyncio.Semaphore(MAX_WORKING)
+
+        async def look(person: Recipient) -> Standing:
+            async with places:
+                try:
+                    return await self._chain.look(
+                        self._user.id, notice.key(job.id, person), notice.text_for(person),
+                        [person.user_id], notice.direct and bool(person.through),
+                        notice.deadline, notice=True,
+                    )  # fmt: skip
+                except NotAllowed as error:  # the others are told all the same
+                    return Standing(True, f"{person.person}: {error}")
+
+        return await asyncio.gather(*(look(person) for person in notice.people))
+
     # For questions to people further down, once the user has chosen the way
 
     async def pass_on(self, job: Job) -> Standing:
@@ -178,6 +283,10 @@ class AskPeople:
         )
 
     async def withdraw(self, job: Job) -> None:
+        if isinstance(job.details, Notice):
+            for person in job.details.people:
+                await self._chain.withdraw(self._user.id, job.details.key(job.id, person))
+            return
         if isinstance(job.details, Chain):
             await self._chain.withdraw(self._user.id, job.id)
             return
@@ -217,6 +326,10 @@ def _choose(target: Target) -> str:
         f"Nothing was asked yet. {target.person} works for {_listed(target.through)}. Choose on "
         "the card below whether to ask through them or directly."
     )
+
+
+def _about(records: list[str]) -> str:
+    return f". About: {'; '.join(records)}" if records else ""
 
 
 def _names(topics: list[RequestType]) -> str:

@@ -109,6 +109,7 @@ async def overview(request: Request, user: CurrentUser) -> dict:
                 "wanted": r.wanted,
                 "talk": [{"by": line.by, "text": line.text} for line in r.talk],
                 "left": left(r),
+                "notice": r.notice,
                 "created_at": r.created_at,
                 "expires_at": r.expires_at,
             }
@@ -126,6 +127,20 @@ async def overview(request: Request, user: CurrentUser) -> dict:
             for row in _lines(log)
         ],
     }
+
+
+@router.get("/people")
+async def people(request: Request, user: CurrentUser) -> list[dict]:
+    """Whom I can mention with @: those below me on the team chart."""
+    container = request.app.state.container
+    if not (container.request_store.configured and container.org.configured):
+        return []
+    found = (await container.org.chart()).all_below(user.identity.id)
+    known = await container.request_store.profiles([p.user_id for p in found])
+    return [
+        {"id": p.user_id, "name": p.name, "title": p.described_as, "ready": p.user_id in known}
+        for p in sorted(found, key=lambda p: p.name.lower())
+    ]
 
 
 @router.get("/log/{exchange_id}")

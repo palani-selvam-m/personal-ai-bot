@@ -12,7 +12,7 @@ import pytest
 from assistant.application.ports.requests import Exchange
 from assistant.domain.entities.answer import Source
 from assistant.domain.entities.conversation import SavedMessage
-from assistant.domain.entities.identity import LOCAL_USER, Employee, Login
+from assistant.domain.entities.identity import LOCAL_USER, Employee
 from assistant.domain.entities.job import Job, Person, Schedule
 from assistant.domain.entities.memory import Memory
 from assistant.domain.entities.timeline import Step
@@ -366,22 +366,23 @@ def test_what_was_there_before_is_converted_and_encrypted(tmp_path, owner):
         # At the next sign-in the ERP completes the user that was there, with its connections.
         vault = Vault(database._url)
         try:
-            login = Login("google", "g-1", OLD)
-            assert (vault.opened_by(login), vault.from_before(login).id) == (None, user)
+            assert vault.from_before(OLD).id == user
             employee = Employee("SS1", OLD, "Asha", True)
-            done = vault.confirm(user, employee, login)
+            done = vault.confirm(user, employee)
             assert (done.id, done.employee_id, done.ready, done.setup_done) == (
                 user, "SS1", True, True,
             )  # fmt: skip
-            assert vault.opened_by(login) == vault.of_employee(employee) == done
-            assert vault.from_before(login) is None
+            assert vault.of_employee(employee) == done
+            assert vault.from_before(OLD) is None
             assert VaultTokenStore(vault, tmp_path, owner=user).load("gmail") == {"t": 1}
-            other = Login("google", "g-2", "asha@gmail.com")
-            vault.confirm(user, employee, other)
-            assert vault.logins(user) == [OLD, other.email]
+            vault.signed_in(user)
+            async with database.system_connection() as db:
+                recent = "last_sign_in > now() - interval '1 minute'"
+                asked = f"select {recent} from app_users where id = $1"
+                assert await db.fetchval(asked, user)
             vault.end(user, active=False)
             assert vault.identity(user).ready is False
-            new = vault.confirm("", Employee("SS2", "r@company.com", "Ravi", True), None)
+            new = vault.confirm("", Employee("SS2", "r@company.com", "Ravi", True))
             assert new.ready and new.id != user
         finally:
             vault.close()

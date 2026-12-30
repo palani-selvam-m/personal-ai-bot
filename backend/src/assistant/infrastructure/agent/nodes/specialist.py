@@ -12,11 +12,12 @@ from langchain_core.tools import BaseTool
 from langgraph.config import get_stream_writer
 from langgraph.errors import GraphRecursionError
 
+from assistant.application.use_cases.ask_people import AskPeople
 from assistant.config import Settings
 from assistant.domain.entities.action import Action
 from assistant.domain.entities.answer import Progress, TextDelta, TextReset
 from assistant.domain.entities.job import Job
-from assistant.infrastructure.agent import follow_up, sources, suggest
+from assistant.infrastructure.agent import contact, follow_up, sources, suggest
 from assistant.infrastructure.agent.specialists import SPECIALISTS, Call, Specialist
 from assistant.infrastructure.agent.state import (
     AgentState,
@@ -31,7 +32,7 @@ from assistant.infrastructure.sources.mcp import McpSources
 from assistant.infrastructure.sources.microsoft import Outlook
 
 PROMPT = """{focus}
-You work for a personal assistant. Its user is {user}. Today is {today}.
+You work for a personal assistant. Its user is {user}. Today is {today}, time zone {zone}.
 The user's last message is the question. Your part of it is: {task}
 Cover only your part, using the tools. Other specialists handle the rest, so do not look for it or
 mention sources that are not yours.
@@ -52,8 +53,8 @@ Sources you can use for this question: {available}. Not available: {missing}."""
 READ_ONLY = """- You can only read. If asked to change something, say that you cannot, and that,
   when the user asks for it in the chat on the computer running this app, you can only prepare:
   approving or rejecting tasks waiting for review and leave requests, asking people something in
-  one-to-one Teams chats, watching the state of a task or leave request, and repeating a request
-  every week."""
+  one-to-one Teams chats, telling people below them on the Team Chart something, watching the
+  state of a task or leave request, and repeating a request at any times."""
 
 TOOL_CALL_LIMIT = 12  # per assignment; after that it must answer from what it has
 PLAYBOOK_CALL_LIMIT = 30  # a procedure may have to go through every member of a team
@@ -78,7 +79,9 @@ class SpecialistNode:
         gmail: Gmail,
         mcp: McpSources,
         outlook: Outlook | None = None,
+        ask_people: AskPeople | None = None,
     ) -> None:
+        self._ask_people = ask_people  # only to prepare a card with the people found
         self._settings = settings
         self._gmail = gmail
         self._mcp = mcp
@@ -135,7 +138,16 @@ class SpecialistNode:
             tools = [*tools, follow_up.watch_tool(tools, jobs, zone)]
             prepares.append("suggest_watch")
             extra += follow_up.WATCH_PROMPT.format(now=now)
-        limit = PLAYBOOK_CALL_LIMIT if state["playbook"] or acting else TOOL_CALL_LIMIT
+        contacting = state.get("contact") and "erp" in available and self._ask_people
+        if contacting:
+            tools = [
+                *tools,
+                contact.contact_tool(tools, jobs, state["contact"], self._ask_people.prepare),
+            ]
+            prepares.append("select_people")
+            extra += contact.PROMPT.format(message=state["contact"])
+        long = state["playbook"] or acting or contacting
+        limit = PLAYBOOK_CALL_LIMIT if long else TOOL_CALL_LIMIT
         agent = create_agent(
             chat_model(self._settings),
             tools,
@@ -143,6 +155,7 @@ class SpecialistNode:
                 focus=specialist.focus,
                 user=described(state["role"]),
                 today=date.today().isoformat(),
+                zone=self._settings.timezone,
                 task=assignment["task"],
                 limit=limit,
                 available=", ".join(available),

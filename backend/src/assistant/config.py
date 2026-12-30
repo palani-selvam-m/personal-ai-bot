@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     frontend_origin: str = "http://localhost:5173"
     pages_dir: Path = ROOT_DIR / "frontend/dist"  # built pages, served when hosted
     # The floating robot for colleagues, made with "npm run build" in desktop/.
-    installer: Path = ROOT_DIR / "desktop/dist/Work-Agent-Setup.exe"
+    installer: Path = ROOT_DIR / "desktop/dist/Autobot-Setup.exe"
     company_name: str = ""  # shown at the top of the page
     data_dir: Path = BACKEND_DIR / "data"
     # Google sign-in, the setup page and per-user connections. Off: one user, no login.

@@ -1,6 +1,6 @@
 {
   "name": "tl-agent-desktop",
-  "productName": "Work Agent",
+  "productName": "Autobot",
   "description": "The floating assistant: a robot over all apps that opens the web app",
   "private": true,
   "version": "0.1.0",
@@ -15,5 +15,5 @@
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0"
   },
-  "author": "Work Agent"
+  "author": "Autobot"
 }

@@ -60,7 +60,7 @@ class MemoryVault:
     configured = False
 
     def __init__(self):
-        self.people, self.accounts, self.values, self.addresses = {}, {}, {}, {}
+        self.people, self.values, self.addresses = {}, {}, {}
 
     def rows(self, owner, fresh=False):
         return {name: value for (who, name), value in self.values.items() if who == owner}
@@ -82,10 +82,6 @@ class MemoryVault:
     def identity(self, user_id, fresh=False):
         return self.people.get(user_id)
 
-    def opened_by(self, login):
-        found = self.accounts.get((login.provider, login.subject))
-        return found and self.people[found[0]]
-
     def _where(self, **values):
         people = self.people.values()
         return next((p for p in people if all(getattr(p, k) == v for k, v in values.items())), None)
@@ -96,28 +92,24 @@ class MemoryVault:
     def of_erp_user(self, email):
         return self._where(email=email)
 
-    def from_before(self, login):
-        return self.people.get(self.addresses.get(login.email))
+    def from_before(self, email):
+        found = self.people.get(self.addresses.get(email))
+        return found if found and not found.employee_id else None
 
-    def confirm(self, user_id, employee, login):
+    def confirm(self, user_id, employee):
         user_id = user_id or str(uuid.uuid4())
         self.people[user_id] = replace(
             self.people.get(user_id) or Identity(user_id),
             employee_id=employee.id, email=employee.email, name=employee.name,
             active=True, confirm_again=False, checked_at=datetime.now(UTC),
         )  # fmt: skip
-        if login:
-            self.signed_in(user_id, login)
         return self.people[user_id]
 
-    def signed_in(self, user_id, login):
-        self.accounts[login.provider, login.subject] = user_id, login.email
+    def signed_in(self, user_id):
+        pass
 
     def end(self, user_id, *, active):
         self.people[user_id] = replace(self.people[user_id], active=active, confirm_again=True)
-
-    def logins(self, user_id):
-        return [email for who, email in self.accounts.values() if who == user_id]
 
     def finish_setup(self, user_id):
         self.people[user_id] = replace(self.people[user_id], setup_done=True)

@@ -1,4 +1,4 @@
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Sequence
 from contextlib import aclosing
 from dataclasses import replace
 
@@ -38,13 +38,14 @@ class AskAgent:
         can_act: bool = False,
         can_follow_up: bool = False,
         can_ask_people: bool = False,
+        mentions: Sequence[str] = (),
     ) -> Answer:
         question, history = self._checked(question, history)
         can_act = can_act and self._can_keep_actions
         can_follow_up = can_follow_up and bool(self._jobs and self._jobs.configured)
         with self._tracer.trace("question", "chat", conversation_id=conversation_id or ""):
             answer = await self._agent.ask(
-                question, history, can_teach, can_act, can_follow_up, can_ask_people
+                question, history, can_teach, can_act, can_follow_up, can_ask_people, mentions
             )
             return await self._saved(conversation_id, question, answer)
 
@@ -57,12 +58,13 @@ class AskAgent:
         can_act: bool = False,
         can_follow_up: bool = False,
         can_ask_people: bool = False,
+        mentions: Sequence[str] = (),
     ) -> AsyncGenerator[AnswerEvent, None]:
         question, history = self._checked(question, history)
         can_act = can_act and self._can_keep_actions
         can_follow_up = can_follow_up and bool(self._jobs and self._jobs.configured)
         events = self._agent.stream(
-            question, history, can_teach, can_act, can_follow_up, can_ask_people
+            question, history, can_teach, can_act, can_follow_up, can_ask_people, mentions
         )
 
         async def saving() -> AsyncGenerator[AnswerEvent, None]:

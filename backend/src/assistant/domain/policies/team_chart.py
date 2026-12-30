@@ -57,6 +57,17 @@ class Chart:
                         todo.append(place.user_id)
         return found
 
+    def all_below(self, person: str) -> list[Place]:
+        """Everyone below, through every level."""
+        found: dict[str, Place] = {}
+        todo = self.below(person)
+        while todo:
+            member = todo.pop(0)
+            if member.user_id not in found:
+                found[member.user_id] = member
+                todo += self.below(member.user_id)
+        return list(found.values())
+
     def leader(self, person: str) -> Place | None:
         """The next one above who still works here."""
         seen = {person}

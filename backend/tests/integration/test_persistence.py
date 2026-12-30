@@ -98,6 +98,7 @@ def with_database(test):
                 "013_talk.sql",
                 "014_timeline.sql",
                 "015_poll.sql",
+                "016_notice.sql",
             ]
             assert await database.migrate() == []
             async with database.system_connection() as db:

@@ -104,7 +104,39 @@ class Chain:
     wanted: str = ""  # the parts that the asker's own sources left open. Empty: all of it
 
 
-Details = Ask | Watch | Schedule | Colleague | Chain | Poll
+@dataclass(frozen=True)
+class Recipient:
+    """Someone who is to be told something, and the ERP records of theirs that it is about."""
+
+    person: str
+    user_id: str = ""  # empty: not known here
+    through: list[str] = field(default_factory=list)  # those in between, from the top
+    about: list[str] = field(default_factory=list)
+    why_not: str = ""  # they cannot be told, and this is why
+
+
+@dataclass(frozen=True)
+class Notice:
+    """Puts a message before several people, who confirm it or reply. No AI takes part."""
+
+    message: str
+    people: list[Recipient]
+    deadline: datetime
+    others: list[Recipient] = field(default_factory=list)  # found, but they cannot be told
+    direct: bool = False  # skips those in between
+
+    def key(self, job_id: str, person: Recipient) -> str:
+        """Each of them has a way of their own along the chart."""
+        return f"{job_id} {person.user_id}"
+
+    def text_for(self, person: Recipient) -> str:
+        """Everyone reads only about their own records."""
+        if not person.about:
+            return self.message
+        return f"{self.message}\n\nThis is about:\n" + "\n".join(f"- {a}" for a in person.about)
+
+
+Details = Ask | Watch | Schedule | Colleague | Chain | Poll | Notice
 
 
 @dataclass(frozen=True)

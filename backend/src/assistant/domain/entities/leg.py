@@ -32,6 +32,7 @@ class Leg:
     attempts: int = 0
     trace: str = ""
     trail: list[Step] = field(default_factory=list)  # what this bot did with it
+    notice: bool = False  # a message to confirm: no bot answers it, only its user
 
     @property
     def open(self) -> bool:

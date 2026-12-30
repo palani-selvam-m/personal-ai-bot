@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from contextlib import aclosing
 from typing import Any
 
@@ -34,6 +34,7 @@ def delegate(state: AgentState) -> list[Send] | str:
     """Starts every assigned specialist, and the saving of what was taught, at the same time."""
     assignments = state["assignments"]
     people = state.get("people") if not state.get("findings") else []
+    tell = state.get("tell") if not state.get("findings") else []
     shared = {
         key: state[key]
         for key in (
@@ -45,6 +46,7 @@ def delegate(state: AgentState) -> list[Send] | str:
             "playbook",
             "wants_action",
             "follow_up",
+            "contact",
         )
     }
     # As in `write`: a lone finding is the answer.
@@ -53,13 +55,14 @@ def delegate(state: AgentState) -> list[Send] | str:
         and not state["needs_followup"]
         and not state.get("findings")
         and not people
+        and not tell
         and not state.get("ask_later")
     )
     work = [Send("specialist", {**shared, "assignment": item}) for item in assignments]
     if state["to_remember"]:
         work.append(Send("remember", {"to_remember": state["to_remember"]}))
-    if people:
-        work.append(Send("colleagues", {"people": people}))
+    if people or tell:
+        work.append(Send("colleagues", {"people": people, "tell": tell}))
     return work or after_work(state)
 
 
@@ -112,7 +115,7 @@ class LangGraphAgent:
         add("recall", RecallNode(memory, user_id))
         add("remember", RememberNode(memory))
         add("supervise", SuperviseNode(settings))
-        add("specialist", SpecialistNode(settings, gmail, mcp, outlook))
+        add("specialist", SpecialistNode(settings, gmail, mcp, outlook, ask_people))
         add("colleagues", ColleaguesNode(settings, ask_people))
         add("write", WriteNode(settings))
         builder.add_edge(START, "route")
@@ -134,9 +137,10 @@ class LangGraphAgent:
         can_act: bool = False,
         can_follow_up: bool = False,
         can_ask_people: bool = False,
+        mentions: Sequence[str] = (),
     ) -> Answer:
         events = self.stream(
-            question, history, can_teach, can_act, can_follow_up, can_ask_people
+            question, history, can_teach, can_act, can_follow_up, can_ask_people, mentions
         )
         async with aclosing(events):
             async for event in events:
@@ -152,6 +156,7 @@ class LangGraphAgent:
         can_act: bool = False,
         can_follow_up: bool = False,
         can_ask_people: bool = False,
+        mentions: Sequence[str] = (),
     ) -> AsyncGenerator[AnswerEvent, None]:
         if missing := missing_key(self._settings):
             raise DomainError(f"Set {missing} in .env.")
@@ -169,6 +174,8 @@ class LangGraphAgent:
         state |= {"can_act": can_act, "can_follow_up": can_follow_up}
         ask_people = self._ask_people if can_ask_people else None
         state["can_ask_people"] = bool(ask_people and await ask_people.available())
+        if mentions and state["can_ask_people"]:
+            state["mentioned"] = await ask_people.mentioned(mentions)
         try:
             async with aclosing(self._parts(state)) as parts:
                 async for mode, part in parts:

@@ -27,12 +27,12 @@ class FakeAgent:
     def __init__(self, *actions):
         self.actions = list(actions)
 
-    async def ask(self, question, history, can_teach, can_act, can_follow_up=False, others=False):
+    async def ask(self, question, history, can_teach, can_act, *others):
         self.can_act = can_act
         return Answer(text=f"echo: {question}", tools_used=["gmail_search"], actions=self.actions)
 
     async def stream(
-        self, question, history, can_teach, can_act, can_follow_up=False, others=False
+        self, question, history, can_teach, can_act, *others
     ):
         yield Progress("Checking Gmail")
         yield TextDelta("echo")

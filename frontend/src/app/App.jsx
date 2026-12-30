@@ -8,7 +8,7 @@ import RobotWindow from "../features/desktop/RobotWindow.jsx";
 import Setup from "../features/setup/Setup.jsx";
 import { apiGet, apiPost, apiPut } from "../shared/api/client.js";
 import { PageLoader } from "../shared/components/Loader.jsx";
-import { agentName } from "../shared/utils/agentName.js";
+import { APP_NAME } from "../shared/utils/appName.js";
 import { desktop } from "../shared/utils/desktop.js";
 import { useTheme } from "../shared/utils/useShell.js";
 import Shell from "./Shell.jsx";
@@ -51,7 +51,7 @@ function Main() {
   // In the floating assistant the setup page is not needed: the browser had it.
   const ready = me && (!me.enabled || (me.step === "ready" && (done || desktop !== null)));
   useEffect(() => {
-    if (me) desktop?.report({ signedIn: ready, agent: agentName(me.role), theme });
+    if (me) desktop?.report({ signedIn: ready, agent: APP_NAME, theme });
   }, [me, ready, theme]);
 
   // The user's own place on the team chart may have changed. If not known, the old one stays.

@@ -29,7 +29,7 @@ from assistant.infrastructure.security.knowledge_keys import KnowledgeKeys
 
 COLUMNS = (
     "id, requester, owner, topics, question, status, draft, note, answer, created_at, "
-    "expires_at, trace, leg, origin, wanted, talk"
+    "expires_at, trace, leg, origin, wanted, talk, notice"
 )
 TEXTS = ("question", "draft", "note", "answer", "wanted", "talk")
 WAITING = "('drafting', 'pending')"
@@ -132,8 +132,8 @@ class PostgresRequests:
         async with self._database.system_connection() as db:
             row = await db.fetchrow(
                 "insert into bot_requests (id, requester, owner, topics, question, expires_at, "
-                "trace, leg, origin, wanted, draft) values ($1, $2, $3, $4, $5, "
-                "coalesce($8::timestamptz, now() + $6::interval), $7, $9, $10, $11, $12) "
+                "trace, leg, origin, wanted, draft, notice) values ($1, $2, $3, $4, $5, "
+                "coalesce($8::timestamptz, now() + $6::interval), $7, $9, $10, $11, $12, $13) "
                 f"on conflict do nothing returning {COLUMNS}",
                 UUID(request_id),
                 requester,
@@ -147,6 +147,7 @@ class PostgresRequests:
                 origin or None,
                 self._keys.of(owner).seal(wanted),
                 self._keys.of(owner).seal(draft),
+                bool(leg and leg.notice),
             )
             if row:
                 return self._request(row), True

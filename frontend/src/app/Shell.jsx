@@ -16,7 +16,7 @@ import { useRequests } from "../features/requests/useRequests.js";
 import TeamChart from "../features/team/TeamChart.jsx";
 import { apiGet, apiPost } from "../shared/api/client.js";
 import BrandBar from "../shared/components/BrandBar.jsx";
-import { agentName } from "../shared/utils/agentName.js";
+import { APP_NAME } from "../shared/utils/appName.js";
 import { desktop, useDesktop } from "../shared/utils/desktop.js";
 import { useSidebar } from "../shared/utils/useShell.js";
 import Header from "./Header.jsx";
@@ -61,7 +61,7 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
   const memories = useMemories(taught);
   const actions = useActions(decided);
   const requests = useRequests(me.enabled);
-  const agent = agentName(me.role);
+  const agent = APP_NAME;
   const jobs = useJobs(agent, (job) => {
     desktop?.report({ note: "A follow-up has a result" });
     onAnswer();

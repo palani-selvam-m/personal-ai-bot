@@ -65,7 +65,7 @@ const startup = () => (app.isPackaged ? {} : { path: process.execPath, args: [HE
 
 async function signOut() {
   await windows.session.clearStorageData({ storages: ["cookies"] });
-  windows.change({ signedIn: false, waiting: 0, busy: false, note: "", agent: "Work Agent" });
+  windows.change({ signedIn: false, waiting: 0, busy: false, note: "", agent: "Autobot" });
   windows.load();
 }
 
@@ -151,7 +151,7 @@ function start() {
     onChange: ({ agent, waiting }) => tray.setToolTip(waiting ? `${agent} (${waiting} waiting)` : agent),
   });
   windows.chat.setIcon(icon);
-  tray.setToolTip("Work Agent");
+  tray.setToolTip("Autobot");
   tray.on("click", () => {
     if (windows.settings.get("shown")) windows.toggle();
     else windows.setShown(true);
@@ -161,6 +161,9 @@ function start() {
   windows.robot.once("ready-to-show", () => windows.setShown(windows.settings.get("shown")));
   globalShortcut.register(SHORTCUT, () => windows.toggle()); // taken by another app: no shortcut
 }
+
+// The folder of the first name, or everyone would have to sign in again.
+app.setPath("userData", path.join(app.getPath("appData"), "Work Agent"));
 
 if (app.requestSingleInstanceLock()) {
   Menu.setApplicationMenu(null);

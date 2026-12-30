@@ -24,17 +24,6 @@
 .stepper .done span { background: var(--ok-bg); color: var(--ok-text); }
 .setup-card section h2 { font-size: 1.35rem; margin-bottom: 0.3rem; }
 .setup-card section .muted { line-height: 1.5; }
-.setup-card section > form { display: flex; flex-direction: column; gap: 1rem; }
-.required { color: var(--bad-text); }
-.providers { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
-.providers label { position: relative; display: flex; align-items: center; gap: 0.7rem; padding: 0.7rem 0.85rem; cursor: pointer;
-  border: 1px solid var(--border-strong); border-radius: 12px; }
-.providers label.chosen { border-color: var(--brand-500); background: var(--brand-50); }
-.providers label:has(:focus-visible) { outline: 2px solid var(--brand-500); outline-offset: 2px; }
-.providers input { position: absolute; opacity: 0; }
-.providers svg { width: 22px; height: 22px; flex: none; }
-.providers span { display: flex; flex-direction: column; min-width: 0; }
-.providers small { color: var(--text-muted); }
 .account { display: flex; align-items: center; gap: 0.75rem; padding: 0.65rem 0.85rem; border: 1px solid var(--border-subtle);
   border-radius: 14px; }
 .account .initials { width: 34px; height: 34px; }
@@ -48,4 +37,3 @@
   .setup-card h1 { font-size: 1.1rem; }
   .setup-card > section { padding: 1.25rem; min-height: 0; }
 }
-@media (max-width: 420px) { .providers { grid-template-columns: 1fr; } }

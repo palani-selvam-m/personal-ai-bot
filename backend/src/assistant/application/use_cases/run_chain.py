@@ -92,6 +92,7 @@ class RunChain:
         direct: bool,
         until: datetime,
         wanted: str = "",
+        notice: bool = False,
     ) -> Standing:
         """Sends the question on its way the first time, and then says how it stands."""
         root = request_id_of(asker, key)
@@ -100,7 +101,7 @@ class RunChain:
             if direct:
                 await self._check_direct(asker, about)
             first = Leg(root, root, "", asker, asker, question, until, about, direct,
-                        wanted=wanted, trace=tracing.origin())  # fmt: skip
+                        wanted=wanted, trace=tracing.origin(), notice=notice)  # fmt: skip
             await self._legs.begin(first)
             tree = [first]
         if tree[0].open:
@@ -243,6 +244,7 @@ class RunChain:
             direct=leg.direct,
             wanted=wanted or leg.wanted,
             trace=leg.trace,
+            notice=leg.notice,
         )
 
     async def _ask(self, leg: Leg) -> Leg:
@@ -304,7 +306,9 @@ class RunChain:
         if reply.state == "waiting":
             return leg
         if reply.state == "answered":
-            said = f"{reply.text}\n(Sent by {await self._name(leg.owner)}.)"
+            said = reply.text
+            if not leg.notice:
+                said += f"\n(Sent by {await self._name(leg.owner)}.)"
             leg = replace(leg, answer=said)
             leg = await self._noted(leg, "sent", leg.requester, text=leg.answer)
             return await self._over(leg, "done")
@@ -437,6 +441,10 @@ class RunChain:
             return Standing(
                 False, await self._listed(said), bool(said), waiting, timeline(root, tree)
             )
+        if root.notice:  # only one person is told on each way, so this is one line
+            lines = [f"**{await self._name(leg.owner)}**: {leg.answer}" for leg in said]
+            lines += await self._unanswered(tree)
+            return Standing(True, "\n".join(lines), bool(said), steps=timeline(root, tree))
         parts = []
         for top in [leg for leg in tree if leg.is_top]:
             below = _said(top, tree)

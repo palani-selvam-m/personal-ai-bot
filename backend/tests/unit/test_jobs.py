@@ -667,16 +667,11 @@ def test_the_page_can_start_and_stop_a_job_but_a_tunnel_cannot(tmp_path):
     assert datetime.fromisoformat(shown["next_at"]) > datetime.now(ZONE)
     assert "T10:00:00" in shown["next_at"]
 
-    # Temporal's own page has no sign-in, so only a browser on this computer is told about it.
-    assert shown["temporal"] == ""  # it does not run
-    container.scheduler._ui = "http://localhost:1"
+    assert shown["temporal"] == ""  # Temporal's own page does not run
+    container.scheduler.ui = "http://127.0.0.1:1"
     watch, monday = (j["temporal"] for j in api.get("/api/jobs").json()["items"])
-    assert watch == f"http://localhost:1/namespaces/default/workflows/job-{job['id']}"
-    assert monday == "http://localhost:1/namespaces/default/schedules/job-s"
-    container.settings.public_url = "https://agent.example.com"
-    public = api.get("/api/jobs", headers={"host": "agent.example.com", **TUNNEL})
-    assert [j["temporal"] for j in public.json()["items"]] == ["", ""]
-    container.settings.public_url = ""
+    assert watch == f"/api/temporal/namespaces/default/workflows/job-{job['id']}"
+    assert monday == "/api/temporal/namespaces/default/schedules/job-s"
     assert api.post(f"{path}/cancel").json()["status"] == "cancelled"
     assert api.post("/api/jobs/seen", json={"ids": [job["id"]]}).status_code == 204
 

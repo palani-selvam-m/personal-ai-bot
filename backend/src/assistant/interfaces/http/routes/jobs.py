@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from assistant.domain.entities.job import Job, Schedule
 from assistant.domain.policies.jobs import MAX_IN_ANSWER, MAX_PEOPLE, next_run
-from assistant.interfaces.http.middleware.access import is_local, require_trusted
+from assistant.interfaces.http.middleware.access import require_trusted
 from assistant.interfaces.http.middleware.current_user import CurrentUser
 
 # require_trusted also refuses requests that another website makes from this computer's browser.
@@ -47,8 +47,7 @@ async def list_jobs(
     found = await (user.jobs.get([str(i) for i in ids]) if ids else user.jobs.recent())
     container = request.app.state.container
     now = datetime.now(ZoneInfo(container.settings.timezone))
-    # Temporal's page only works on this computer, and is nobody else's to open.
-    link = container.scheduler.link if is_local(request) else lambda job: ""
+    link = container.scheduler.link
     return {
         "configured": True,
         "items": [{**as_dict(_with_next_run(job, now)), "temporal": link(job)} for job in found],

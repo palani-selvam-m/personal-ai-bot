@@ -110,8 +110,9 @@ def test_jobs_survive_a_restart_and_can_be_cancelled(scheduler):
         await app.start(WATCH)  # does no harm
         await until(lambda: len(first.woken) >= 2)
         link = app.link(WATCH)
-        assert link == "http://localhost:8241/namespaces/default/workflows/job-w1"
-        assert httpx.get(link).status_code == 200
+        assert link == "/api/temporal/namespaces/default/workflows/job-w1"
+        assert app.ui == "http://127.0.0.1:8241"  # this computer only
+        assert "/api/temporal/" in httpx.get(app.ui + link).text
         await app.close()
         assert app.link(WATCH) == ""
         with pytest.raises(DomainError):

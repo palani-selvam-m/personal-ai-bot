@@ -47,7 +47,7 @@ export default function Progress({ go, jobs, requests, onOpenChat }) {
             <h1>In Progress</h1>
             <p>What your assistant is working on or waiting for. Nothing here needs you.</p>
           </div>
-          <PageLink to="chat" go={go} className="button">← Back to Chat</PageLink>
+          <PageLink to="actions" go={go} className="button">← Action Center</PageLink>
         </div>
         <Tabs label="Show" value={tab} onChange={setTab} items={[
           ["all", `All (${of("all").filter(isRunning).length})`],

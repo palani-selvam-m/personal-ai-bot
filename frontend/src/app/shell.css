@@ -30,6 +30,11 @@
 .rail nav { display: flex; flex-direction: column; gap: 0.15rem; }
 .rail nav a { display: flex; align-items: center; gap: 0.7rem; min-height: 38px; padding: 0 0.7rem; border-radius: 12px;
   color: var(--text-secondary); text-decoration: none; font-size: 0.93rem; font-weight: 500; }
+/* A page that belongs to the one above it. */
+.rail nav a.sub { position: relative; min-height: 34px; margin-left: 1.95rem; padding: 0 0.7rem 0 0.6rem; font-size: 0.87rem; }
+.rail nav a.sub::before { content: ""; position: absolute; left: -0.7rem; top: 0; bottom: 0; width: 1px;
+  background: var(--border-strong); }
+.rail nav a.sub .line-icon { width: 16px; height: 16px; }
 .rail nav a:hover { background: var(--bg-subtle); }
 .rail nav a[aria-current] { background: var(--brand-50); color: var(--brand-text); }
 .rail nav a > span:first-of-type { flex: 1; }

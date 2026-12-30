@@ -24,7 +24,7 @@ export default function Rail({ me, name, page, go, counts, history, onRobot, onS
         <span className="tail" aria-label={`${running} running${results ? `, ${results} new` : ""}`}>
           {results > 0 && <span className="dot amber" />} {running}
         </span>
-      )],
+      ), "sub"],
     ["memory", "Memory & Rules", MemoryIcon,
       memories > 0 && <span className="tail">{memories}</span>],
     ["connections", "Connections", LinkIcon,
@@ -45,8 +45,8 @@ export default function Rail({ me, name, page, go, counts, history, onRobot, onS
           </button>
           <p className="caps">Workspace</p>
           <nav aria-label="Pages">
-            {items.map(([key, label, Icon, tail]) => (
-              <PageLink key={key} to={key} go={go} aria-current={key === page ? "page" : undefined}>
+            {items.map(([key, label, Icon, tail, level]) => (
+              <PageLink key={key} to={key} go={go} className={level} aria-current={key === page ? "page" : undefined}>
                 <Icon />
                 <span>{label}</span>
                 {tail}

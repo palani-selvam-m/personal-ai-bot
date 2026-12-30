@@ -10,6 +10,7 @@ from assistant.application import tracing
 from assistant.application.ports.jobs import ChatMessage
 from assistant.domain.entities.job import (
     Ask,
+    Chain,
     Colleague,
     Details,
     Job,
@@ -19,18 +20,20 @@ from assistant.domain.entities.job import (
     Schedule,
     Watch,
 )
+from assistant.domain.entities.timeline import Step
 from assistant.domain.errors import DomainError
 from assistant.domain.policies.jobs import VALID_FOR
 from assistant.infrastructure.persistence.postgres import Postgres
+from assistant.infrastructure.persistence.steps import read_steps, write_steps
 from assistant.infrastructure.security.knowledge_keys import Cipher, KnowledgeKeys
 
 MAX_LISTED = 40
 KINDS = {
-    kind.__name__.lower(): TypeAdapter(kind) for kind in (Ask, Watch, Schedule, Colleague)
+    kind.__name__.lower(): TypeAdapter(kind) for kind in (Ask, Watch, Schedule, Colleague, Chain)
 }
 COLUMNS = (
     "id, conversation_id, kind, title, details, status, progress, result, unseen, "
-    "created_at, decided_at, finished_at, checked_at, next_at, trace"
+    "created_at, decided_at, finished_at, checked_at, next_at, trace, steps"
 )
 
 
@@ -138,6 +141,13 @@ class PostgresJobs:
             "update jobs set progress = $3 where user_id = $1 and id = $2 and status = 'running'",
             job_id,
             self._cipher.seal(progress),
+        )
+
+    async def show(self, job_id: str, steps: list[Step]) -> None:
+        await self._change(
+            "update jobs set steps = $3 where user_id = $1 and id = $2 and status = 'running'",
+            job_id,
+            self._cipher.seal(write_steps(steps)),
         )
 
     async def checked(self, job_id: str, at: datetime, next_at: datetime) -> None:
@@ -260,6 +270,7 @@ def _job(row, cipher: Cipher, messages: Iterable = ()) -> Job:
     values = {k: v for k, v in dict(row).items() if k != "user_id"}
     for sealed in ("title", "details", "progress", "result"):
         values[sealed] = cipher.open(values[sealed])
+    values["steps"] = read_steps(cipher.open(values["steps"]))
     values["details"] = KINDS[values.pop("kind")].validate_json(values["details"])
     values["id"] = str(values["id"])
     values["conversation_id"] = str(values["conversation_id"] or "")

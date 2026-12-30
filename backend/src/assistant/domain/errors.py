@@ -16,3 +16,7 @@ class NotCompleted(DomainError):
 
 class AnotherBrowser(DomainError):
     """A sign-in that came back to a browser that did not start it, or too late."""
+
+
+class NotAllowed(DomainError):
+    """The rules say no. Trying again later changes nothing."""

@@ -93,6 +93,9 @@ class FakeJobs:
     async def note(self, job_id, progress):
         self._change(job_id, "running", progress=progress)
 
+    async def show(self, job_id, steps):
+        self._change(job_id, "running", steps=steps)
+
     async def checked(self, job_id, at, next_at):
         self._change(job_id, "running", checked_at=at, next_at=next_at)
 

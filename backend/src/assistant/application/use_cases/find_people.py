@@ -34,6 +34,10 @@ class FindPeople:
     async def anyone(self, person: str) -> bool:
         return bool((await self._org.chart()).below(person))
 
+    async def between(self, person: str, target: str) -> list[Place]:
+        """Whom a question to someone further down goes through."""
+        return (await self._org.chart()).between(person, target) or []
+
     async def __call__(self, person: str, question: str, names: list[str]) -> Found:
         chart = await self._org.chart()
         names = [n for n in names if n.strip()]

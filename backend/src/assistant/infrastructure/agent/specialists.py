@@ -95,7 +95,10 @@ SPECIALISTS = {
             "threads, requests, follow-ups, who said what.",
             focus="You are the communication specialist. You read Teams chats and mail "
             "(Gmail and Outlook, if both are connected): messages, threads, requests, follow-ups. "
-            "Check every available source that could hold the answer.",
+            "Check every available source that could hold the answer.\n"
+            "- All of these are the user's own accounts. You cannot open anyone else's mailbox or "
+            "chats. So if you find nothing, that is only so for the user's own: say that, and "
+            "never that somebody else did or did not get something.",
             sources=("teams", "gmail", "outlook"),
         ),
     )

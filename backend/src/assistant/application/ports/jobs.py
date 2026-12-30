@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Protocol
 
 from assistant.domain.entities.job import Job, MessageState, Person, Watch
+from assistant.domain.entities.timeline import Step
 from assistant.domain.errors import DomainError
 
 
@@ -54,6 +55,10 @@ class JobStorePort(Protocol):
         ...
 
     async def note(self, job_id: str, progress: str) -> None: ...
+
+    async def show(self, job_id: str, steps: list[Step]) -> None:
+        """The way of a question so far. Only for showing."""
+        ...
 
     async def checked(self, job_id: str, at: datetime, next_at: datetime) -> None:
         """Only for showing: what a job does next never depends on it."""

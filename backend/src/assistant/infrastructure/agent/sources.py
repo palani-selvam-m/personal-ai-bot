@@ -49,6 +49,26 @@ def collect(messages: list, erp_url: str) -> list[Source]:
     return list(unique.values())[:MAX_SOURCES]
 
 
+def failed(messages: list) -> list[str]:
+    """The sources from which every lookup failed. One that worked later was only a wrong call."""
+    names = {
+        call["id"]: call["name"]
+        for message in messages
+        for call in getattr(message, "tool_calls", None) or []
+    }
+    worked: dict[str, bool] = {}
+    for message in messages:
+        name = names.get(getattr(message, "tool_call_id", None))
+        if not name or not (kind := kind_of(name)):
+            continue
+        # Mail tools tell the model what went wrong, and leave out the records.
+        bad = getattr(message, "status", "") == "error" or (
+            kind in ("gmail", "outlook") and message.artifact is None
+        )
+        worked[kind] = worked.get(kind, False) or not bad
+    return [kind for kind, fine in worked.items() if not fine]
+
+
 def _payload(content):
     if isinstance(content, list):
         content = "".join(p.get("text", "") for p in content if isinstance(p, dict))

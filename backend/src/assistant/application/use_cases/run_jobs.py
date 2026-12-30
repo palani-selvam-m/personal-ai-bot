@@ -21,10 +21,12 @@ from assistant.application.ports.jobs import (
     SummaryPort,
 )
 from assistant.application.ports.requests import Reply
-from assistant.domain.entities.answer import Answer
+from assistant.application.use_cases.run_chain import Standing
+from assistant.domain.entities.answer import Answer, Source
 from assistant.domain.entities.conversation import SavedMessage
 from assistant.domain.entities.job import (
     Ask,
+    Chain,
     Colleague,
     Job,
     JobMessage,
@@ -32,7 +34,7 @@ from assistant.domain.entities.job import (
     Schedule,
     Watch,
 )
-from assistant.domain.errors import DomainError
+from assistant.domain.errors import DomainError, NotAllowed
 from assistant.domain.policies.jobs import (
     CHECK_COLLEAGUE,
     CHECK_RECORD,
@@ -83,7 +85,9 @@ class RunJobs:
         ask_owner: Callable[[Job], Awaitable[Reply]] | None = None,
         withdraw: Callable[[Job], Awaitable[None]] | None = None,
         tracer: tracing.Tracer | None = None,
+        pass_on: Callable[[Job], Awaitable[Standing]] | None = None,
     ) -> None:
+        self._pass_on = pass_on  # sends a question along the team chart, and says how it stands
         self._store = store
         self._messenger = messenger
         self._records = records
@@ -116,7 +120,7 @@ class RunJobs:
     async def answered(self, is_it: Callable[[str], bool], now: datetime) -> None:
         """A colleague has decided: looks at the job that waits for it now, not in a minute."""
         for job in await self._store.running():
-            if isinstance(job.details, Colleague) and is_it(job.id):
+            if isinstance(job.details, Colleague | Chain) and is_it(job.id):
                 await self.step(job.id, now)
 
     async def _step(self, job: Job, now: datetime) -> datetime | None:
@@ -126,6 +130,8 @@ class RunJobs:
             return await self._follow_up(job, job.details, now)
         if isinstance(job.details, Colleague) and self._ask_owner:
             return await self._await_colleague(job, job.details, now)
+        if isinstance(job.details, Chain) and self._pass_on:
+            return await self._await_chain(job, job.details, now)
         return None
 
     async def run_schedule(self, job_id: str, now: datetime) -> None:
@@ -212,6 +218,40 @@ class RunJobs:
             await self._withdraw(job)  # picked up, so their side need not keep it
         except Exception as error:
             logging.getLogger("assistant").warning("An answer was not cleared: %s", error)
+        return None
+
+    # Waiting for a question that is passed along the team chart
+
+    async def _await_chain(self, job: Job, way: Chain, now: datetime) -> datetime | None:
+        try:
+            standing = await self._pass_on(job)
+        except Exception as error:
+            # Refused at the start, for example because the chart has changed: that stays so.
+            if isinstance(error, NotAllowed) or now >= way.deadline + KEEP_TRYING:
+                await self._finish(job, "failed", f"The question was not passed on. {_text(error)}")
+                return None
+            await self._store.note(job.id, f"{spoken_time(now)}: problem. {_text(error)}")
+            return now + CHECK_COLLEAGUE
+        if standing.steps != job.steps:
+            await self._store.show(job.id, standing.steps)
+        if not standing.done:
+            if now >= way.deadline + KEEP_TRYING:
+                await self._finish(job, "failed", standing.text or "Nobody answered in time.")
+                return None
+            waiting = ", ".join(standing.waiting_for)
+            await self._store.note(
+                job.id, f"Waiting for {waiting} to answer" if waiting else "Being asked"
+            )
+            if waiting and standing.text and not job.result:  # once: what is known already
+                await self._store.ran(job.id, standing.text)
+            return now + CHECK_COLLEAGUE
+        seen = "" if way.direct else _seen_by(way)
+        text = "\n\n".join(part for part in (standing.text, seen) if part)
+        await self._finish(job, "done" if standing.answered else "failed", text)
+        try:
+            await self._withdraw(job)
+        except Exception as error:
+            logging.getLogger("assistant").warning("A question was not cleared: %s", error)
         return None
 
     # Asking people
@@ -356,12 +396,18 @@ class RunJobs:
         if not job.conversation_id:
             return
         text = f"**Follow-up: {job.title}**\n\n{result}"
+        way = [Source("timeline", "Timeline", job.id)] if isinstance(job.details, Chain) else []
         try:
             await self._conversations.append(
-                job.conversation_id, [SavedMessage("assistant", text)]
+                job.conversation_id, [SavedMessage("assistant", text, sources=way)]
             )
         except DomainError as error:  # it is still shown under Follow-ups
             logging.getLogger("assistant").warning("A result is not in its chat: %s", error)
+
+
+def _seen_by(way: Chain) -> str:
+    names = dict.fromkeys(name for target in way.people for name in target.through)
+    return f"Asked through {', '.join(names)}, who can see the question and the answer."
 
 
 def is_met(watch: Watch, states: list[str]) -> bool:

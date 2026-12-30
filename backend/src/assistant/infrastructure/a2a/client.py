@@ -35,13 +35,23 @@ class A2ANetwork:
         if self._http:
             await self._http.aclose()
 
-    async def ask(self, requester: str, bot_id: str, text: str) -> Reply:
-        return await self._send(requester, bot_id, question(text, str(uuid.uuid4())))
+    async def ask(
+        self, requester: str, bot_id: str, text: str, leg: str = "", wanted: str = ""
+    ) -> Reply:
+        message = question(text, str(uuid.uuid4()), wanted=wanted)
+        return await self._send(requester, bot_id, message, leg)
 
     async def ask_owner(
-        self, requester: str, bot_id: str, text: str, topics: list[RequestType], key: str
+        self,
+        requester: str,
+        bot_id: str,
+        text: str,
+        topics: list[RequestType],
+        key: str,
+        leg: str = "",
+        wanted: str = "",
     ) -> Reply:
-        return await self._send(requester, bot_id, question(text, key, topics))
+        return await self._send(requester, bot_id, question(text, key, topics, wanted), leg)
 
     async def withdraw(self, requester: str, bot_id: str, key: str) -> None:
         request = a2a.CancelTaskRequest(id=request_id_of(requester, key))
@@ -52,9 +62,9 @@ class A2ANetwork:
         except A2AError as error:
             raise DomainError(str(error)) from error
 
-    async def _send(self, requester: str, bot_id: str, message: a2a.Message) -> Reply:
+    async def _send(self, requester: str, bot_id: str, message: a2a.Message, leg: str) -> Reply:
         request = a2a.SendMessageRequest(message=message)
-        call = self._call(requester, bot_id)
+        call = self._call(requester, bot_id, leg)
         try:
             async for part in self._bot(bot_id).send_message(request, context=call):
                 if part.HasField("task"):
@@ -71,9 +81,9 @@ class A2ANetwork:
         )
         return ClientFactory(config).create(card(bot_id, ADDRESS))
 
-    def _call(self, requester: str, bot_id: str) -> ClientCallContext:
+    def _call(self, requester: str, bot_id: str, leg: str = "") -> ClientCallContext:
         """Every call gets a pass of its own."""
-        given = self._passes.issue(requester, bot_id)
+        given = self._passes.issue(requester, bot_id, leg)
         return ClientCallContext(
             service_parameters={"Authorization": f"Bearer {given}"}, timeout=TIMEOUT
         )

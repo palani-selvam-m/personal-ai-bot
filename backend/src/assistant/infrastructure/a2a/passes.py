@@ -19,22 +19,23 @@ class Passes:
         self._store = store
         self._used: dict[str, float] = {}  # pass -> when it can be forgotten
 
-    def issue(self, requester: str, bot_id: str) -> str:
-        content = {"from": requester, "to": bot_id, "id": secrets.token_urlsafe(12)}
+    def issue(self, requester: str, bot_id: str, leg: str = "") -> str:
+        """`leg`: the step of a question that is passed on, which says for whom it is."""
+        content = {"from": requester, "to": bot_id, "leg": leg, "id": secrets.token_urlsafe(12)}
         return self._cipher().encrypt(json.dumps(content).encode()).decode()
 
-    def requester(self, given: str, bot_id: str) -> str:
-        """Who is asking, or "" if the pass is not good for this bot now."""
+    def read(self, given: str, bot_id: str) -> tuple[str, str]:
+        """Who is asking and for which step, or nobody if the pass is not good for this bot now."""
         try:
             content = json.loads(self._cipher().decrypt(given.encode(), ttl=SECONDS))
         except (InvalidToken, UnicodeError, ValueError):
-            return ""
+            return "", ""
         now = time.monotonic()
         self._used = {key: until for key, until in self._used.items() if until > now}
         if content["to"] != bot_id or content["id"] in self._used:
-            return ""
+            return "", ""
         self._used[content["id"]] = now + 2 * SECONDS
-        return content["from"]
+        return content["from"], content["leg"]
 
     def _cipher(self) -> Fernet:
         # A key of its own, so that a pass is never good as a sign-in, or the other way round.

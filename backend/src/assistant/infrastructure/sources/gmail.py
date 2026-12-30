@@ -1,7 +1,7 @@
 import asyncio
 import base64
 import logging
-from datetime import datetime
+from datetime import UTC, datetime
 from functools import partial
 from threading import Lock
 from urllib.parse import quote
@@ -58,6 +58,11 @@ class Gmail:
         return self._tokens.load("gmail") is not None
 
     @property
+    def broken(self) -> bool:
+        """Google no longer accepts the sign-in, so only the user can repair it."""
+        return self._tokens.load("gmail_broken") is not None
+
+    @property
     def account(self) -> str:
         """The connected mail address, or ""."""
         return (self._tokens.load("gmail_account") or {}).get("email", "")
@@ -85,6 +90,7 @@ class Gmail:
     def disconnect(self) -> None:
         self._tokens.delete("gmail")
         self._tokens.delete("gmail_account")
+        self._tokens.delete("gmail_broken")
 
     def _address(self, credentials: Credentials) -> str:
         service = build("gmail", "v1", credentials=credentials, cache_discovery=False)
@@ -103,6 +109,8 @@ class Gmail:
                 "expiry": credentials.expiry.isoformat() if credentials.expiry else "",
             },
         )
+        if self.broken:
+            self._tokens.delete("gmail_broken")
 
     def _signed_in(self) -> Credentials:
         """Credentials with a live access token, refreshed only when it has expired."""
@@ -128,9 +136,14 @@ class Gmail:
                 try:
                     credentials.refresh(partial(Request(), timeout=TIMEOUT))
                 except RefreshError as error:
-                    if "invalid_grant" not in str(error):
+                    ended = "invalid_grant" in str(error)
+                    if not ended and "unauthorized_client" not in str(error):
                         raise  # a passing fault: keep the sign-in
-                    self.disconnect()
+                    if ended:
+                        self.disconnect()
+                    # The other one was given to another Google client. It would work again if
+                    # that client came back, so it is kept.
+                    self._tokens.save("gmail_broken", {"since": datetime.now(UTC).isoformat()})
                     raise DomainError("The Gmail sign-in ended. Connect again.") from error
                 self._save(credentials)
             self._credentials = credentials
@@ -213,7 +226,7 @@ class Gmail:
             try:
                 found = await asyncio.to_thread(self._search, query, max_results)
             except Exception as error:
-                return f"Gmail search failed: {error}", []
+                return f"Gmail search failed: {error}", None
             return found, [self._record(m["thread_id"], m) for m in found]
 
         @tool(response_format="content_and_artifact")
@@ -222,7 +235,7 @@ class Gmail:
             try:
                 text = await asyncio.to_thread(self._read, thread_id)
             except Exception as error:
-                return f"Reading the thread failed: {error}", []
+                return f"Reading the thread failed: {error}", None
             return text, [self._record(thread_id, header_lines(text))]
 
         return [gmail_search, gmail_read_thread]

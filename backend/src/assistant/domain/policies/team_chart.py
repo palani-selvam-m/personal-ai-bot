@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 
 from assistant.domain.errors import DomainError
-from assistant.domain.policies.access import Relation
+from assistant.domain.policies.access import MAY_ASK_DIRECTLY, Relation
 
 # Highest first. Whoever is above someone has a higher role, so there can be no loops.
 ROLES = {"ceo": "CEO", "spm": "SPM", "pm": "PM", "tl": "Team Lead", "employee": "Member"}
@@ -56,6 +56,44 @@ class Chart:
                     else:
                         todo.append(place.user_id)
         return found
+
+    def leader(self, person: str) -> Place | None:
+        """The next one above who still works here."""
+        seen = {person}
+        while (place := self.places.get(person)) and place.reports_to not in {"", *seen}:
+            person = place.reports_to
+            seen.add(person)
+            if self._works(person):
+                return self.places[person]
+        return None
+
+    def between(self, person: str, target: str) -> list[Place] | None:
+        """Those between someone and a person further down, from the top. None if they are not
+        below. A question to `target` goes through each of them."""
+        if self.relation(person, target) is not Relation.ABOVE:
+            return None
+        found: list[Place] = []
+        place = self.leader(target)
+        while place and place.user_id != person:
+            found.insert(0, place)
+            place = self.leader(place.user_id)
+        return found
+
+    def is_next(self, one: str, other: str) -> bool:
+        """Whether they are one step apart, whichever is above. Only then may their bots talk."""
+        return [] in (self.between(one, other), self.between(other, one))
+
+    def first_step(self, person: str, target: str) -> Place | None:
+        """Whose bot to ask in order to reach someone further down."""
+        between = self.between(person, target)
+        if between is None:
+            return None
+        return between[0] if between else self.places[target]
+
+    def may_ask_directly(self, person: str, target: str) -> bool:
+        """Whether they may skip those in between, once they click for it."""
+        place = self.places.get(person)
+        return bool(place and place.role in MAY_ASK_DIRECTLY and self.between(person, target))
 
     def placed(self, place: Place) -> "Chart":
         """The chart with this person there, or an error that says why that cannot be."""

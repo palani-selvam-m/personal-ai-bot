@@ -150,6 +150,11 @@ class Outlook:
         return self._tokens.load("outlook") is not None
 
     @property
+    def broken(self) -> bool:
+        """Microsoft no longer accepts the sign-in, so only the user can repair it."""
+        return self._tokens.load("outlook_broken") is not None
+
+    @property
     def account(self) -> str:
         return (self._tokens.load("outlook") or {}).get("email", "")
 
@@ -172,6 +177,7 @@ class Outlook:
 
     def disconnect(self) -> None:
         self._tokens.delete("outlook")
+        self._tokens.delete("outlook_broken")
 
     def _save(self, body: dict, email: str, refresh_token: str = "") -> None:
         self._tokens.save(
@@ -183,6 +189,8 @@ class Outlook:
                 "expires_at": time.time() + int(body.get("expires_in") or 3600),
             },
         )
+        if self.broken:
+            self._tokens.delete("outlook_broken")
 
     def _access_token(self) -> str:
         with self._lock:
@@ -201,6 +209,7 @@ class Outlook:
                 )
             except SignInEnded:
                 self.disconnect()
+                self._tokens.save("outlook_broken", {"since": int(time.time())})
                 raise
             self._save(body, saved["email"], saved["refresh_token"])
             return body["access_token"]
@@ -251,7 +260,7 @@ class Outlook:
             try:
                 found = await asyncio.to_thread(self._search, query, max_results)
             except Exception as error:
-                return f"Outlook search failed: {error}", []
+                return f"Outlook search failed: {error}", None
             return found, [_record(m) for m in found]
 
         @tool(response_format="content_and_artifact")
@@ -260,7 +269,7 @@ class Outlook:
             try:
                 text = await asyncio.to_thread(self._read, thread_id)
             except Exception as error:
-                return f"Reading the conversation failed: {error}", []
+                return f"Reading the conversation failed: {error}", None
             return text, [_record(header_lines(text))]
 
         return [outlook_search, outlook_read_thread]

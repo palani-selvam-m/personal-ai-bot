@@ -53,22 +53,25 @@ class Entrance(RequestHandler):
         self._passes = passes
 
     def _caller(self, context: ServerCallContext) -> str:
-        requester = self._passes.requester(context.user.given, context.tenant)
+        return self._read(context)[0]
+
+    def _read(self, context: ServerCallContext) -> tuple[str, str]:
+        requester, leg = self._passes.read(context.user.given, context.tenant)
         if not requester:
             raise InvalidRequestError(message="The pass is missing, used up or not for this bot.")
-        return requester
+        return requester, leg
 
     async def on_message_send(
         self, params: a2a.SendMessageRequest, context: ServerCallContext
     ) -> a2a.Task:
-        requester = self._caller(context)
-        text, topics = read_question(params.message)
+        requester, leg = self._read(context)
+        text, wanted, topics = read_question(params.message)
         try:
             if topics is None:
-                reply = await self._orchestrator.ask(requester, context.tenant, text)
+                reply = await self._orchestrator.ask(requester, context.tenant, text, leg, wanted)
             else:
                 reply = await self._orchestrator.ask_owner(
-                    requester, context.tenant, text, topics, params.message.message_id
+                    requester, context.tenant, text, topics, params.message.message_id, leg, wanted
                 )
         except DomainError as error:
             raise InvalidRequestError(message=str(error)) from error

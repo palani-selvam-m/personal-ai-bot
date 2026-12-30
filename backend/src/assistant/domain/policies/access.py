@@ -76,14 +76,36 @@ LABELS: dict[RequestType, str] = {
     RequestType.MAIL_SUMMARY: "mail",
 }
 
+# Who may skip the people in between, with a click of their own. Never upwards.
+MAY_ASK_DIRECTLY = frozenset({"ceo", "spm", "pm"})
+
 MAX_PEOPLE = 5  # asked for one question: each of them costs an answer of its own
+MAX_WORKING = 5  # bots at a time, for questions that are passed on
 MAX_WAITING = 10  # questions from one person that wait for the same owner
 MAX_TEXT = 4000
+MAX_TALK = 10  # messages of an owner to their assistant about one question: each costs an answer
 QUESTION_TIME = timedelta(minutes=5)  # for everyone asked together
 ANSWER_TIME = timedelta(minutes=2)  # for one person's bot
 OWNER_TIME = timedelta(days=3)  # to decide on a question that waits
 KEEP_EXCHANGE = timedelta(days=30)  # what was asked and said, for the owner to read, like chats
 KEEP_ANSWER = timedelta(days=7)  # for the asker's bot to pick it up
+
+
+def may_put(outcomes: dict[RequestType, Outcome], topic: RequestType) -> bool:
+    """Whether the owner may be asked. Not if they share nothing at all with this person."""
+    if topic is RequestType.QUESTION:
+        return any(o in (Outcome.NEEDS_OWNER, Outcome.ALLOWED) for o in outcomes.values())
+    return outcomes.get(topic) in (Outcome.NEEDS_OWNER, Outcome.ALLOWED)
+
+
+def worded(question: str, wanted: str) -> str:
+    """What is asked of one bot, when only parts of the question are still open."""
+    if not wanted:
+        return question
+    return (
+        f"Answer only this:\n{wanted}\n\n"
+        f"It is part of the following question. Do not answer the rest of it.\n{question}"
+    )
 
 
 def decide(relation: Relation | None, request: RequestType, sharing: Sharing | None) -> Outcome:

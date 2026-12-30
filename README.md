@@ -99,16 +99,34 @@ latest tables (run the `migrate` command again after an update).
 Ask, for example: "Is the banner approved, and is the client portal late?" Your assistant finds the
 right people below you, has their assistants asked, and combines what they say into one answer.
 
-This needs the team chart above. Someone can be asked once they are on it and have connected a source.
+Questions go **one step at a time** along the team chart. If you ask about someone who works for one
+of your leads, a card lets you choose, and nobody is asked before that:
+- **Through the lead:** the lead's assistant answers first, and only what is still open goes to the person.
+- **The timeline:** the asker, the lead and the person asked each see who received the question, where each assistant
+  looked, whom it went on to, and what came back. Nobody sees steps of the people above them.
+  You get one summary. The lead can see the question and the answer, and the card says so.
+- **Directly** (CEO, SPM and PM): the lead only learns that you asked, not what.
+
+Either way the person's own sharing choices apply. An open question closes after three days, and the
+result names everyone who did not answer.
+
+"I cannot see it" never counts as an answer. An assistant that cannot tell asks on: the people below,
+or, where nobody is below, its own user. That person gets a card in the Action Center with what is
+still open, and works the answer out with their assistant: say what you know, or where to look. The
+person asking sees only what is sent with **Send reply**, never that conversation.
+
+This needs the team chart above. Someone can be asked once they are on it and have signed in.
 
 - **Each person chooses what their assistant may tell**, in the **Action Center**, under Privacy
   boundaries: Always share, Ask me each time, or Never. ERP tasks and projects start on Always share, Teams and mail on Ask me. Tell people
   before they join that those above them see their tasks without a question first.
-- **Ask me:** you get a card with an Ask button. The other person sees the question and a draft,
-  changes it if they like, and presses Send or Decline. The reply comes to your chat. Without one,
-  the question ends after 3 days.
+- **Ask me**, and whatever their assistant could not tell: you get a card with an Ask button. The
+  other person sees the question and a draft, changes it if they like, and presses Send or Decline.
+  The reply comes to your chat. Without one, the question ends after 3 days. Whoever sets everything
+  to Never is not asked.
 - **Only downwards** in the chart, through all levels.
-- **Never used for others:** memory, saved chats, and ERP records other than tasks and projects.
+- **Never used for others:** memory, saved chats, and ERP records other than tasks, projects, and when
+  someone is on leave (never why, or how much is left).
 - **At most 5 people** for one message: each of their assistants uses OpenAI like a normal question.
 - Name the people to ask. With `TYPESAFE_API_KEY`, Jev also finds them when you don't. It then
   receives the question, and the roles and project names of the people below you.

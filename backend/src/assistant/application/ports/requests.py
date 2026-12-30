@@ -3,6 +3,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal, Protocol
 
+from assistant.domain.entities.leg import Leg
+from assistant.domain.entities.timeline import Step
 from assistant.domain.policies.access import RequestType, Sharing
 from assistant.domain.policies.team_chart import Chart
 
@@ -31,6 +33,14 @@ class Profile:
 
 
 @dataclass(frozen=True)
+class Line:
+    """Said between an owner and their own assistant about a question. It never leaves them."""
+
+    by: Literal["assistant", "owner"]
+    text: str
+
+
+@dataclass(frozen=True)
 class BotRequest:
     """A question that its owner decides on. The texts are deleted once they are not needed."""
 
@@ -46,6 +56,10 @@ class BotRequest:
     created_at: datetime | None = None
     expires_at: datetime | None = None
     trace: str = ""  # of the question of the asker that it began with
+    leg: str = ""  # the step it belongs to, when it was passed on
+    origin: str = ""  # who began it, when `requester` only passed it on
+    wanted: str = ""  # the parts that are still open. Empty: all of the question
+    talk: list[Line] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -58,12 +72,33 @@ class Exchange:
     answer: str = ""  # exactly what was sent, or nothing
     note: str = ""
     at: datetime | None = None
+    origin: str = ""  # who began it, when `requester` only passed it on
+    steps: list[Step] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
 class BotAnswer:
     text: str
     warnings: list[str] = field(default_factory=list)
+    failed: list[str] = field(default_factory=list)  # sources that could not be read
+    looked: list[str] = field(default_factory=list)  # sources it tried, also those that failed
+
+
+@dataclass(frozen=True)
+class Checked:
+    """What an answer is worth. "I cannot see it" holds no fact, so it answers nothing."""
+
+    open: list[str]  # parts of the question without an answer, each clear on its own
+    facts: bool = True
+
+
+@dataclass(frozen=True)
+class Told:
+    """What an assistant makes of its owner's words."""
+
+    say: str  # to the owner
+    draft: str  # what would be sent, once the owner presses Send
+    failed: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -76,6 +111,8 @@ class Reply:
     can_ask: list[RequestType] = field(default_factory=list)  # the owner decides on these
     warnings: list[str] = field(default_factory=list)
     request_id: str = ""
+    open: list[str] = field(default_factory=list)  # parts that this does not answer
+    looked: list[RequestType] = field(default_factory=list)  # where the bot really looked
 
 
 class OrgDirectory(Protocol):
@@ -109,9 +146,18 @@ class RequestStore(Protocol):
     async def save_sharing(self, owner: str, request: RequestType, choice: Sharing) -> None: ...
 
     async def create(
-        self, request_id: str, requester: str, owner: str, topics: list[RequestType], question: str
+        self,
+        request_id: str,
+        requester: str,
+        owner: str,
+        topics: list[RequestType],
+        question: str,
+        leg: Leg | None = None,
+        origin: str = "",
+        wanted: str = "",
     ) -> tuple[BotRequest, bool]:
-        """An ID that exists already gives that request again, and False."""
+        """An ID that exists already gives that request again, and False. One that belongs to a
+        step waits as long as the whole question does."""
 
     async def get(self, request_id: str) -> BotRequest | None: ...
 
@@ -120,7 +166,14 @@ class RequestStore(Protocol):
     async def drafting(self) -> list[BotRequest]:
         """Everyone's, for after a restart."""
 
-    async def save_draft(self, request_id: str, draft: str, note: str) -> bool: ...
+    async def save_draft(self, request_id: str, draft: str, note: str, say: str = "") -> bool:
+        """`say`: what the assistant tells the owner, added to their conversation."""
+
+    async def tell(
+        self, owner: str, request_id: str, talk: list[Line], draft: str
+    ) -> BotRequest | None:
+        """The owner has said something, and the assistant works on it. None unless it waits for
+        this owner, not yet drafting."""
 
     async def redraft(self, owner: str, request_id: str) -> BotRequest | None:
         """Drops the draft for a new one. None unless it waits for this owner, not yet drafting."""
@@ -132,13 +185,22 @@ class RequestStore(Protocol):
         """The asker needs it no more: it stops waiting, and its texts go."""
 
     async def save_exchange(self, owner: str, exchange: Exchange) -> None:
-        """An ID that exists already gets the new answer and note."""
+        """An ID that exists already gets the new answer, note and steps."""
+
+    async def save_steps(self, owner: str, exchange_ids: list[str], steps: list[Step]) -> None:
+        """Only for exchanges that are there."""
 
     async def exchange(self, owner: str, exchange_id: str) -> Exchange | None:
         """None if it is not about this person, or no longer kept."""
 
     async def record(
-        self, requester: str, owner: str, request: str, outcome: str, exchange: str
+        self,
+        requester: str,
+        owner: str,
+        request: str,
+        outcome: str,
+        exchange: str,
+        origin: str = "",
     ) -> None: ...
 
     async def log_about(self, owner: str) -> list[dict]: ...
@@ -154,17 +216,72 @@ class Responder(Protocol):
         """Those that could help with the question."""
 
     async def answer(
-        self, owner: str, asker: str, name: str, question: str, sources: set[str]
-    ) -> BotAnswer: ...
+        self,
+        owner: str,
+        asker: str,
+        name: str,
+        question: str,
+        sources: set[str],
+        about: list[str] = (),
+    ) -> BotAnswer:
+        """`about`: the names of people below the owner, when it is about them."""
+
+    async def review(self, question: str, answer: str, own: bool) -> Checked:
+        """What the answer leaves open. `own`: it is about the owner's own work. Only then does
+        "there is none" settle anything."""
+
+    async def problems(self, owner: str, sources: set[str]) -> list[str]:
+        """What the owner has to repair before these can be read. Only for their own eyes."""
+
+    async def talk(
+        self,
+        owner: str,
+        asker: str,
+        name: str,
+        question: str,
+        talk: list[Line],
+        draft: str,
+        sources: set[str],
+    ) -> Told:
+        """Goes on from the owner's last words. `sources`: where it may look something up."""
+
+    async def combine(self, question: str, said: list[tuple[str, str]]) -> str:
+        """One answer from what several people said, each with their name."""
+
+
+class LegStore(Protocol):
+    """The steps of questions that are passed along the team chart."""
+
+    async def get(self, leg_id: str) -> Leg | None: ...
+
+    async def tree(self, root: str) -> list[Leg]:
+        """All steps of one question, the first one first."""
+
+    async def begin(self, root: Leg) -> None: ...
+
+    async def save(self, leg: Leg, children: Iterable[Leg] = ()) -> bool:
+        """Both or neither. False if the step had already ended."""
+
+    async def forget(self, root: str) -> None: ...
 
 
 class BotNetwork(Protocol):
     """Carries a question to another person's bot, and its reply back."""
 
-    async def ask(self, requester: str, bot_id: str, question: str) -> Reply: ...
+    async def ask(
+        self, requester: str, bot_id: str, question: str, leg: str = "", wanted: str = ""
+    ) -> Reply:
+        """`leg`: the step it belongs to, when it was passed on. `wanted`: only these parts."""
 
     async def ask_owner(
-        self, requester: str, bot_id: str, question: str, topics: list[RequestType], key: str
+        self,
+        requester: str,
+        bot_id: str,
+        question: str,
+        topics: list[RequestType],
+        key: str,
+        leg: str = "",
+        wanted: str = "",
     ) -> Reply:
         """The same key is never asked twice: it returns how that question stands."""
 

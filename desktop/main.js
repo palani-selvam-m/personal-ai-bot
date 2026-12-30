@@ -132,7 +132,7 @@ function start() {
   const address = readAddress();
   const own = session.fromPartition("persist:assistant");
   // The pages may copy text. They get no camera, microphone, place or notifications.
-  const may = (permission) => permission === "clipboard-sanitized-write";
+  const may = (permission) => ["clipboard-sanitized-write", "notifications"].includes(permission);
   own.setPermissionRequestHandler((_, permission, answer) => answer(may(permission)));
   own.setPermissionCheckHandler((_, permission) => may(permission));
 

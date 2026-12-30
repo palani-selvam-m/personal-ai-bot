@@ -10,9 +10,10 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
+from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.tools import tool
 
-from assistant.application.ports.requests import Reply
+from assistant.application.ports.requests import BotAnswer, Line, Reply
 from assistant.application.use_cases.ask_people import Asked, PeopleQuestion, Said
 from assistant.application.use_cases.manage_jobs import ManageJobs
 from assistant.application.use_cases.run_jobs import RunJobs
@@ -21,11 +22,12 @@ from assistant.domain.entities.answer import Source
 from assistant.domain.entities.identity import SINGLE_USER, Identity
 from assistant.domain.entities.job import Colleague, Job
 from assistant.domain.policies.access import RequestType, Sharing
-from assistant.infrastructure.agent import answer_for_others
+from assistant.infrastructure.agent import answer_for_others, pass_on, talk
 from assistant.infrastructure.agent.answer_for_others import AgreedSources, Bots
 from assistant.infrastructure.agent.graph import LangGraphAgent
 from assistant.infrastructure.agent.nodes import specialist, supervise, write
 from assistant.infrastructure.agent.nodes.supervise import Plan, plan_schema
+from assistant.infrastructure.agent.sources import failed
 from assistant.infrastructure.org.profiles import Profiles
 from tests.unit.company import ELI, ID, PretendJev, Store, now
 from tests.unit.test_agent_graph import (
@@ -116,6 +118,52 @@ def test_every_part_reaches_the_colleague_in_one_question(agent):
     assert people.asked == [[PeopleQuestion(f"{parts[0]} {parts[2].strip()}", ["Eli"])]]
 
 
+IN_ELIS = "Find the welcome mail in Eli's inbox"
+
+
+@pytest.mark.parametrize(
+    ("task", "mailbox_of", "names", "asked"),
+    [
+        # As it happened: the user's own mailbox was searched for what was in Eli's.
+        (IN_ELIS, "", ["Eli"], [("Is the banner approved? " + IN_ELIS, ["Eli"])]),
+        ("Did the mail come?", "Eli Thomas", ["Eli"],
+         [("Is the banner approved? Did the mail come?", ["Eli"])]),
+        ("Did the mail come?", "Dev", ["Eli"],
+         [("Is the banner approved?", ["Eli"]), ("Did the mail come?", ["Dev"])]),
+    ],
+)  # fmt: skip
+def test_somebody_elses_mailbox_is_never_looked_for_in_the_users_own(
+    agent, task, mailbox_of, names, asked
+):
+    planned = people_plan(*names)
+    item = supervise.PlannedLookup(specialist="communication", task=task, mailbox_of=mailbox_of)
+    people = PretendPeople(ELI_SAID)
+    made = agent(people, planned.model_copy(update={"assignments": [item]}))
+    answer = asyncio.run(made.ask("Did Eli get the mail?", [], can_ask_people=True))
+    assert people.asked == [[PeopleQuestion(q, n) for q, n in asked]]
+    assert answer.text == "Eli says yes." and answer.tools_used == []
+
+
+@pytest.mark.parametrize(
+    ("task", "mailbox_of"),
+    [
+        ("Find what Eli wrote to the user", ""),
+        ("Find Eli's mail in my Gmail", "the user"),
+        ("Find Eli's mail in Gmail", ""),
+    ],
+)
+def test_the_users_own_mail_about_somebody_is_still_read(agent, task, mailbox_of):
+    item = supervise.PlannedLookup(specialist="communication", task=task, mailbox_of=mailbox_of)
+    planned = people_plan("Eli").model_copy(update={"assignments": [item]})
+    assert supervise.to_their_assistants(planned) == planned
+    people = PretendPeople(ELI_SAID)
+    asyncio.run(agent(people, planned).ask("What did Eli send me?", [], can_ask_people=True))
+    assert people.asked == [[PeopleQuestion("Is the banner approved?", ["Eli"])]]
+    assert f"the user's own mailbox and Teams chats, asked to: {task}" in (
+        agent.writer.sent[-1]["content"]
+    )
+
+
 def test_colleagues_and_own_records_are_combined(agent):
     made = agent(PretendPeople(ELI_SAID), people_plan(specialists=("task",)))
     answer = asyncio.run(made.ask("status?", [], can_ask_people=True))
@@ -149,7 +197,8 @@ def test_what_a_mail_says_cannot_have_others_asked(agent):
 def test_the_choice_is_missing_from_the_schema_unless_offered():
     assert "people" not in plan_schema(["task"]).model_json_schema()["required"]
     offered = plan_schema(["task"], can_ask_people=True).model_json_schema()
-    assert "people" in offered["required"]
+    assert "people" in offered["required"] and "mailbox_of" in str(offered)
+    assert "mailbox_of" not in str(plan_schema(["task"]).model_json_schema())
 
 
 # Follow-ups
@@ -300,7 +349,12 @@ def test_the_answering_bot_gets_no_memory_no_people_and_nothing_to_change(monkey
 
         async def ask(self, question, history, *allowed, **more):
             made.update(question=question, history=history, allowed=(allowed, more))
-            return SimpleNamespace(text="Fine.", warnings=["https://erp.example failed: token x"])
+            warnings = ["https://erp.example failed: token x"]
+            used = ["get_list", "gmail_search", "suggest_actions"]
+            failed = made.get("failed", [])
+            return SimpleNamespace(
+                text="Fine.", warnings=warnings, failed=failed, tools_used=used
+            )
 
     monkeypatch.setattr(answer_for_others, "LangGraphAgent", Agent)
     person = SimpleNamespace(
@@ -320,6 +374,86 @@ def test_the_answering_bot_gets_no_memory_no_people_and_nothing_to_change(monkey
     assert "the work of Eli" in made["question"]
     assert "Karthik, a colleague" in made["question"] and "Late?" in made["question"]
     assert answer.warnings == ["Not everything could be checked."]  # no details of the connection
+    made["failed"] = ["gmail"]
+    answer = asyncio.run(bots.answer(ID[ELI], "Karthik", "Eli", "Late?", {"gmail"}))
+    assert (answer.warnings, answer.failed) == ([], ["gmail"])
+
+
+class Models:
+    """Gives the prepared replies in turn, and keeps what it was sent."""
+
+    def __init__(self, *replies):
+        self.replies, self.sent = list(replies), []
+
+    def with_structured_output(self, schema):
+        self.schema = schema
+        return self
+
+    async def ainvoke(self, messages, config=None):
+        self.sent.append(messages)
+        reply = self.replies.pop(0)
+        return reply and self.schema(**reply)
+
+
+def test_the_check_of_an_answer_knows_whose_work_it_is_about(monkeypatch):
+    model = Models(
+        {"open": ["- who sent  it", " "], "has_facts": False}, {"open": [], "has_facts": True}, None
+    )
+    monkeypatch.setattr(pass_on, "chat_model", lambda _: model)
+    check = asyncio.run(pass_on.review(None, "Q", "None found.", own=False))
+    assert (check.open, check.facts) == (["who sent it"], False)
+    assert asyncio.run(pass_on.review(None, "Q", "There is none.", own=True)).open == []
+    others, own = (sent[0]["content"] for sent in model.sent)
+    assert "somebody else" in others and "somebody else" not in own
+    with pytest.raises(ValueError):
+        asyncio.run(pass_on.review(None, "Q", "A", own=True))
+
+
+@pytest.mark.parametrize("sources", [{"gmail"}, set()])
+def test_a_message_of_the_owner_costs_one_call_unless_it_asks_to_look(monkeypatch, sources):
+    looked = []
+
+    async def look_up(what):
+        looked.append(what)
+        return BotAnswer("It came on Sunday.", failed=["gmail"])
+
+    def go_on(*replies):
+        model = Models(*replies)
+        monkeypatch.setattr(talk, "chat_model", lambda _: model)
+        lines = [Line("assistant", "What do you know?"), Line("owner", "Check my mail")]
+        told = asyncio.run(
+            talk.go_on(None, "Eli", "Karthik", "When?", lines, "", sources, look_up)
+        )
+        return told, model.sent
+
+    told, sent = go_on({"say": "Ready.", "draft": "On Monday. "})
+    assert (told.say, told.draft, len(sent), looked) == ("Ready.", "On Monday.", 1, [])
+    assert [m["role"] for m in sent[0]] == ["system", "user", "assistant", "user"]
+    asks = {"say": "I look.", "draft": "", "look_up": "the welcome mail"}
+    told, sent = go_on(asks, {"say": "Found.", "draft": "On Sunday.", "look_up": "more"})
+    if sources:
+        assert looked == ["the welcome mail"] and "It came on Sunday." in sent[1][1]["content"]
+        assert (told.draft, told.failed) == ("On Sunday.", ["gmail"])
+    else:
+        assert looked == [] and len(sent) == 1
+
+
+def test_only_a_source_that_never_worked_counts_as_failed():
+    def used(name, number, **reply):
+        call = {"name": name, "args": {}, "id": number}
+        return [
+            AIMessage("", tool_calls=[call]),
+            ToolMessage("text", tool_call_id=number, **reply),
+        ]
+
+    messages = [
+        *used("gmail_search", "1", artifact=None),
+        *used("get_list", "2", status="error"),
+        *used("get_list", "3"),
+        *used("outlook_search", "4", artifact=[]),
+        *used("teams_search_messages", "5", status="error"),
+    ]
+    assert failed(messages) == ["gmail", "teams"]
 
 
 # What a person works on

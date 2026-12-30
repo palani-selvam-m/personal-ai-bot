@@ -10,7 +10,16 @@ from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel, Field
 
 from assistant.application.use_cases.run_jobs import is_met
-from assistant.domain.entities.job import Ask, Colleague, Job, Person, Reminder, Schedule, Watch
+from assistant.domain.entities.job import (
+    Ask,
+    Chain,
+    Colleague,
+    Job,
+    Person,
+    Reminder,
+    Schedule,
+    Watch,
+)
 from assistant.domain.errors import DomainError
 from assistant.domain.policies.jobs import (
     MAX_DURATION,
@@ -260,6 +269,8 @@ def describe(job: Job) -> str:
             return f"{job.title}: to {', '.join(p.name for p in ask.people)}"
         case Colleague() as colleague:
             return f"{job.title}, who decides whether to answer: {colleague.question}"
+        case Chain() as chain:
+            return f"{job.title}, once the user has chosen which way it goes: {chain.question}"
 
 
 def _room(prepared: list[Job]) -> None:

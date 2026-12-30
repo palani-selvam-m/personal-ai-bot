@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
-import { apiDelete, apiGet } from "../../shared/api/client.js";
+import { useEffect, useRef, useState } from "react";
+import { apiDelete, apiGet, apiPut } from "../../shared/api/client.js";
 import Button from "../../shared/components/Button.jsx";
-import { TrashIcon } from "../../shared/components/Icons.jsx";
+import { EditIcon, TrashIcon } from "../../shared/components/Icons.jsx";
 
+const LONGEST = 80; // characters of a title
 const DAY = 24 * 60 * 60 * 1000;
 
 function grouped(chats) {
@@ -16,12 +17,37 @@ function grouped(chats) {
   return Object.entries(groups).filter(([, found]) => found.length);
 }
 
+// Enter or leaving the field saves, Escape leaves the title as it was.
+function Rename({ chat, onSave, onClose }) {
+  const [title, setTitle] = useState(chat.title);
+  const over = useRef(false); // the field also loses the focus when it closes
+  async function finish(save) {
+    if (over.current) return;
+    over.current = true;
+    const wanted = title.trim();
+    if (save && wanted && wanted !== chat.title) await onSave(wanted);
+    onClose();
+  }
+  return (
+    <input className="rename" autoFocus value={title} maxLength={LONGEST} aria-label="Title of this chat"
+      onFocus={(e) => e.target.select()}
+      onChange={(e) => setTitle(e.target.value)}
+      onBlur={() => finish(true)}
+      onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return;
+        if (e.key === "Enter") finish(true);
+        if (e.key === "Escape") finish(false);
+      }} />
+  );
+}
+
 // `version` changes whenever a chat was saved. `marked` are the chats with something new,
 // `working` those with a follow-up that is running.
 export default function History({ version, current, marked, working, onOpen, onNew }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
-  const [removed, setRemoved] = useState(0);
+  const [changed, setChanged] = useState(0);
+  const [renaming, setRenaming] = useState(""); // the ID of a chat
 
   useEffect(() => {
     apiGet("/conversations")
@@ -30,7 +56,7 @@ export default function History({ version, current, marked, working, onOpen, onN
         setError("");
       })
       .catch((e) => setError(e.message));
-  }, [version, removed]);
+  }, [version, changed]);
 
   async function open(id) {
     try {
@@ -41,11 +67,22 @@ export default function History({ version, current, marked, working, onOpen, onN
     }
   }
 
+  async function rename(chat, title) {
+    try {
+      await apiPut(`/conversations/${chat.id}/title`, { title });
+      // At once, so that the old title does not come back for a moment.
+      setData((d) => ({ ...d, items: d.items.map((c) => (c.id === chat.id ? { ...c, title } : c)) }));
+      setError("");
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+
   async function remove(chat) {
     if (!window.confirm(`Delete this chat?\n\n${chat.title}`)) return;
     try {
       await apiDelete(`/conversations/${chat.id}`);
-      setRemoved((n) => n + 1);
+      setChanged((n) => n + 1);
       if (chat.id === current) onNew();
     } catch (e) {
       setError(e.message);
@@ -73,7 +110,11 @@ export default function History({ version, current, marked, working, onOpen, onN
             )}
           </div>
           <ul>
-            {chats.map((c) => (
+            {chats.map((c) => c.id === renaming ? (
+              <li key={c.id}>
+                <Rename chat={c} onSave={(title) => rename(c, title)} onClose={() => setRenaming("")} />
+              </li>
+            ) : (
               <li key={c.id}>
                 <Button
                   className="open-chat"
@@ -89,6 +130,10 @@ export default function History({ version, current, marked, working, onOpen, onN
                     <span className="dot amber" role="img" aria-label="Something to look at" />
                   )}
                 </Button>
+                <button className="tool-btn" aria-label={`Rename ${c.title}`} title="Rename"
+                  onClick={() => setRenaming(c.id)}>
+                  <EditIcon />
+                </button>
                 <Button className="tool-btn" aria-label={`Delete ${c.title}`} title="Delete"
                   onClick={() => remove(c)}>
                   <TrashIcon />

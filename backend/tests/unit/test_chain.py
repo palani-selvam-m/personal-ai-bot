@@ -105,6 +105,22 @@ def test_only_what_is_missing_goes_on_in_the_askers_own_words(firm):
     asyncio.run(test())
 
 
+def test_only_what_the_asker_misses_is_asked_along_the_whole_way(firm):
+    async def test():
+        firm.bots.gaps = {KUMARESAN: "- the date"}
+        until, about = firm.time_at(3), [ID[ELI]]
+        for _ in range(2):
+            await firm.chain.look(ID[KARTHIK], "job", QUESTION, about, False, until, "- the date")
+            await firm.settle()
+        for *_, question, _ in firm.bots.asked:
+            assert question.startswith("Answer only this:\n- the date\n")
+            assert question.endswith(QUESTION)
+        assert len(firm.bots.asked) == 2
+        assert firm.bots.combined[0][0].startswith("Answer only this:")
+
+    asyncio.run(test())
+
+
 def test_i_cannot_see_it_is_no_answer_and_ends_with_the_person_who_knows(firm):
     """The first real question: the lead saw no tasks and no mail, and the member's mail failed."""
 
@@ -121,16 +137,18 @@ def test_i_cannot_see_it_is_no_answer_and_ends_with_the_person_who_knows(firm):
         assert "kumaresan" not in result.text  # nothing was found there, so nothing is said
         assert tasks in firm.bots.asked[1][2]
         (request,) = await firm.store.waiting(ID[ELI])
-        assert (request.wanted, request.draft, request.status) == (f"- {mail}", "", "pending")
+        assert (request.wanted, request.status) == (f"- {mail}", "pending")
+        assert request.draft == "eli@x.com says: fine."  # what was found waits there too
+        assert "eli@x.com" not in repr(await firm.look(ELI))
         assert len(firm.bots.asked) == 2  # what is always shared is not searched a second time
         (opening,) = request.talk
-        assert opening.text.startswith("Reconnect your Gmail.\n\nCan you help me with this?")
+        assert "Reconnect your Gmail.\n\nStill open:\n- who sent" in opening.text
         await firm.answers(ELI, "Microsoft sent it.")
         result = await firm.look(ELI)
         assert result.done and "Microsoft sent it." in result.text
         assert "kumaresan" not in result.text and "No answer" not in result.text
-        kept = {e.note for (who, _), e in firm.store.exchanges.items() if who == ID[ELI]}
-        assert "Mail could not be read." in kept and not any("Reconnect" in n for n in kept)
+        kept = repr([e for (who, _), e in firm.store.exchanges.items() if who == ID[ELI]])
+        assert "Mail could not be read." in kept and "Reconnect" not in kept
 
     asyncio.run(test())
 
@@ -160,14 +178,14 @@ def test_who_shares_nothing_is_not_asked_either(firm):
     asyncio.run(test())
 
 
-def test_a_part_that_stays_open_is_named_with_the_reason(firm):
+def test_declining_also_keeps_back_what_was_found(firm):
     async def test():
         firm.bots.gaps = {KUMARESAN: "- all", ELI: "- who sent the mail"}
         await firm.passed(ELI)
         await firm.answers(ELI, send=False)
         result = await firm.look(ELI)
-        line = "- Eli Thomas: declined to answer. Still open: who sent the mail"
-        assert result.done and result.text.endswith(line)
+        assert result.done and result.text.endswith("- Eli Thomas: declined to answer")
+        assert "eli@x.com" not in result.text  # nor what was found before they declined
 
     asyncio.run(test())
 
@@ -195,6 +213,108 @@ def test_a_failure_on_the_way_does_not_stop_it(firm, trouble):
     asyncio.run(test())
 
 
+def test_an_uncertain_answer_waits_for_the_user_of_the_last_bot(firm):
+    async def test():
+        firm.bots.gaps, firm.bots.doubts = {KUMARESAN: "- all"}, {ELI: ["the date"]}
+        result = await firm.passed(ELI)
+        assert result.waiting_for == ["Eli Thomas"] and "eli@x.com" not in repr(result)
+        assert told(result.steps)[-2:] == ["Eli looked task_status unsure", "Eli put Eli"]
+        (request,) = await firm.store.waiting(ID[ELI])
+        assert request.wanted == "- the date (not certain)"
+        # Teams and mail are on "Ask me", so what they hold is added to what was found.
+        assert request.draft == "eli@x.com says: fine.\n\neli@x.com says: fine."
+        assert firm.bots.asked[-1][3] == {"teams", "gmail"}
+
+    asyncio.run(test())
+
+
+@pytest.mark.parametrize("looked", [[], ["gmail"]])
+def test_an_answer_that_nothing_was_read_for_is_not_certain(firm, looked):
+    async def test():
+        # Mail is on "Ask me", so at once it cannot have looked there.
+        firm.bots.gaps, firm.bots.looked = {KUMARESAN: "- all"}, {ELI: looked}
+        assert (await firm.passed(ELI)).waiting_for == ["Eli Thomas"]
+
+    asyncio.run(test())
+
+
+def test_an_uncertain_lead_gives_nothing_and_passes_all_of_it_on(firm):
+    async def test():
+        firm.bots.doubts = {KUMARESAN: ["the date"]}
+        result = await firm.passed(ELI)
+        assert result.text == "eli@x.com says: fine.\n(From Eli Thomas's ERP.)"
+        assert firm.bots.asked[1][2].startswith(f"Answer only this:\n- {QUESTION}")
+        assert await firm.store.waiting(ID[KUMARESAN]) == []
+
+    asyncio.run(test())
+
+
+SHUT = "This could not be checked, because Teams is not shared:\n- the chat"
+
+
+@pytest.mark.parametrize("facts", [True, False])
+def test_what_is_never_shared_is_said_at_once_without_a_card(firm, facts):
+    async def test():
+        firm.store.choices[ID[ELI]] = {TEAMS: Sharing.OFF}
+        firm.bots.gaps = {KUMARESAN: "- all"}
+        firm.bots.empty = {KUMARESAN} | (set() if facts else {ELI})
+        firm.bots.only_closed = {ELI: ["the chat"]}
+        result = await firm.passed(ELI)
+        found = "eli@x.com says: fine.\n\n" if facts else ""
+        source = "\n(From Eli Thomas's ERP.)" if facts else ""
+        assert result.done and result.text == f"{found}{SHUT}{source}"
+        assert firm.store.requests == {} and firm.bots.closed == [[], ["Teams"]]
+        assert all("teams" not in sources for *_, sources in firm.bots.asked)
+
+    asyncio.run(test())
+
+
+def test_what_is_never_shared_goes_back_with_the_rest_of_the_card(firm):
+    async def test():
+        firm.store.choices[ID[ELI]] = {TEAMS: Sharing.OFF, MAIL: Sharing.ALLOW}
+        firm.bots.gaps = {KUMARESAN: "- all", ELI: "- the mail"}
+        firm.bots.only_closed = {ELI: ["the chat"]}
+        await firm.passed(ELI)
+        (request,) = await firm.store.waiting(ID[ELI])
+        assert request.wanted == "- the mail"
+        assert request.draft == f"eli@x.com says: fine.\n\n{SHUT}"
+        await firm.container.orchestrator.redraft(ID[ELI], request.id)
+        await firm.settle()
+        (request,) = await firm.store.waiting(ID[ELI])
+        assert request.draft == f"eli@x.com says: fine.\n\n{SHUT}"  # all of it once more
+        assert firm.bots.asked[-1][2].startswith("Answer only this:\n- all\n")
+
+    asyncio.run(test())
+
+
+def test_a_failed_first_look_keeps_what_was_found(firm):
+    async def test():
+        firm.bots.gaps = {KUMARESAN: "- all", ELI: "- the mail"}
+        firm.bots.fails = {ELI: [None, ConnectionError("away"), ConnectionError("away")]}
+        await firm.passed(ELI)
+        for _ in range(2):
+            (request,) = await firm.store.waiting(ID[ELI])
+            assert request.draft == "eli@x.com says: fine." and "Try again" in request.note
+            await firm.container.orchestrator.redraft(ID[ELI], request.id)
+            await firm.settle()
+
+    asyncio.run(test())
+
+
+def test_a_card_made_right_before_a_restart_is_not_made_again(firm):
+    async def test():
+        firm.bots.gaps = {KUMARESAN: "- all", ELI: "- all"}
+        await firm.passed(ELI)
+        asked = len(firm.bots.asked)
+        firm.legs.rows = {k: replace(leg, status="new") if leg.owner == ID[ELI] else leg
+                          for k, leg in firm.legs.rows.items()}  # fmt: skip
+        result = await firm.passed(ELI)
+        assert result.waiting_for == ["Eli Thomas"] and len(firm.bots.asked) == asked
+        assert len(firm.store.requests) == 1
+
+    asyncio.run(test())
+
+
 def test_the_member_sees_who_began_it_and_decides(firm):
     async def test():
         firm.bots.gaps = {KUMARESAN: "- mail", ELI: "- mail"}
@@ -209,7 +329,7 @@ def test_the_member_sees_who_began_it_and_decides(firm):
         result = await firm.look(ELI)
         assert result.done and result.text == "SUMMARY of 2"
         said = dict(firm.bots.combined[0][1])["Eli Thomas"]
-        assert "My own words.\n(Sent by Eli Thomas.)" in said
+        assert said == "My own words.\n(Sent by Eli Thomas.)"
         # The lead can read what went through them.
         kept = [e for (owner, _), e in firm.store.exchanges.items() if owner == ID[KUMARESAN]]
         assert len(kept) == 1 and "My own words." in kept[0].answer
@@ -240,8 +360,8 @@ def test_the_cards_close_with_the_question(firm):
         firm.time = root.expires_at
         result = await firm.passed(ELI)
         assert result.done and await firm.store.waiting(ID[ELI]) == []
-        assert result.text.startswith("SUMMARY of 2")  # what both had answered by then
-        assert "- Eli Thomas: did not answer in time. Still open: mail" in result.text
+        assert result.text.startswith("kumaresan@x.com says")  # what was given by then
+        assert "- Eli Thomas: did not answer in time" in result.text and "eli@" not in result.text
 
     asyncio.run(test())
 
@@ -663,8 +783,8 @@ def test_the_way_shows_the_card_the_owners_answer_and_the_summary(firm):
         done = await firm.look(ELI)
         assert told(done.steps)[-2:] == ["Eli sent Kumaresan", "Kumaresan summed you"]
         assert done.steps[-1].text == "SUMMARY of 2"
-        at_once, card = seen_by(firm, ELI)
-        assert at_once == card and card[-1] == "you sent Kumaresan"
+        (card,) = seen_by(firm, ELI)
+        assert card[-1] == "you sent Kumaresan"
         assert "SUMMARY" not in repr([e for (who, _), e in firm.store.exchanges.items()
                                       if who == ID[ELI]])  # fmt: skip
 

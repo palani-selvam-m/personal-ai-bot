@@ -127,12 +127,13 @@ class PostgresRequests:
         leg: Leg | None = None,
         origin: str = "",
         wanted: str = "",
+        draft: str = "",
     ) -> tuple[BotRequest, bool]:
         async with self._database.system_connection() as db:
             row = await db.fetchrow(
                 "insert into bot_requests (id, requester, owner, topics, question, expires_at, "
-                "trace, leg, origin, wanted) values ($1, $2, $3, $4, $5, "
-                "coalesce($8::timestamptz, now() + $6::interval), $7, $9, $10, $11) "
+                "trace, leg, origin, wanted, draft) values ($1, $2, $3, $4, $5, "
+                "coalesce($8::timestamptz, now() + $6::interval), $7, $9, $10, $11, $12) "
                 f"on conflict do nothing returning {COLUMNS}",
                 UUID(request_id),
                 requester,
@@ -145,6 +146,7 @@ class PostgresRequests:
                 UUID(leg.id) if leg else None,
                 origin or None,
                 self._keys.of(owner).seal(wanted),
+                self._keys.of(owner).seal(draft),
             )
             if row:
                 return self._request(row), True
@@ -215,7 +217,7 @@ class PostgresRequests:
 
     async def redraft(self, owner: str, request_id: str) -> BotRequest | None:
         changed = await self._change(
-            "update bot_requests set status = 'drafting', draft = '', note = '' "
+            "update bot_requests set status = 'drafting', note = '' "
             "where id = $2 and owner = $1 and status = 'pending' and expires_at >= now()",
             owner,
             UUID(request_id),

@@ -4,7 +4,8 @@ import { MARKDOWN } from "../chat/Message.jsx";
 import { NAMES } from "./names.js";
 import "./timeline.css";
 
-const FOUND = { all: "and found the answer", part: "and found a part of it", none: "and found no answer" };
+const FOUND = { all: "and found the answer", part: "and found a part of it", none: "and found no answer",
+  unsure: "and was not certain of the answer" };
 const BAD = ["declined", "expired", "failed", "withdrawn"];
 
 const listed = (names) => new Intl.ListFormat("en", { type: "conjunction" }).format(names);
@@ -40,7 +41,7 @@ function sentence(s, asker) {
     case "declined": return `${person} declined to answer`;
     case "expired": return `${person} did not answer in time`;
     case "withdrawn": return "The question was taken back";
-    case "held": return "Nothing else was shared. They can still put the question to you.";
+    case "held": return "Nothing was shared yet. They can still put the question to you.";
     default: return `${who} gave no answer`;
   }
 }

@@ -108,7 +108,8 @@ class Store:
         self.choices.setdefault(owner, {})[request] = choice
 
     async def create(
-        self, request_id, requester, owner, topics, question, leg=None, origin="", wanted=""
+        self, request_id, requester, owner, topics, question, leg=None, origin="", wanted="",
+        draft="",
     ):
         if request_id in self.requests:
             return self.requests[request_id], False
@@ -116,6 +117,7 @@ class Store:
             request_id, requester, owner, topics, question, "drafting",
             created_at=now(), expires_at=leg.expires_at if leg else now() + OWNER_TIME,
             trace=tracing.origin(), leg=leg.id if leg else "", origin=origin, wanted=wanted,
+            draft=draft,
         )  # fmt: skip
         self.requests[request_id] = made
         return made, True
@@ -154,7 +156,7 @@ class Store:
         found = self.requests.get(request_id)
         if not found or found.owner != owner:
             return None
-        if self.change(request_id, ("pending",), status="drafting", draft="", note=""):
+        if self.change(request_id, ("pending",), status="drafting", note=""):
             return self.requests[request_id]
 
     async def decide(self, owner, request_id, status, answer):
@@ -236,6 +238,8 @@ class PretendBots:
         self.gaps = {}  # whose answer leaves what open
         self.empty = set()  # who only says what they cannot see
         self.looked = {}  # who opened only some of what they may
+        self.doubts, self.only_closed = {}, {}  # who is not sure, or lacks what is not shared
+        self.closed, self.unread = [], []
         self.failed, self.broken, self.told, self.reviewed = {}, {}, [], []
 
     async def connected(self, owner):
@@ -244,14 +248,19 @@ class PretendBots:
     async def useful(self, question, topics):
         return topics
 
-    async def review(self, question, answer, own):
+    async def review(self, question, answer, own, closed=(), unread=()):
         who = answer.split(" says")[0]
         self.checked.append((question, answer))
         self.reviewed.append((who, own))
+        self.closed.append(list(closed))
+        self.unread.append(list(unread))
         found = self.gaps.get(who, "")
         if isinstance(found, Exception):
             raise found
-        return Checked([p.removeprefix("- ") for p in found.splitlines()], who not in self.empty)
+        return Checked(
+            [p.removeprefix("- ") for p in found.splitlines()], who not in self.empty,
+            self.doubts.get(who, []), self.only_closed.get(who, []) if closed else [],
+        )  # fmt: skip
 
     async def problems(self, owner, sources):
         return self.broken.get(EMAIL[owner], [])

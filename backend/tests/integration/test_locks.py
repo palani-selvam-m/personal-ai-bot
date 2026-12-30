@@ -62,6 +62,7 @@ async def fill(database, name):
     await jobs.claim_message(job.id, Person("X", "19:x"), 0, f"{SECRET} message", NOW)
     await jobs.note(job.id, f"{SECRET} progress")
     await jobs.ran(job.id, f"{SECRET} result")
+    await jobs.looked(job.id, NOW, f"{SECRET} told")
     way = [Step(NOW, "returned", ID["eli"], SECRET, text=f"{SECRET} step")]
     await jobs.show(job.id, way)
     assert (await jobs.get([job.id]))[0].steps == way

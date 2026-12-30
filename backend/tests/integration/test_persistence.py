@@ -19,7 +19,16 @@ from assistant.application.ports.requests import Exchange
 from assistant.domain.entities.action import Action, Outcome
 from assistant.domain.entities.answer import Source
 from assistant.domain.entities.conversation import SavedMessage
-from assistant.domain.entities.job import Ask, Colleague, Job, Person, Reminder, Schedule, Watch
+from assistant.domain.entities.job import (
+    Ask,
+    Colleague,
+    Job,
+    Person,
+    Poll,
+    Reminder,
+    Schedule,
+    Watch,
+)
 from assistant.domain.entities.memory import Memory
 from assistant.domain.errors import DomainError
 from assistant.domain.policies.access import RequestType, Sharing
@@ -88,6 +97,7 @@ def with_database(test):
                 "012_chain.sql",
                 "013_talk.sql",
                 "014_timeline.sql",
+                "015_poll.sql",
             ]
             assert await database.migrate() == []
             async with database.system_connection() as db:
@@ -391,6 +401,28 @@ def test_a_job_is_kept_started_once_and_ended_once():
 
 
 @needs_server
+def test_a_regular_check_keeps_what_it_told_and_how_often_it_failed():
+    async def test(database):
+        jobs, theirs = jobs_of(database, "asha"), jobs_of(database, "ravi")
+        poll = Poll("Any wishes?", 0, ["0 9 * * *"], "every day at 9", SOON, "once")
+        (job,) = await jobs.add([Job("Wishes", poll)], None)
+        assert (job.details, job.told, job.misses, job.looked_at) == (poll, "", 0, None)
+        assert not await jobs.looked(job.id, SOON, "too early")
+        await jobs.claim(job)
+        assert [await jobs.missed(job.id) for _ in range(2)] == [1, 2]
+        assert await theirs.missed(job.id) == 0
+        assert not await theirs.looked(job.id, SOON, "x")
+        assert await jobs.looked(job.id, SOON, "Meena: HBD")
+        (kept,) = await jobs.get([job.id])
+        assert (kept.told, kept.misses, kept.looked_at) == ("Meena: HBD", 0, SOON)
+        await jobs.close(job.id, "cancelled")
+        assert not await jobs.looked(job.id, SOON, "x")
+        assert await jobs.missed(job.id) == 0
+
+    with_database(test)
+
+
+@needs_server
 def test_a_message_is_claimed_once_and_only_while_the_job_runs():
     async def test(database):
         jobs = jobs_of(database, "asha")
@@ -549,7 +581,7 @@ def test_questions_between_people():
         assert not await store.save_draft(ids[0], "Late draft", "")
         assert await store.redraft(ID["dev"], ids[0]) is None
         again = await store.redraft(ID["eli"], ids[0])
-        assert (again.status, again.draft, again.question) == ("drafting", "", "Late?")
+        assert (again.status, again.draft, again.question) == ("drafting", "Draft", "Late?")
         assert await store.redraft(ID["eli"], ids[0]) is None  # being written already
         assert await store.save_draft(ids[0], "New draft", "")
         assert not await store.decide(ID["dev"], ids[0], "answered", "x")
@@ -604,5 +636,28 @@ def test_questions_between_people():
         details = Colleague("Eli", "eli", "Late?", ["messages_summary"], datetime.now(UTC))
         (job,) = await jobs.add([Job("Ask Eli", details)], None)
         assert (await jobs.get([job.id]))[0].details == details
+
+    with_database(test)
+
+
+@needs_server
+def test_a_chat_keeps_the_title_its_user_gave_it():
+    async def test(database):
+        asha, ravi = chats_of(database, "asha"), chats_of(database, "ravi")
+        chat = str(uuid.uuid4())
+        await asha.append(chat, [SavedMessage("user", "What is overdue?")])
+        (before,) = await asha.all()
+        await asha.rename(chat, "  Release \n review ")
+        (after,) = await asha.all()
+        assert (after.title, after.updated_at) == ("Release review", before.updated_at)
+        await asha.append(chat, [SavedMessage("user", "And now?")])
+        assert [c.title for c in await asha.all()] == ["Release review"]
+        with pytest.raises(DomainError, match="empty"):
+            await asha.rename(chat, "  ")
+        with pytest.raises(DomainError, match="no longer exists"):
+            await ravi.rename(chat, "Mine")
+        assert [c.title for c in await asha.all()] == ["Release review"]
+        async with database.system_connection() as db:
+            assert "Release" not in await db.fetchval("select title from conversations")
 
     with_database(test)

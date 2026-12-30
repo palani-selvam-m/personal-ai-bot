@@ -20,8 +20,11 @@ function Talk({ item, first, drafting, busy, send }) {
     if (await send(text)) setText("");
   });
   return (
-    <div className="talk" role="group" aria-label="You and your assistant">
-      <small className="muted">You and your assistant. {first} does not see this.</small>
+    <div className="talk" role="group" aria-label="Work out the answer with your assistant">
+      <div>
+        <strong>Work out the answer with your assistant</strong>
+        <small className="muted">Only you see this conversation. {first} gets nothing before you press Send.</small>
+      </div>
       {lines.map((line, i) => (
         <p key={i} className={`said ${line.by}`}>
           <span className="sr-only">{line.by === "owner" ? "You: " : "Your assistant: "}</span>
@@ -125,9 +128,9 @@ export default function Question({ item, run }) {
       <Talk item={item} first={first} drafting={drafting} busy={busy !== ""} send={tell} />
       {item.note && <p className="notice">{item.note}</p>}
       <label className="labelled">
-        Answer to {first} (editable, only this text is shared)
+        Proposed answer to {first} (you can edit it, and only this text is shared)
         <textarea
-          rows={3}
+          rows={text ? 7 : 3}
           value={text}
           disabled={busy !== ""}
           placeholder="Write the answer yourself, or work it out with your assistant above"

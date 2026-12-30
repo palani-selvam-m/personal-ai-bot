@@ -721,7 +721,7 @@ class FakePeople:
         self.asked += questions
         return Asked(
             [
-                Said(name, q.question, reply)
+                Said(name, q.text, reply)
                 for q in questions
                 for name, reply in self._replies.items()
                 if any(name in wanted for wanted in q.names)

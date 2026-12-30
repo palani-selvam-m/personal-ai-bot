@@ -16,6 +16,7 @@ from assistant.domain.entities.job import (
     Colleague,
     Job,
     Person,
+    Poll,
     Reminder,
     Schedule,
     Watch,
@@ -27,9 +28,10 @@ from assistant.domain.policies.jobs import (
     MAX_PEOPLE,
     MAX_REMINDERS,
     check,
+    fitted,
     next_sending_time,
-    spoken_days,
     spoken_time,
+    spoken_timing,
 )
 from assistant.infrastructure.sources.erp_actions import read_state
 from assistant.infrastructure.sources.teams_messages import call
@@ -252,15 +254,19 @@ def watch_tool(erp_tools: list[BaseTool], prepared: list[Job], zone: tzinfo) -> 
     )
 
 
-def weekly_job(question: str, days: list[str], time: str, now: datetime) -> Job:
-    schedule = Schedule(question=question.strip(), days=days, time=time)
-    check(schedule, now)
-    return Job(title=f"Every {spoken_days(schedule.days)} at {time}", details=schedule)
+def regular_job(poll: Poll, topic: str, now: datetime) -> tuple[Job, str]:
+    """The job, and what of the timing had to be changed."""
+    poll, changed = fitted(poll, now)
+    check(poll, now)
+    return Job(title=topic.strip() or "Regular check", details=poll), changed
 
 
 def describe(job: Job) -> str:
     """For the prompt of the one who writes the answer."""
     match job.details:
+        case Poll() as poll:
+            end = f", until {spoken_time(poll.until)}" if poll.until else ""
+            return f"{job.title}, {spoken_timing(poll)}{end}: {poll.question}"
         case Schedule(question=question):
             return f"{job.title}: {question}"
         case Watch() as watch:

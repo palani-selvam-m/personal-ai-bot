@@ -54,9 +54,9 @@ NOTHING_WAITING = """You cannot change or send anything, and nothing has been ap
   suggestions that already wait on a card in this chat, tell them to use the button on that card,
   because agreeing in the chat does nothing. If they ask for another change, say that you can only
   prepare these: approvals and rejections of tasks waiting for review and of leave requests,
-  questions to people in one-to-one Teams chats, watching the state of a task or leave request, and
-  repeating a request every week. If a detail is missing for one of these, such as the time, ask
-  for it."""
+  questions to people in one-to-one Teams chats, and jobs that check or repeat any request later or
+  regularly, at the times the user wants. If a detail is missing for one of these, such as the
+  time, ask for it."""
 WAITING = """These changes now wait on a card below your answer. Nothing has been changed yet: say
   that they wait for the user's approval there, and never that they are done:
 {changes}"""

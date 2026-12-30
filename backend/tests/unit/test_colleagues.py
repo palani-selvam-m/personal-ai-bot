@@ -13,12 +13,12 @@ import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.tools import tool
 
-from assistant.application.ports.requests import BotAnswer, Line, Reply
+from assistant.application.ports.requests import BotAnswer, Checked, Line, Reply
 from assistant.application.use_cases.ask_people import Asked, PeopleQuestion, Said
 from assistant.application.use_cases.manage_jobs import ManageJobs
 from assistant.application.use_cases.run_jobs import RunJobs
 from assistant.config import Settings
-from assistant.domain.entities.answer import Source
+from assistant.domain.entities.answer import Message, Source
 from assistant.domain.entities.identity import SINGLE_USER, Identity
 from assistant.domain.entities.job import Colleague, Job
 from assistant.domain.policies.access import RequestType, Sharing
@@ -75,6 +75,14 @@ def agent(monkeypatch):
     return make
 
 
+@pytest.fixture
+def no_check(monkeypatch):
+    async def review(*_, own):
+        return Checked(["all"], False)
+
+    monkeypatch.setattr(pass_on, "review", review)
+
+
 def people_plan(*names, specialists=()):
     question = {"questions": ["Is the banner approved?"], "names": list(names)}
     return plan(*specialists).model_copy(
@@ -89,7 +97,7 @@ def test_one_colleagues_answer_is_passed_on_unchanged_with_its_card(agent):
     people = PretendPeople(ELI_SAID, jobs=[ELI_JOB])
     made = agent(people, people_plan("Eli"))
     answer = asyncio.run(made.ask("Ask Eli", [], can_ask_people=True))
-    assert people.asked == [[PeopleQuestion("Is the banner approved?", ["Eli"])]]
+    assert people.asked == [[PeopleQuestion("Ask Eli", ["Eli"])]]  # in the user's own words
     assert (answer.text, answer.jobs, answer.warnings) == (
         "Eli says yes.",
         [ELI_JOB],
@@ -109,13 +117,85 @@ def test_only_questions_that_reached_someone_are_shown_as_asked(agent):
     assert [s.detail for s in answer.sources] == ["Is the banner approved?"]
 
 
-def test_every_part_reaches_the_colleague_in_one_question(agent):
-    parts = ["What did Eli work on in December?", " ", " And the low hours on 28 December? " * 9]
-    planned = people_plan("Eli")
-    planned.people[0].questions = parts
+REPORT = "Ask Eli for a short report: 1) Has our credit expired? 2) Who asked for the timesheets?"
+SHORT = "Provide a short report."
+
+
+def report(agent, monkeypatch, checked, *specialists, history=()):
+    """As it happened: the model asked Eli only for "a short report"."""
+    planned = people_plan("Eli", specialists=specialists)
+    planned.people[0].questions = [SHORT, " "]
+    seen = []
+
+    async def review(settings, question, answer, own):
+        seen.append((question, answer, own))
+        if isinstance(checked, Exception):
+            raise checked
+        return checked
+
+    monkeypatch.setattr(pass_on, "review", review)
     people = PretendPeople(ELI_SAID)
-    asyncio.run(agent(people, planned).ask("Ask Eli", [], can_ask_people=True))
-    assert people.asked == [[PeopleQuestion(f"{parts[0]} {parts[2].strip()}", ["Eli"])]]
+    asyncio.run(agent(people, planned).ask(REPORT, list(history), can_ask_people=True))
+    ((question,),) = people.asked
+    return question, seen
+
+
+@pytest.mark.parametrize(
+    "checked",
+    [Checked(["all"], False), Checked([]), ConnectionError("away")],
+    ids=["nothing found", "all found, but the user wants to hear it from Eli", "no check"],
+)
+def test_the_whole_message_goes_to_the_colleague(agent, monkeypatch, checked):
+    question, seen = report(agent, monkeypatch, checked, "communication")
+    assert question == PeopleQuestion(REPORT, ["Eli"])
+    ((asked, found, own),) = seen
+    assert asked == REPORT and "the user's own mailbox" in found and own is False
+
+
+def test_what_the_users_own_sources_told_is_not_asked_again(agent, monkeypatch):
+    checked = Checked(["Who asked for the timesheets?"], True, ["when"])
+    question, _ = report(agent, monkeypatch, checked, "task", "communication")
+    assert question.question == REPORT
+    assert question.wanted == f"- {SHORT}\n- Who asked for the timesheets?\n- when"
+    assert question.text.startswith("Answer only this:") and question.text.endswith(REPORT)
+
+
+def test_without_a_search_of_the_users_own_nothing_is_checked(agent, monkeypatch):
+    question, seen = report(agent, monkeypatch, None)
+    assert question == PeopleQuestion(REPORT, ["Eli"]) and seen == []
+
+
+def test_later_in_a_chat_the_question_says_what_is_meant(agent, monkeypatch):
+    history = [Message("user", "Who is Eli?"), Message("assistant", "A designer.")]
+    question, _ = report(agent, monkeypatch, None, history=history)
+    assert question.question == f"{REPORT}\n\nWhat is meant:\n- {SHORT}"
+
+
+def test_people_asked_for_different_things_get_only_their_own_part(agent):
+    planned = people_plan("Eli")
+    other = planned.people[0].model_copy(update={"questions": ["Late?", "Why?"], "names": ["Dev"]})
+    planned.people.append(other)
+    people = PretendPeople(ELI_SAID)
+    made = agent(people, planned)
+    asyncio.run(made.ask("Ask Eli about the banner, Dev why it is late", [], can_ask_people=True))
+    assert people.asked == [
+        [PeopleQuestion("Is the banner approved?", ["Eli"]), PeopleQuestion("Late? Why?", ["Dev"])]
+    ]
+
+
+def test_a_second_round_still_comes_before_the_colleagues(agent, monkeypatch):
+    order = []
+
+    async def review(settings, question, answer, own):
+        order.append(answer.count("looked up for the user"))
+        return Checked(["x"], False)
+
+    monkeypatch.setattr(pass_on, "review", review)
+    first = people_plan("Eli", specialists=("task",)).model_copy(update={"needs_followup": True})
+    people = PretendPeople(ELI_SAID)
+    made = agent(people, first, plan("communication"))
+    asyncio.run(made.ask(REPORT, [], can_ask_people=True))
+    assert order == [2] and len(people.asked) == 1
 
 
 IN_ELIS = "Find the welcome mail in Eli's inbox"
@@ -125,9 +205,9 @@ IN_ELIS = "Find the welcome mail in Eli's inbox"
     ("task", "mailbox_of", "names", "asked"),
     [
         # As it happened: the user's own mailbox was searched for what was in Eli's.
-        (IN_ELIS, "", ["Eli"], [("Is the banner approved? " + IN_ELIS, ["Eli"])]),
+        (IN_ELIS, "", ["Eli"], [("Did Eli get the mail?", ["Eli"])]),
         ("Did the mail come?", "Eli Thomas", ["Eli"],
-         [("Is the banner approved? Did the mail come?", ["Eli"])]),
+         [("Did Eli get the mail?", ["Eli"])]),
         ("Did the mail come?", "Dev", ["Eli"],
          [("Is the banner approved?", ["Eli"]), ("Did the mail come?", ["Dev"])]),
     ],
@@ -152,19 +232,19 @@ def test_somebody_elses_mailbox_is_never_looked_for_in_the_users_own(
         ("Find Eli's mail in Gmail", ""),
     ],
 )
-def test_the_users_own_mail_about_somebody_is_still_read(agent, task, mailbox_of):
+def test_the_users_own_mail_about_somebody_is_still_read(agent, no_check, task, mailbox_of):
     item = supervise.PlannedLookup(specialist="communication", task=task, mailbox_of=mailbox_of)
     planned = people_plan("Eli").model_copy(update={"assignments": [item]})
     assert supervise.to_their_assistants(planned) == planned
     people = PretendPeople(ELI_SAID)
     asyncio.run(agent(people, planned).ask("What did Eli send me?", [], can_ask_people=True))
-    assert people.asked == [[PeopleQuestion("Is the banner approved?", ["Eli"])]]
+    assert people.asked == [[PeopleQuestion("What did Eli send me?", ["Eli"])]]
     assert f"the user's own mailbox and Teams chats, asked to: {task}" in (
         agent.writer.sent[-1]["content"]
     )
 
 
-def test_colleagues_and_own_records_are_combined(agent):
+def test_colleagues_and_own_records_are_combined(agent, no_check):
     made = agent(PretendPeople(ELI_SAID), people_plan(specialists=("task",)))
     answer = asyncio.run(made.ask("status?", [], can_ask_people=True))
     assert answer.text == "Merged."
@@ -397,14 +477,19 @@ class Models:
 
 def test_the_check_of_an_answer_knows_whose_work_it_is_about(monkeypatch):
     model = Models(
-        {"open": ["- who sent  it", " "], "has_facts": False}, {"open": [], "has_facts": True}, None
+        {"open": ["- who sent  it", " "], "unsure": [], "closed": ["x"], "has_facts": False},
+        {"open": [], "unsure": ["- the date"], "closed": ["the chat"], "has_facts": True},
+        None,
     )
     monkeypatch.setattr(pass_on, "chat_model", lambda _: model)
     check = asyncio.run(pass_on.review(None, "Q", "None found.", own=False))
-    assert (check.open, check.facts) == (["who sent it"], False)
-    assert asyncio.run(pass_on.review(None, "Q", "There is none.", own=True)).open == []
+    assert (check.open, check.facts) == (["who sent it", "x"], False)  # nothing is closed here
+    check = asyncio.run(pass_on.review(None, "Q", "None.", True, ["Teams"], ["mail"]))
+    assert (check.open, check.unsure, check.closed) == ([], ["the date"], ["the chat"])
     others, own = (sent[0]["content"] for sent in model.sent)
     assert "somebody else" in others and "somebody else" not in own
+    assert "not searched: Teams" in own and "could not be read: mail" in own
+    assert "not searched" not in others and "These sources could not" not in others
     with pytest.raises(ValueError):
         asyncio.run(pass_on.review(None, "Q", "A", own=True))
 

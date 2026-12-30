@@ -11,6 +11,7 @@ export const KINDS = {
 
 const NAMES = {
   "follow_up:watch": "Follow-up: watched record",
+  "follow_up:poll": "Follow-up: regular check",
   "follow_up:ask": "Follow-up: replies in Teams",
   "follow_up:colleague": "Follow-up: colleague's answer",
   "follow_up:chain": "Follow-up: question passed along the team",

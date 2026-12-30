@@ -25,7 +25,7 @@ from assistant.domain.entities.job import (
     Watch,
 )
 from assistant.domain.errors import DomainError
-from assistant.domain.policies.jobs import check, next_run, next_sending_time, spoken_days
+from assistant.domain.policies.jobs import check, next_run, next_sending_time
 from assistant.interfaces.http.app import create_app
 from tests.unit.test_app import TUNNEL, empty_settings
 
@@ -101,6 +101,14 @@ class FakeJobs:
 
     async def ran(self, job_id, result):
         self._change(job_id, "running", result=result, unseen=True)
+
+    async def looked(self, job_id, at, told):
+        return self._change(job_id, "running", looked_at=at, told=told, misses=0)
+
+    async def missed(self, job_id):
+        misses = self.kept[job_id].misses + 1
+        self._change(job_id, "running", misses=misses)
+        return misses
 
     async def seen(self, ids):
         self.kept |= {i: replace(self.kept[i], unseen=False) for i in ids}
@@ -629,7 +637,6 @@ def test_sending_hours_and_wording():
     assert next_sending_time(at(9, 19)) == at(11, 9)  # Saturday evening
     assert next_sending_time(at(10, 12)) == at(11, 9)
     assert next_sending_time(at(5, 3)) == at(5, 9)
-    assert spoken_days(["wed", "mon"]) == "Monday and Wednesday"
 
 
 class PreparingAgent:

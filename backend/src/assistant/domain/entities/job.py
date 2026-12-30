@@ -8,6 +8,7 @@ from assistant.domain.entities.timeline import Step
 
 Status = Literal["waiting", "running", "done", "failed", "cancelled", "dismissed", "expired"]
 MessageState = Literal["sending", "sent", "failed", "unknown", "received"]
+Report = Literal["always", "new", "once"]
 Weekday = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
 
@@ -57,6 +58,21 @@ class Schedule:
 
 
 @dataclass(frozen=True)
+class Poll:
+    """Puts any request to the assistant again and again, and tells the user what came of it.
+
+    With neither `every` nor `cron` it is looked at once, at `until`.
+    """
+
+    question: str
+    every: int = 0  # minutes
+    cron: list[str] = field(default_factory=list)  # any of these times, in the user's time zone
+    timing: str = ""  # `cron` in the user's words. Only for showing
+    until: datetime | None = None
+    report: Report = "new"  # each time, only what is new, or the first find, which ends it
+
+
+@dataclass(frozen=True)
 class Colleague:
     """Puts a question to another person, whose assistant drafts an answer for them to send."""
 
@@ -85,9 +101,10 @@ class Chain:
     people: list[Target]
     deadline: datetime
     direct: bool = False
+    wanted: str = ""  # the parts that the asker's own sources left open. Empty: all of it
 
 
-Details = Ask | Watch | Schedule | Colleague | Chain
+Details = Ask | Watch | Schedule | Colleague | Chain | Poll
 
 
 @dataclass(frozen=True)
@@ -123,3 +140,6 @@ class Job:
     next_at: datetime | None = None  # and when it will be again
     trace: str = ""  # of the question it was prepared for
     steps: list[Step] = field(default_factory=list)  # the way of a question along the chart
+    told: str = ""  # what a regular check has told the user so far
+    misses: int = 0  # its checks in a row that failed
+    looked_at: datetime | None = None  # its last check that worked

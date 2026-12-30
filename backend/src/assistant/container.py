@@ -30,6 +30,7 @@ from assistant.infrastructure.a2a.client import A2ANetwork
 from assistant.infrastructure.a2a.passes import Passes
 from assistant.infrastructure.agent.answer_for_others import Bots
 from assistant.infrastructure.agent.graph import LangGraphAgent
+from assistant.infrastructure.agent.news import TellNews
 from assistant.infrastructure.agent.summarise import SummariseReplies
 from assistant.infrastructure.models.chat import embed
 from assistant.infrastructure.models.jev import JevRouter
@@ -332,6 +333,7 @@ def build_assistant(
             ask_people and ask_people.withdraw,
             tracer,
             ask_people and ask_people.pass_on,
+            TellNews(settings),
         ),
     )
 

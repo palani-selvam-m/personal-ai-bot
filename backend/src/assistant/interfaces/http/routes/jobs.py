@@ -5,21 +5,32 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 
-from assistant.domain.entities.job import Job, Schedule
+from assistant.application.use_cases.manage_jobs import Timing
+from assistant.domain.entities.job import Job, Poll, Schedule
 from assistant.domain.entities.timeline import shown
-from assistant.domain.policies.jobs import MAX_IN_ANSWER, MAX_PEOPLE, next_run
+from assistant.domain.policies.jobs import MAX_CRONS, MAX_IN_ANSWER, MAX_PEOPLE, next_run, upcoming
 from assistant.interfaces.http.middleware.access import require_trusted
 from assistant.interfaces.http.middleware.current_user import CurrentUser
 
+SHOWN = 3  # of the next checks
 # require_trusted also refuses requests that another website makes from this computer's browser.
 router = APIRouter(prefix="/jobs", dependencies=[Depends(require_trusted)])
+
+
+class ChosenTiming(BaseModel):
+    every: Annotated[int, Field(ge=0, le=60 * 24 * 14)] = 0  # minutes
+    cron: Annotated[
+        list[Annotated[str, Field(max_length=100)]], Field(max_length=MAX_CRONS)
+    ] = []
+    until: AwareDatetime | None = None
 
 
 class Confirmed(BaseModel):
     chat_ids: Annotated[list[str], Field(max_length=MAX_PEOPLE)] | None = None
     direct: bool = False
+    timing: ChosenTiming | None = None
 
 
 class Seen(BaseModel):
@@ -29,7 +40,15 @@ class Seen(BaseModel):
 def as_dict(job: Job) -> dict:
     data = {**asdict(job), "kind": type(job.details).__name__.lower(), "steps": shown(job.steps)}
     del data["trace"]  # only for the Monitoring & Metrics page
+    del data["told"]  # it is in the chat already
     return data
+
+
+def _upcoming(job: Job, now: datetime) -> list[datetime]:
+    """What the timing of a regular check comes to, before it is started."""
+    if job.status != "waiting" or not isinstance(job.details, Poll):
+        return []
+    return upcoming(job.details, now, SHOWN)
 
 
 def _with_next_run(job: Job, now: datetime) -> Job:
@@ -54,7 +73,14 @@ async def list_jobs(
     link = container.scheduler.link
     return {
         "configured": True,
-        "items": [{**as_dict(_with_next_run(job, now)), "temporal": link(job)} for job in found],
+        "items": [
+            {
+                **as_dict(_with_next_run(job, now)),
+                "temporal": link(job),
+                "upcoming": _upcoming(job, now),
+            }
+            for job in found
+        ],
         "problem": container.scheduler.problem,
     }
 
@@ -62,7 +88,8 @@ async def list_jobs(
 @router.post("/{job_id}/confirm")
 async def confirm(job_id: UUID, body: Confirmed, user: CurrentUser) -> dict:
     manage = user.manage_jobs
-    return as_dict(await manage.confirm(str(job_id), body.chat_ids, body.direct))
+    timing = Timing(**dict(body.timing)) if body.timing else None
+    return as_dict(await manage.confirm(str(job_id), body.chat_ids, body.direct, timing))
 
 
 @router.post("/{job_id}/dismiss")

@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Literal, Protocol
 
 from assistant.domain.entities.leg import Leg
-from assistant.domain.entities.timeline import Step
+from assistant.domain.entities.timeline import Found, Step
 from assistant.domain.policies.access import RequestType, Sharing
 from assistant.domain.policies.team_chart import Chart
 
@@ -90,6 +90,8 @@ class Checked:
 
     open: list[str]  # parts of the question without an answer, each clear on its own
     facts: bool = True
+    unsure: list[str] = field(default_factory=list)  # answered, but not reliably
+    closed: list[str] = field(default_factory=list)  # only what is not shared could tell
 
 
 @dataclass(frozen=True)
@@ -113,6 +115,7 @@ class Reply:
     request_id: str = ""
     open: list[str] = field(default_factory=list)  # parts that this does not answer
     looked: list[RequestType] = field(default_factory=list)  # where the bot really looked
+    found: Found = ""  # what it found there, also when the owner has to check it first
 
 
 class OrgDirectory(Protocol):
@@ -155,9 +158,10 @@ class RequestStore(Protocol):
         leg: Leg | None = None,
         origin: str = "",
         wanted: str = "",
+        draft: str = "",
     ) -> tuple[BotRequest, bool]:
         """An ID that exists already gives that request again, and False. One that belongs to a
-        step waits as long as the whole question does."""
+        step waits as long as the whole question does. `draft`: what was found already."""
 
     async def get(self, request_id: str) -> BotRequest | None: ...
 
@@ -176,7 +180,8 @@ class RequestStore(Protocol):
         this owner, not yet drafting."""
 
     async def redraft(self, owner: str, request_id: str) -> BotRequest | None:
-        """Drops the draft for a new one. None unless it waits for this owner, not yet drafting."""
+        """Has a new draft made. None unless it waits for this owner, not yet drafting. The old one
+        stays until then."""
 
     async def decide(self, owner: str, request_id: str, status: Status, answer: str) -> bool:
         """True once, and only for the owner of a request that still waits."""
@@ -226,9 +231,12 @@ class Responder(Protocol):
     ) -> BotAnswer:
         """`about`: the names of people below the owner, when it is about them."""
 
-    async def review(self, question: str, answer: str, own: bool) -> Checked:
-        """What the answer leaves open. `own`: it is about the owner's own work. Only then does
-        "there is none" settle anything."""
+    async def review(
+        self, question: str, answer: str, own: bool, closed: list[str] = (), unread: list[str] = ()
+    ) -> Checked:
+        """What the answer leaves open or in doubt. `own`: it is about the owner's own work. Only
+        then does "there is none" settle anything. `closed` and `unread`: the sources that are not
+        shared, and those that could not be read."""
 
     async def problems(self, owner: str, sources: set[str]) -> list[str]:
         """What the owner has to repair before these can be read. Only for their own eyes."""

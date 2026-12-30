@@ -17,6 +17,7 @@ from assistant.domain.entities.job import (
     JobMessage,
     MessageState,
     Person,
+    Poll,
     Schedule,
     Watch,
 )
@@ -29,11 +30,13 @@ from assistant.infrastructure.security.knowledge_keys import Cipher, KnowledgeKe
 
 MAX_LISTED = 40
 KINDS = {
-    kind.__name__.lower(): TypeAdapter(kind) for kind in (Ask, Watch, Schedule, Colleague, Chain)
+    kind.__name__.lower(): TypeAdapter(kind)
+    for kind in (Ask, Watch, Schedule, Colleague, Chain, Poll)
 }
 COLUMNS = (
     "id, conversation_id, kind, title, details, status, progress, result, unseen, "
-    "created_at, decided_at, finished_at, checked_at, next_at, trace, steps"
+    "created_at, decided_at, finished_at, checked_at, next_at, trace, steps, "
+    "told, misses, looked_at"
 )
 
 
@@ -167,6 +170,25 @@ class PostgresJobs:
             self._cipher.seal(result),
         )
 
+    async def looked(self, job_id: str, at: datetime, told: str) -> bool:
+        return await self._change(
+            "update jobs set looked_at = $3, told = $4, misses = 0 "
+            "where user_id = $1 and id = $2 and status = 'running'",
+            job_id,
+            at,
+            self._cipher.seal(told),
+        )
+
+    async def missed(self, job_id: str) -> int:
+        async with self._database.connection(self._user_id) as db:
+            misses = await db.fetchval(
+                "update jobs set misses = misses + 1 "
+                "where user_id = $1 and id = $2 and status = 'running' returning misses",
+                self._user_id,
+                UUID(job_id),
+            )
+        return misses or 0
+
     async def seen(self, ids: list[str]) -> None:
         async with self._database.connection(self._user_id) as db:
             await db.execute(
@@ -268,7 +290,7 @@ class PostgresJobRegistry:
 
 def _job(row, cipher: Cipher, messages: Iterable = ()) -> Job:
     values = {k: v for k, v in dict(row).items() if k != "user_id"}
-    for sealed in ("title", "details", "progress", "result"):
+    for sealed in ("title", "details", "progress", "result", "told"):
         values[sealed] = cipher.open(values[sealed])
     values["steps"] = read_steps(cipher.open(values["steps"]))
     values["details"] = KINDS[values.pop("kind")].validate_json(values["details"])

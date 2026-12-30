@@ -22,8 +22,9 @@ Kind = Literal[
     "forwarded",  # the answers from below, unchanged
     "summed",  # one summary of them
     "declined", "expired", "failed", "withdrawn",
-    "held",  # nothing was shared, but the asker may still put it to the user
+    "held",  # nothing was shared yet, but the asker may put it to the user
 ]  # fmt: skip
+Found = Literal["", "all", "part", "none", "unsure"]
 
 
 @dataclass(frozen=True)
@@ -35,7 +36,7 @@ class Step:
     to: str = ""
     to_name: str = ""
     places: list[str] = field(default_factory=list)  # request types: where it really looked
-    found: Literal["", "all", "part", "none"] = ""
+    found: Found = ""
     text: str = ""  # what was answered, or which parts went on
     note: str = ""
 

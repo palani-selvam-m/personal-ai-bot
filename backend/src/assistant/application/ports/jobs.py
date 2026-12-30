@@ -61,11 +61,20 @@ class JobStorePort(Protocol):
         ...
 
     async def checked(self, job_id: str, at: datetime, next_at: datetime) -> None:
-        """Only for showing: what a job does next never depends on it."""
+        """For showing. Only a regular check also goes by it, so that none is made twice."""
         ...
 
     async def ran(self, job_id: str, result: str) -> None:
         """Keeps the latest result of a job that goes on."""
+        ...
+
+    async def looked(self, job_id: str, at: datetime, told: str) -> bool:
+        """A regular check worked. `told` is all that the user knows by now. False if the job
+        was stopped meanwhile."""
+        ...
+
+    async def missed(self, job_id: str) -> int:
+        """A regular check failed. Returns how many did in a row."""
         ...
 
     async def seen(self, ids: list[str]) -> None: ...
@@ -125,6 +134,12 @@ class MessengerPort(Protocol):
 
 class RecordPort(Protocol):
     async def state(self, watch: Watch) -> RecordState: ...
+
+
+class NewsPort(Protocol):
+    async def __call__(self, request: str, told: str, found: str) -> str:
+        """What of `found` the user asked for and does not know yet, or "" if there is nothing."""
+        ...
 
 
 class SummaryPort(Protocol):

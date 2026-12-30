@@ -97,7 +97,9 @@ latest tables (run the `migrate` command again after an update).
 ## Requests between people
 
 Ask, for example: "Is the banner approved, and is the client portal late?" Your assistant finds the
-right people below you, has their assistants asked, and combines what they say into one answer.
+right people below you, has their assistants asked, and combines what they say into one answer. They
+get your message as you wrote it, so write nothing in it that is not meant for them. If your own
+sources answer a part of it, only what is still missing is asked.
 
 Questions go **one step at a time** along the team chart. If you ask about someone who works for one
 of your leads, a card lets you choose, and nobody is asked before that:
@@ -111,16 +113,20 @@ Either way the person's own sharing choices apply. An open question closes after
 result names everyone who did not answer.
 
 "I cannot see it" never counts as an answer. An assistant that cannot tell asks on: the people below,
-or, where nobody is below, its own user. That person gets a card in the Action Center with what is
-still open, and works the answer out with their assistant: say what you know, or where to look. The
-person asking sees only what is sent with **Send reply**, never that conversation.
+or, where nobody is below, its own user:
+- **Complete and certain:** the answer goes back at once.
+- **Incomplete or not certain:** nothing is sent yet. Its user gets a card in the Action Center and works
+  the answer out with their assistant: say what you know, or where to look. What was found already waits
+  there as the proposed answer. The person asking sees only what is sent with **Send reply**, never that
+  conversation, and nothing at all after **Decline** or when the three days are over.
+- **Only a source set to Never could tell:** the reply says that it is not shared. No card comes for that.
 
 This needs the team chart above. Someone can be asked once they are on it and have signed in.
 
 - **Each person chooses what their assistant may tell**, in the **Action Center**, under Privacy
   boundaries: Always share, Ask me each time, or Never. ERP tasks and projects start on Always share, Teams and mail on Ask me. Tell people
   before they join that those above them see their tasks without a question first.
-- **Ask me**, and whatever their assistant could not tell: you get a card with an Ask button. The
+- **Ask me**, and whatever their assistant could not tell for certain: you get a card with an Ask button. The
   other person sees the question and a draft, changes it if they like, and presses Send or Decline.
   The reply comes to your chat. Without one, the question ends after 3 days. Whoever sets everything
   to Never is not asked.
@@ -192,7 +198,8 @@ person's ID in `app_users`. They are encrypted on this computer before they are 
 
 Then teach the assistant in the chat: "Pending Review doesn't count as overdue", or explain a whole
 procedure step by step. It shows what it saved, with Undo and Edit. On **Memory & Rules** you can
-add, change or forget each item, or switch it off for a while. Chats are deleted 30 days after
+add, change or forget each item, or switch it off for a while. The pencil next to a chat
+gives it a title of your own. Chats are deleted 30 days after
 their last message, the next time the app is used. Teaching, the Memory & Rules page and saved chats work
 only on the computer running the app. Free Supabase projects pause after about a week without use.
 The app cannot use your connections then, until you resume the project.
@@ -222,13 +229,19 @@ These need `DATABASE_URL` (after an update, run the `migrate` command again). As
   reminds only those who have not replied, and tells you who said what.
 - "Tell me when TASK-2026-00123 moves to Pending Review", or "tell me on Friday at 5 if it still
   isn't finished". This works for tasks and leave requests.
-- "Every Monday at 10, review last Saturday's utilization." It runs each week, and can prepare
-  approvals, which still wait for you.
+- "Check the project group in Teams until tonight and tell me whenever the release is mentioned",
+  "every 40 minutes, see whether the client has mailed, and stop once they have", or "every Monday at
+  10, review last Saturday's utilization". Any request works, with whatever you have connected, at any
+  times: at least 15 minutes apart and for at most 14 days, or without an end if it is once a day
+  or less. The card shows the next times, and you can change them before you start it. You hear
+  only what is new, unless you want a report each time; such a report can also prepare approvals,
+  which still wait for you. If a source cannot be read three times in a row, you are told.
 
 Good to know:
 
 - Everything runs only while this computer and the app are on. It catches up at the next start; a
-  weekly run missed by more than 12 hours is left out.
+  check at a fixed time that was missed by more than 12 hours is left out.
+- Each regular check is an AI request of its own, of about 3 to 6 calls.
 - **In Progress** shows everything that is running, what it waits for, when it is checked next and its
   result. You can stop it there. **View in Temporal** opens the timer behind it, only for
   looking. Everyone who is signed in can see everyone's timers there, but only as IDs and times.

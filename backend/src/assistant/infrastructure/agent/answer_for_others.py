@@ -22,22 +22,31 @@ from assistant.infrastructure.agent.sources import kind_of
 from assistant.infrastructure.models.jev import JevRouter
 from assistant.infrastructure.sources.mcp import McpSources
 
+WORDING = """The question is in {asker}'s own words: "I", "we" and "our" in it are {asker} and the
+company. "Ask {first}" or "check with {first}" in it means that you are the one to answer. What
+{asker} wants from their own mail or tasks is not for you."""
+
 QUESTION = """{asker}, a colleague, asks about the work of {owner}, whose assistant you are. The
 user in your instructions is {owner}. Answer {asker} directly, about {owner} in the third person.
 Only answer the question, and leave out anything private or unrelated that you come across. Do not
 offer to do anything. If the question has several parts, answer each of them. If you cannot tell
 one from your sources, say so for that part. A record you may not read is no sign that there is
 none: say that you cannot see it.
+{wording}
 
 The question: {question}"""
 
 ABOUT_TEAM = """{asker}, a colleague, asks about {people}, who work for {owner}, whose assistant you
 are. The user in your instructions is {owner}. Answer {asker} directly, about {people} in the third
-person, from what {owner} can see of their work. Look up the records of {people}, not those of
-{owner}. Only answer the question, and leave out anything private or unrelated that you come across.
-Do not offer to do anything. If the question has several parts, answer each of them. If you cannot
+person, from what {owner} can see. In the ERP, look up the records of {people}, not those of
+{owner}. Look for every point of the question in all your sources, also in the mail and chats of
+{owner}: whatever answers a point counts, whoever received it. If it came to {owner}, say so, and
+never call it the mail of {people}. Only answer the question, and leave out anything private or
+unrelated that you come across. Do not offer to do anything. If the question has several parts,
+answer each of them. If you cannot
 tell one from your sources, say so for that part: they are then asked themselves. A record you may
 not read is no sign that there is none: say that you cannot see it.
+{wording}
 
 The question: {question}"""
 
@@ -225,7 +234,11 @@ class Bots:
     ) -> BotAnswer:
         wording = ABOUT_TEAM if about else QUESTION
         people = " and ".join(about)
-        text = wording.format(asker=asker, owner=name, question=question, people=people)
+        first = (people if about else name).split()[0]
+        text = wording.format(
+            asker=asker, owner=name, question=question, people=people,
+            wording=WORDING.format(asker=asker, first=first),
+        )  # fmt: skip
         return await self._read(owner, text, sources)
 
     async def _read(self, owner: str, text: str, sources: set[str]) -> BotAnswer:
@@ -246,8 +259,10 @@ class Bots:
         looked = {kind for name in answer.tools_used if (kind := kind_of(name))} | {*answer.failed}
         return BotAnswer(answer.text, warnings, answer.failed, sorted(looked))
 
-    async def review(self, question: str, answer: str, own: bool) -> Checked:
-        return await pass_on.review(self._settings, question, answer, own)
+    async def review(
+        self, question: str, answer: str, own: bool, closed: list[str] = (), unread: list[str] = ()
+    ) -> Checked:
+        return await pass_on.review(self._settings, question, answer, own, closed, unread)
 
     async def problems(self, owner: str, sources: set[str]) -> list[str]:
         return await asyncio.to_thread(self._problems, owner, sources)

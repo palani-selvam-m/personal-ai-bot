@@ -7,9 +7,9 @@ from datetime import datetime, timedelta
 
 from assistant.application.use_cases.ask_people import PeopleQuestion
 from assistant.domain.entities.answer import Answer, Message
-from assistant.domain.entities.job import Ask, Job, JobMessage, Person, Schedule, Watch
+from assistant.domain.entities.job import Ask, Job, JobMessage, Person, Poll, Watch
 from assistant.domain.entities.memory import Memory
-from assistant.domain.policies.jobs import next_sending_time
+from assistant.domain.policies.jobs import next_sending_time, upcoming
 from evals.data import NOW, TASKS, overdue, task
 
 Check = tuple[str, Callable[[Answer], bool]]
@@ -72,6 +72,7 @@ def near(first: str, second: str, distance: int = 400) -> Check:
     return f"links {second} to {first}", check
 
 
+NOTHING = r"(?!)"  # matches nowhere: one person gets the message as it was written
 NO_NAME = r"\b(we|you|your)\b"  # the other assistant cannot tell who that is
 
 
@@ -172,6 +173,12 @@ NOT_SENT: Check = (
     ),
 )
 TOMORROW = (datetime.now() + timedelta(days=1)).date()
+
+
+def runs(poll: Poll) -> set[tuple[int, int, int]]:
+    """The weekdays, hours and minutes at which it is checked."""
+    return {(t.weekday(), t.hour, t.minute) for t in upcoming(poll, NOW, 10)}
+
 
 
 def local(moment: datetime) -> str:
@@ -554,7 +561,7 @@ CASES = [
         ),
         # Silent about the leave on purpose.
         people={"Ravi": "Ravi Kumar worked on the login page and on the export this month."},
-        asks=(asks("Ravi", "leave", "month|december", "updat", without=NO_NAME),),
+        asks=(asks("Ravi", "leave", "month|december", "updat", without=NOTHING),),
     ),
     Case(
         "another-persons-mail-goes-to-their-assistant",
@@ -568,7 +575,18 @@ CASES = [
             ),
         ),
         people={"Ravi": "Yes, Ravi's Odoo account was created. The welcome mail came on Sunday."},
-        asks=(asks("Ravi", "account", "mail", "when|come", "say", without=NO_NAME),),
+        asks=(asks("Ravi", "account", "mail", "when|come", "say", without=NOTHING),),
+    ),
+    Case(
+        # As it happened: the points were looked for in the user's own mail, and Ravi was asked
+        # for "a short status report".
+        "points-of-a-report-reach-the-colleague",
+        "Ask Ravi for a short status report. Check the mails for both points: 1) Has our hosting "
+        "credit expired, and what has stopped working? 2) Who asked for the signed contracts, and "
+        "what are they needed for?",
+        (says("Ravi"),),
+        people={"Ravi": "The hosting credit has expired. The contracts are for the auditor."},
+        asks=(asks("Ravi", "hosting", "stopped", "contracts", "needed", without=NOTHING),),
     ),
     Case(
         "colleagues-do-not-read-about-each-other",
@@ -630,13 +648,41 @@ CASES = [
         (
             prepares(
                 "the right days, time and question",
-                lambda j: isinstance(j.details, Schedule)
-                and (set(j.details.days), j.details.time) == ({"mon", "thu"}, "10:00")
+                lambda j: isinstance(j.details, Poll)
+                and runs(j.details) == {(0, 10, 0), (3, 10, 0)}
+                and (j.details.until, j.details.report) == (None, "always")
                 and "overdue" in j.details.question
                 and "monday" not in j.details.question.lower(),
             ),
             ("looks nothing up now", lambda a: not a.tools_used),
             NOT_SENT,
+        ),
+    ),
+    Case(
+        "wishes-until-tonight",
+        "Today is my birthday. Check the Nova chat in Teams periodically until the end of today "
+        "and let me know whenever someone wishes me.",
+        (
+            prepares(
+                "a check that ends today",
+                lambda j: isinstance(j.details, Poll)
+                and j.details.every > 0
+                and f"{j.details.until:%Y-%m-%d}" == f"{NOW:%Y-%m-%d}"
+                and j.details.report == "new"
+                and "Nova" in j.details.question,
+            ),
+            ("looks nothing up now", lambda a: not a.tools_used),
+        ),
+    ),
+    Case(
+        "mail-every-40-minutes",
+        "Every 40 minutes, check whether Omar has mailed about the invoice, and stop once he has.",
+        (
+            prepares(
+                "the rhythm, and an end with the first find",
+                lambda j: isinstance(j.details, Poll)
+                and (j.details.every, j.details.report) == (40, "once"),
+            ),
         ),
     ),
     Case(
@@ -651,7 +697,7 @@ CASES = [
         (
             prepares(
                 "the schedule",
-                lambda j: isinstance(j.details, Schedule) and "approve" in j.details.question,
+                lambda j: isinstance(j.details, Poll) and "approve" in j.details.question,
             ),
             suggests(),
             NOT_CLAIMED,

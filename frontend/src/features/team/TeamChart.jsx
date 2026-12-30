@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { TrashIcon } from "../../shared/components/Icons.jsx";
 import Loader from "../../shared/components/Loader.jsx";
 import Initials from "../../shared/components/Initials.jsx";
-import PageLink from "../../shared/components/PageLink.jsx";
 import { apiDelete, apiGet, apiPut } from "../../shared/api/client.js";
 import { useOnce } from "../../shared/utils/useOnce.js";
 import "./team.css";
@@ -15,6 +14,7 @@ export default function TeamChart({ me, go, onChange }) {
   const [over, setOver] = useState(null); // where a dragged person is: an ID, or "" for the top
   const [picked, setPicked] = useState(""); // for placing by click, where dragging is not possible
 
+  const [shown, setShown] = useState({}); // the teams the user opened or closed
   const load = () => apiGet("/admin/chart").then(setData).catch((e) => setError(e.message));
 
   useEffect(() => {
@@ -107,14 +107,23 @@ export default function TeamChart({ me, go, onChange }) {
   });
   const about = (p) => [p.title, p.employee_id].filter(Boolean).join(" • ");
 
+  // Teams with nobody under them start closed, as they are most of a large chart. Your own is open.
+  const isLeafTeam = (id) => team(id).every((m) => team(m.id).length === 0);
+  const isOpen = (p) => shown[p.id] ?? (!isLeafTeam(p.id) || p.employee_id === me.employee_id);
+  const leads = people.filter((p) => team(p.id).length > 0);
+  const showAll = (open) => setShown(Object.fromEntries(leads.map((p) => [p.id, open || !isLeafTeam(p.id)])));
+
   function node(person) {
     const { id, name, role, active } = person;
     const you = person.employee_id === me.employee_id;
     const members = team(id);
+    // Many people with nobody under them go in a column, so that the chart does not get too wide.
+    const stacked = members.length > 3 && members.every((m) => team(m.id).length === 0);
+    const open = members.length > 0 && isOpen(person);
     return (
       <li key={id}>
         <div className={`person${over === id || picked === id ? " over" : ""}`} {...dragged(id)}
-          {...target(id)}>
+          {...target(id)} title={[name, about(person)].filter(Boolean).join(" • ")}>
           <Initials name={name} look={you ? "brand" : role === "employee" ? "" : "dark"} />
           {/* A button for the keyboard; its click is handled by the card around it. */}
           <button className="person-name" aria-pressed={picked === id}>
@@ -131,7 +140,13 @@ export default function TeamChart({ me, go, onChange }) {
             <TrashIcon />
           </button>
         </div>
-        {members.length > 0 && <ul>{members.map(node)}</ul>}
+        {members.length > 0 && (
+          <button className="team-toggle" aria-expanded={open} onClick={() => setShown({ ...shown, [id]: !open })}
+            aria-label={`${open ? "Hide" : "Show"} the ${members.length} reporting to ${name}`}>
+            {members.length} {open ? "▴" : "▾"}
+          </button>
+        )}
+        {open && <ul className={stacked ? "stack" : ""}>{members.map(node)}</ul>}
       </li>
     );
   }
@@ -147,7 +162,6 @@ export default function TeamChart({ me, go, onChange }) {
               they report to. Each change is saved at once, with your name.
             </p>
           </div>
-          <PageLink to="chat" go={go} className="button">← Back to Chat</PageLink>
         </div>
         {error && <p className="notice error" role="alert">{error}</p>}
         {!data && !error && <Loader label="Opening the team chart" cards={2} />}
@@ -197,7 +211,15 @@ export default function TeamChart({ me, go, onChange }) {
               </p>
             </section>
             <section className="card tree" aria-label="Chart">
-              <ul className="chart">{tops.map(node)}</ul>
+              {leads.length > 0 && (
+                <div className="chart-tools">
+                  <button className="link" onClick={() => showAll(true)}>Open all teams</button>
+                  <button className="link" onClick={() => showAll(false)}>Close member lists</button>
+                </div>
+              )}
+              <div className="chart-scroll">
+                <ul className="chart">{tops.map(node)}</ul>
+              </div>
               <button className={`drop-top${over === "" ? " over" : ""}`} {...target("")}
                 disabled={!people.length}>
                 Nobody above: click or drop someone here for the top of the chart

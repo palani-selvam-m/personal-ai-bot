@@ -238,9 +238,12 @@ export const TeamIcon = () => (
   </Line>
 );
 
+// A brain: what the assistant remembers.
 export const MemoryIcon = () => (
   <Line>
-    <path d="M6 3h12v18l-6-4-6 4Z" />
+    <path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z" />
+    <path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z" />
+    <path d="M15 13a4.500 4.500 0 0 1-3-4 4.500 4.500 0 0 1-3 4" />
   </Line>
 );
 
@@ -312,5 +315,18 @@ export const MinusIcon = () => (
 export const SquareIcon = () => (
   <Line>
     <rect x="6" y="6" width="12" height="12" rx="2" />
+  </Line>
+);
+
+export const SunIcon = () => (
+  <Line>
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" />
+  </Line>
+);
+
+export const MoonIcon = () => (
+  <Line>
+    <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" />
   </Line>
 );

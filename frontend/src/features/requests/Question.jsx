@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { desktop } from "../../shared/utils/desktop.js";
 import { apiPost } from "../../shared/api/client.js";
 import Button from "../../shared/components/Button.jsx";
 import { RetryIcon } from "../../shared/components/Icons.jsx";
@@ -65,7 +66,8 @@ export default function Question({ item, run }) {
   async function decide(send) {
     setBusy(send ? "send" : "decline");
     await run(
-      () => apiPost(`/requests/${item.id}`, { send, text: send ? text : "" }),
+      () => apiPost(`/requests/${item.id}`, { send, text: send ? text : "" })
+        .then(() => send && desktop?.report({ mood: "sent" })),
       send ? `Your reply was sent to ${item.from}.` : `You declined the question from ${item.from}.`,
     );
     setBusy("");

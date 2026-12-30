@@ -14,7 +14,6 @@
   color: #d8d5d3; font-size: 0.77rem; min-height: 26px; }
 .themes button:hover { background: rgb(255 255 255 / 12%); }
 .themes button[aria-pressed="true"] { background: #fff; color: #181311; }
-.themes i { width: 8px; height: 8px; border-radius: 50%; }
 
 .shell { display: grid; grid-template-columns: 0 minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-height: 0;
   transition: grid-template-columns 0.2s ease; }
@@ -85,8 +84,6 @@
   background: var(--bg-elevated); border-bottom: 1px solid var(--border-subtle); }
 .topbar .where { min-width: 0; display: flex; align-items: baseline; gap: 0.6rem; white-space: nowrap; margin-left: 0.2rem; }
 .topbar .where strong { font-size: 0.95rem; overflow: hidden; text-overflow: ellipsis; }
-.topbar .where small { color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; }
-.topbar .where small::before { content: "•"; margin-right: 0.6rem; color: var(--text-muted); }
 .pill { display: inline-flex; align-items: center; gap: 0.45rem; height: 27px; padding: 0 0.65rem; border-radius: 9px;
   font-size: 0.8rem; font-weight: 550; text-decoration: none; white-space: nowrap; color: var(--text-secondary);
   background: var(--bg-subtle); border: 1px solid var(--border-subtle); }
@@ -96,11 +93,10 @@
 .pill .count { min-width: 17px; height: 17px; }
 .page-chat { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
-@media (max-width: 1080px) { .topbar .where small { display: none; } }
 @media (max-width: 760px) {
   .brandbar { padding: 0 0.75rem; }
+  .brandbar .workspace-name { display: none; }
   .themes button { padding: 0 0.6rem; }
-  .themes button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .shell, .shell.open { grid-template-columns: minmax(0, 1fr); }
   .workspace { grid-column: 1; }
   .rail { position: fixed; inset: 48px auto 0 0; z-index: 20; transform: translateX(-100%);

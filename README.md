@@ -22,7 +22,7 @@ It changes nothing by itself: it can prepare ERP approvals, Teams questions and 
 4. Open http://localhost:5173.
 
 The pages are Chat, Action Center (`/actions`), In Progress (`/progress`), Memory & Rules (`/memory`), Connections (`/connections`)
-and, with sign-in on, Team Chart (`/team`). Pick one of three themes at the top. `COMPANY_NAME` in `.env` puts your company's name
+and, with sign-in on, Team Chart (`/team`). Pick the light or dark theme at the top. `COMPANY_NAME` in `.env` puts your company's name
 on the pages. After updating the app, run the `migrate` command below before you restart the backend.
 
 ## Sign in (off by default)

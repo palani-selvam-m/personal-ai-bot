@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { desktop } from "../../shared/utils/desktop.js";
 import { apiPost } from "../../shared/api/client.js";
 import Button from "../../shared/components/Button.jsx";
 import Initials from "../../shared/components/Initials.jsx";
@@ -14,7 +15,10 @@ export default function Notice({ item, run }) {
 
   async function send(what, text) {
     setBusy(what);
-    await run(() => apiPost(`/requests/${item.id}`, { send: true, text }), `${item.from} was told: ${text}`);
+    await run(async () => {
+      await apiPost(`/requests/${item.id}`, { send: true, text });
+      desktop?.report({ mood: "sent" });
+    }, `${item.from} was told: ${text}`);
     setBusy("");
   }
 

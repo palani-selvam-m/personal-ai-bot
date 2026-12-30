@@ -8,7 +8,9 @@ html.robot-page, .robot-page body { background: transparent; overflow: hidden; u
 .floating { position: relative; }
 .floating-robot, .floating-robot:hover { display: block; padding: 0; border: 0; border-radius: 40px; background: none;
   cursor: grab; touch-action: none; }
-.floating-robot:active { cursor: grabbing; }
+.floating-robot:active, html.carrying, html.carrying * { cursor: grabbing; }
+html.carrying .floating-robot, html.carrying .floating-robot * { cursor: grabbing; }
+.floating-buttons { z-index: 1; }
 .floating-buttons { position: absolute; top: 4%; left: -4px; display: flex; flex-direction: column; gap: 4px; }
 .floating-buttons button { width: 26px; height: 26px; padding: 0; border-radius: 50%; box-shadow: var(--shadow); }
 .floating-robot > svg:not(.line-icon) { display: block; width: calc(144px * var(--scale)); height: calc(152px * var(--scale));

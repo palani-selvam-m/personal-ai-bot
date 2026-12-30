@@ -136,7 +136,6 @@ export default function ActionCenter({ go, actions, version, onAction, jobs, req
             <h1>Action Center &amp; Requests</h1>
             <p>Everything waiting for your explicit confirmation: ERP changes, colleague questions and follow-ups to start.</p>
           </div>
-          <PageLink to="chat" go={go} className="button">← Back to Chat</PageLink>
         </div>
         <Tabs label="Show" value={tab} onChange={setTab} items={[
           ["all", `All Waiting (${all})`],

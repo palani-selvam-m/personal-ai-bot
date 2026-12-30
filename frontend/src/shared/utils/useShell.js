@@ -4,14 +4,13 @@ import { readPreference, savePreference } from "./preferences.js";
 const NARROW = "(max-width: 760px)";
 
 export const THEMES = {
-  warm: { name: "Warm Light", dot: "#c83e18" },
-  obsidian: { name: "Obsidian Dark", dot: "#f25c33" },
-  slate: { name: "Crisp Slate", dot: "#47546e" },
+  light: { name: "Light theme" },
+  dark: { name: "Dark theme" },
 };
 
 // index.html sets the first theme, before the page is drawn.
 export function useTheme() {
-  const [theme, setTheme] = useState(document.documentElement.dataset.theme || "warm");
+  const [theme, setTheme] = useState(document.documentElement.dataset.theme || "light");
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -21,7 +20,7 @@ export function useTheme() {
   useEffect(() => {
     const dark = window.matchMedia("(prefers-color-scheme: dark)");
     const follow = () => {
-      if (!readPreference("theme")) setTheme(dark.matches ? "obsidian" : "warm");
+      if (!readPreference("theme")) setTheme(dark.matches ? "dark" : "light");
     };
     dark.addEventListener("change", follow);
     return () => dark.removeEventListener("change", follow);

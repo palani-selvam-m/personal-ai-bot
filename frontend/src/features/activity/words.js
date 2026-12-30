@@ -34,6 +34,7 @@ const STEPS = {
   "stage:save": "Save",
   "agent:task": "Task specialist",
   "agent:communication": "Communication specialist",
+  "agent:autobot": "Autobot specialist",
   "ai:chat": "AI call",
   "ai:embeddings": "AI call: search memory",
   "ai:decide": "AI call: decide",
@@ -45,7 +46,7 @@ const STEPS = {
 
 const EVENTS = { sign_in: "Signed in", sign_out: "Signed out", connect: "Connected", disconnect: "Disconnected" };
 const FAILED = { sign_in: "Sign-in failed", connect: "Connecting failed" };
-const SOURCES = { erp: "ERP", teams: "Teams", gmail: "Gmail", outlook: "Outlook", google: "Google", microsoft: "Microsoft" };
+const SOURCES = { erp: "ERP", teams: "Teams", gmail: "Gmail", outlook: "Outlook", google: "Google", microsoft: "Microsoft", autobot: "Autobot" };
 
 export const STATUS = {
   done: "Done",
@@ -71,7 +72,7 @@ const ERRORS = {
 export const why = (error) => ERRORS[error] || error;
 
 const source = (name) => name.replace(/^\w+/, (word) => SOURCES[word] || word);
-export const plain = (name) => name.replace(/^(teams|gmail|outlook)_/, (all, from) => `${SOURCES[from]}: `).replaceAll("_", " ");
+export const plain = (name) => name.replace(/^(teams|gmail|outlook|autobot)_/, (all, from) => `${SOURCES[from]}: `).replaceAll("_", " ");
 export const traceName = (t) => NAMES[`${t.kind}:${t.name}`] || KINDS[t.kind] || eventName(t);
 export const eventName = (t) =>
   `${(t.status === "failed" && FAILED[t.kind]) || EVENTS[t.kind] || t.kind}${t.name === "app" ? "" : `: ${source(t.name)}`}`;

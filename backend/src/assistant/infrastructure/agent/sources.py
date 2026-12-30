@@ -14,7 +14,7 @@ def kind_of(tool_name: str) -> str:
     if tool_name.startswith("suggest_"):
         return ""
     prefix = tool_name.split("_")[0]
-    return prefix if prefix in ("gmail", "outlook", "teams") else "erp"
+    return prefix if prefix in ("gmail", "outlook", "teams", "autobot") else "erp"
 
 
 def collect(messages: list, erp_url: str) -> list[Source]:

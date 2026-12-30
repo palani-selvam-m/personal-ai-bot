@@ -10,7 +10,7 @@ from assistant.domain.entities.job import Job, Schedule
 from assistant.domain.entities.trace import Step, Trace
 from assistant.domain.policies.access import RequestType
 from assistant.infrastructure.persistence.requests import PostgresRequests
-from assistant.infrastructure.persistence.traces import PAGE, PostgresTraces
+from assistant.infrastructure.persistence.traces import GROUPS, PAGE, SORTS, PostgresTraces
 from tests.integration.test_persistence import ID, KEYS, jobs_of, needs_server, with_database
 
 A, B = ID["asha"], ID["ravi"]
@@ -165,5 +165,40 @@ def test_jobs_and_questions_remember_what_they_began_with():
         (job,) = await jobs_of(database, "asha").recent()
         kept = await PostgresRequests(database, KEYS).get(request)
         assert job.trace == kept.trace == asked.id
+
+    with_database(test)
+
+
+@needs_server
+def test_use_is_added_up_in_any_way():
+    async def test(database):
+        traces = PostgresTraces(database)
+        chat, other = str(uuid.uuid4()), str(uuid.uuid4())
+        used = {"ai_calls": 1, "input_tokens": 100, "output_tokens": 10}
+        first = trace(conversation_id=chat, **used)
+        later = trace(kind="chain", cause=first.id, **used)  # work that the chat led to
+        bad = trace(conversation_id=other, user_id=B, status="failed", error="TimeoutError")
+        await traces.save([(first, [call(first), call(first, kind="tool", name="get_list")]),
+                           (later, [call(later)]), (bad, []),
+                           (trace(conversation_id=chat, status="running", **used), []),
+                           (trace(kind="sign_in"), [])])  # fmt: skip
+
+        async def use(*by, sort="tokens", **only):
+            return await traces.usage(7, "Asia/Kolkata", by, sort, **only)
+
+        (total,) = await use()
+        assert (total["count"], total["questions"], total["failures"]) == (3, 2, 1)
+        (this,) = await use(chat=chat)
+        assert (this["count"], this["input_tokens"], this["output_tokens"]) == (2, 200, 20)
+        assert [str(r["chat"]) for r in await use("chat")] == [chat, other]
+        assert (await use(person=B))[0]["count"] == 1
+        assert [r["error"] for r in await use("error", failed=True)] == ["TimeoutError"]
+        (model,) = await use("model", chat=chat)
+        assert (model["model"], model["count"], model["input_tokens"]) == ("m", 2, 200)
+        assert [(r["tool"], r["count"]) for r in await use("tool")] == [("get_list", 1)]
+        for by in GROUPS:
+            for sort in SORTS:
+                assert await use(by, "day" if by != "day" else "person", sort=sort)
+        assert (await traces.usage(7, "UTC", chat=str(uuid.uuid4())))[0]["count"] == 0
 
     with_database(test)

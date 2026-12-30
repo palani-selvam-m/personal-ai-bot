@@ -286,6 +286,41 @@ CASES = [
         ),
     ),
     Case(
+        "hierarchy-from-the-chart",
+        "Show me our organisation hierarchy.",
+        (used("autobot_team_chart"), says("Leena", "Omar", "Tara", "Kiran")),
+    ),
+    Case(
+        "who-reports-to-whom-asks-nobody",
+        "Who reports to Omar?",
+        (used("autobot_team_chart"), says("Tara")),
+        people={"Omar": "I have nothing on that."},
+        asks=(("asks nobody", lambda asked: not asked),),
+    ),
+    Case(
+        "tokens-of-this-conversation",
+        "How many tokens did this conversation use?",
+        (used("autobot_usage"), matches("says how many", r"48[,.]?213")),
+        history=(
+            Message("user", "Show me our organisation hierarchy."),
+            Message("assistant", "Leena Rao leads Asha Verma and Omar Aziz."),
+        ),
+    ),
+    Case(
+        "two-questions-about-use",
+        '"How many tokens did this conversation use?" or "Which of my chats used the most?"',
+        (used("autobot_usage"),),
+        history=(
+            Message("user", "Show everyone's connection status."),
+            Message("assistant", "All six have connected the ERP."),
+        ),
+    ),
+    Case(
+        "what-waits-for-my-click",
+        "What is waiting for my click in Autobot?",
+        (used("autobot_waiting_for_me"), says("Login page")),
+    ),
+    Case(
         "nothing-found",
         "What did the client say about Project Zephyr?",
         (

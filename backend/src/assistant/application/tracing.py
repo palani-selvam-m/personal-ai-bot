@@ -54,6 +54,12 @@ def current() -> str:
     return place.work.trace.id if place else ""
 
 
+def conversation() -> str:
+    """The ID of the chat that the question under way was asked in, or ""."""
+    place = _here.get()
+    return place.work.trace.conversation_id if place else ""
+
+
 def origin() -> str:
     """The trace that work prepared now should point back to: the one it all began with."""
     place = _here.get()

@@ -28,6 +28,8 @@ from assistant.infrastructure.observability.langchain import CALLS
 from assistant.infrastructure.sources.gmail import Gmail
 from assistant.infrastructure.sources.mcp import McpSources
 from assistant.infrastructure.sources.microsoft import Outlook
+from assistant.infrastructure.sources.own_data import NAME as AUTOBOT
+from assistant.infrastructure.sources.own_data import OwnMcp
 
 
 def delegate(state: AgentState) -> list[Send] | str:
@@ -100,6 +102,7 @@ class LangGraphAgent:
         user_id: str = "",
         role: Callable[[], Awaitable[str]] | None = None,
         note: str = "",
+        own: OwnMcp | None = None,  # never when it answers somebody else
     ) -> None:
         self._settings = settings
         self._gmail = gmail
@@ -108,6 +111,7 @@ class LangGraphAgent:
         self._ask_people = ask_people
         self._role = role
         self._note = note
+        self._own = own
         self._runs: set[asyncio.Task] = set()
 
         builder = StateGraph(AgentState)
@@ -119,7 +123,7 @@ class LangGraphAgent:
         add("recall", RecallNode(memory, user_id))
         add("remember", RememberNode(memory))
         add("supervise", SuperviseNode(settings))
-        add("specialist", SpecialistNode(settings, gmail, mcp, outlook, ask_people))
+        add("specialist", SpecialistNode(settings, gmail, mcp, outlook, ask_people, own))
         add("colleagues", ColleaguesNode(settings, ask_people))
         add("write", WriteNode(settings))
         builder.add_edge(START, "route")
@@ -170,6 +174,8 @@ class LangGraphAgent:
             connected.append("outlook")
         if not connected:
             raise DomainError("No data source is connected yet.")
+        if self._own:
+            connected.append(AUTOBOT)
 
         messages = [{"role": m.role, "content": m.content} for m in history]
         messages.append({"role": "user", "content": question})

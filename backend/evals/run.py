@@ -20,8 +20,9 @@ from assistant.domain.entities.answer import Answer, Message
 from assistant.infrastructure.agent.graph import LangGraphAgent
 from assistant.infrastructure.agent.summarise import SummariseReplies
 from assistant.infrastructure.models.jev import JevRouter
+from assistant.infrastructure.sources.own_data import OwnMcp
 from evals.cases import CASES, Case
-from evals.sources import FakeGmail, FakeMcp, FakeMemory, FakePeople
+from evals.sources import FakeGmail, FakeMcp, FakeMemory, FakeOwnData, FakePeople
 
 REPORTS = Path(__file__).parents[1] / "exports" / "evals"  # git-ignored
 ALLOWED = (True, True, True)  # to teach, to act and to follow up, like the local user
@@ -32,8 +33,9 @@ async def run_case(case: Case, settings: Settings, slots: asyncio.Semaphore) -> 
     sources = FakeGmail(), FakeMcp(case.down), JevRouter("", "")
     people = FakePeople(case.people)
     agent = LangGraphAgent(
-        settings, *sources, memory, ask_people=people, user_id=memory.USER
-    )
+        settings, *sources, memory, ask_people=people, user_id=memory.USER,
+        own=OwnMcp(FakeOwnData()),
+    )  # fmt: skip
     async with slots:
         started = time.perf_counter()
         with get_usage_metadata_callback() as usage:

@@ -5,6 +5,7 @@ import json
 import uuid
 from datetime import UTC, datetime
 from functools import partial
+from zoneinfo import ZoneInfo
 
 import asyncpg
 import pytest
@@ -12,7 +13,7 @@ import pytest
 from assistant.application.ports.requests import Exchange
 from assistant.domain.entities.answer import Source
 from assistant.domain.entities.conversation import SavedMessage
-from assistant.domain.entities.identity import LOCAL_USER, Employee
+from assistant.domain.entities.identity import LOCAL_USER, Employee, Identity
 from assistant.domain.entities.job import Job, Person, Schedule
 from assistant.domain.entities.memory import Memory
 from assistant.domain.entities.timeline import Step
@@ -22,12 +23,15 @@ from assistant.infrastructure.persistence.actions import PostgresActions
 from assistant.infrastructure.persistence.conversations import PostgresConversations
 from assistant.infrastructure.persistence.jobs import PostgresJobs
 from assistant.infrastructure.persistence.memories import PostgresMemories
+from assistant.infrastructure.persistence.org_chart import PostgresOrgChart
 from assistant.infrastructure.persistence.postgres import MIGRATIONS, Postgres
 from assistant.infrastructure.persistence.requests import PostgresRequests
 from assistant.infrastructure.persistence.seal_texts import AFTER, seal_texts
+from assistant.infrastructure.persistence.traces import PostgresTraces
 from assistant.infrastructure.persistence.vault import Vault, VaultTokenStore
 from assistant.infrastructure.security.knowledge_keys import KnowledgeKeys
 from assistant.infrastructure.security.token_store import TokenStore
+from assistant.infrastructure.sources.own_data import OwnData, OwnMcp
 from tests.integration.test_persistence import (
     ID,
     KEYS,
@@ -388,3 +392,58 @@ def test_what_was_there_before_is_converted_and_encrypted(tmp_path, owner):
             vault.close()
 
     with_old_database(test, owner)
+
+
+@needs_server
+def test_the_assistants_own_tools_read_only_their_users_rows():
+    """Every tool of the MCP server, on the real tables."""
+
+    def office(database, name):
+        stores = {
+            "conversations": chats_of(database, name),
+            "actions": PostgresActions(database, ID[name]),
+            "jobs": jobs_of(database, name),
+            "memories": memories_of(database, name),
+        }
+        return OwnMcp(
+            OwnData(
+                Identity(ID[name]), ZoneInfo("UTC"), org=PostgresOrgChart(database),
+                requests=PostgresRequests(database, KEYS), connections=dict,
+                traces=PostgresTraces(database), **stores,
+            )
+        )  # fmt: skip
+
+    async def test(database):
+        kept = await fill(database, "asha")
+        async with database.system_connection() as db:
+            await db.execute(
+                "insert into connections (user_id, name, value) values ($1, 'gmail', $2)", A, SECRET
+            )
+        requests = PostgresRequests(database, KEYS)
+        told = str(uuid.uuid4())
+        await requests.save_exchange(A, Exchange(told, ID["eli"], f"{SECRET}?", f"{SECRET}."))
+        await requests.record(ID["eli"], A, RequestType.QUESTION, "allowed", told)
+        ids = {"autobot_read_chat": kept["chat"], "autobot_read_question": told}
+
+        async def read(name):
+            async with office(database, name).tools() as tools:
+                assert len(tools) == 11
+                return {
+                    t.name: str(await t.ainvoke({"id": ids[t.name]} if t.name in ids else {}))
+                    for t in tools
+                }
+
+        mine, others = await read("asha"), await read("ravi")
+        shown = {name for name, text in mine.items() if SECRET in text}
+        assert shown == {
+            "autobot_my_work", "autobot_past_chats", "autobot_read_chat", "autobot_memory",
+            "autobot_read_question",
+        }  # fmt: skip
+        assert "Gmail connected" in others["autobot_connections"]  # but never what is in it
+        assert "T-1" in mine["autobot_waiting_for_me"] and "Eli" in mine["autobot_asked_about_me"]
+        assert "could not be read" not in str(mine)
+        assert not any(SECRET in text or "T-1" in text for text in others.values())
+        assert "no longer exists" in others["autobot_read_chat"]
+        assert "no longer kept" in others["autobot_read_question"]
+
+    with_database(test)

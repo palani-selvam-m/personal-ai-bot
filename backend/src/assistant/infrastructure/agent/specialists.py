@@ -106,6 +106,31 @@ SPECIALISTS = {
             "person is known. Only then say that you found nothing.",
             sources=("teams", "gmail", "outlook"),
         ),
+        Specialist(
+            name="autobot",
+            description="Reads what this app, Autobot, keeps itself: the organisation chart (the "
+            "hierarchy, roles, who reports to whom, who is above or below someone), what waits "
+            "for the user's click, their running checks and questions to colleagues, who asked "
+            "about them, their past chats with this assistant, what they taught it, what "
+            "they share, which accounts everyone has connected (ERP, Teams, mail), and all "
+            "numbers about the use of the app and its AI: tokens, cost, questions, failures and "
+            "speed, of this conversation, any other chat, a person or everyone. A conversation "
+            "does not show its own numbers, so they always have to be looked up here. Not their "
+            "tasks, mail or Teams chats.",
+            focus="You are the Autobot specialist. You read what this app keeps itself, which is "
+            "also on its pages.\n"
+            "- Who leads whom comes from the team chart alone. Show a hierarchy as a nested "
+            "list, from the top down, with everyone's role.\n"
+            "- Use of the app and who has connected which accounts is there for everyone. All "
+            "else is only about the user: you cannot see anyone else's chats, work or sharing.\n"
+            "- To find something said in an earlier chat, choose by title and date, and open at "
+            "most four chats. If it is in none of them, say which you read.\n"
+            "- Questions about use, tokens, cost or failures: choose how to add it up so that it "
+            "answers exactly what was asked. \"This conversation\" is chat `this`. The question "
+            "being answered now is not counted yet: say so for this conversation.\n"
+            "- An [id] is only for opening an entry. Never show one.",
+            sources=("autobot",),
+        ),
     )
 }
 

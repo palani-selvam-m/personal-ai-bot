@@ -64,6 +64,7 @@ from assistant.infrastructure.sources.erp_oauth import ErpOAuth
 from assistant.infrastructure.sources.gmail import Gmail
 from assistant.infrastructure.sources.mcp import McpSources, UserMcpSources
 from assistant.infrastructure.sources.microsoft import MicrosoftClient, Outlook
+from assistant.infrastructure.sources.own_data import OwnData, OwnMcp
 from assistant.infrastructure.sources.teams_auth import TeamsAuth
 from assistant.infrastructure.sources.teams_messages import TeamsMessenger
 
@@ -209,6 +210,15 @@ class Container(Assistant):
         ask_people = AskPeople(
             user, find, self.request_store, self.network, lambda: datetime.now(zone), self.chain
         )
+        own_data = partial(
+            OwnData,
+            user,
+            zone,
+            org=self.org,
+            requests=self.request_store,
+            connections=partial(_connected, config, gmail, outlook, mcp, erp_oauth),
+            traces=self.traces,
+        )
         assistant = build_assistant(
             settings,
             self.postgres,
@@ -222,6 +232,7 @@ class Container(Assistant):
             ask_people,
             partial(self.role_of, user.id),
             self.tracer,
+            own_data if self.postgres.configured else None,
         )
         return Workspace(
             identity=user,
@@ -277,6 +288,25 @@ def _known_as(user: Identity) -> tuple[str, str]:
     return user.email, user.name
 
 
+def _connected(
+    config: ConnectionConfig, gmail: Gmail, outlook: Outlook, mcp: UserMcpSources, erp: ErpOAuth
+) -> dict[str, str]:
+    """How each of someone's own accounts stands, for them to read."""
+
+    def state(connected: bool, broken: bool = False, account: str = "") -> str:
+        if not connected:
+            return "not connected"
+        named = f" as {account}" if account else ""
+        return f"connected{named}" + (", but it has to be connected again" if broken else "")
+
+    return {
+        "ERP": state(erp.signed_in(config.erp()["url"])),
+        "Teams": state(mcp.teams_signed_in),
+        "Gmail": state(gmail.connected, gmail.broken, gmail.account),
+        "Outlook": state(outlook.connected, outlook.broken, outlook.account),
+    }
+
+
 def user_store(settings: Settings, vault: Vault, owner: str) -> VaultTokenStore:
     return VaultTokenStore(vault, settings.data_dir, settings.encryption_key, owner)
 
@@ -294,6 +324,7 @@ def build_assistant(
     ask_people: AskPeople | None = None,
     role: Callable[[], Awaitable[str]] | None = None,
     tracer: tracing.Tracer | None = None,
+    own_data: Callable[..., OwnData] | None = None,  # it still needs the stores made here
 ) -> Assistant:
     tracer = (tracer or tracing.Tracer()).of(user_id)
     cipher = keys.of(user_id)
@@ -302,8 +333,11 @@ def build_assistant(
     actions = PostgresActions(postgres, user_id)
     jobs = PostgresJobs(postgres, user_id, cipher)
     zone = ZoneInfo(settings.timezone)
+    own = own_data and OwnMcp(
+        own_data(conversations=conversations, actions=actions, jobs=jobs, memories=memories)
+    )
     agent = LangGraphAgent(
-        settings, gmail, mcp, jev, memories, outlook, ask_people, user_id, role
+        settings, gmail, mcp, jev, memories, outlook, ask_people, user_id, role, own=own
     )
     ask_agent = AskAgent(agent, conversations, actions, jobs, tracer)
     return Assistant(

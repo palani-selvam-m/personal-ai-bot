@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import ActionCenter from "../features/actionCenter/ActionCenter.jsx";
+import Activity from "../features/activity/Activity.jsx";
 import { useActions } from "../features/actions/useActions.js";
 import Chat from "../features/chat/Chat.jsx";
 import Connections from "../features/connections/Connections.jsx";
@@ -175,6 +176,7 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
           )}
           {page === "memory" && <Memory memories={memories} onChange={onMemory} />}
           {page === "connections" && <Connections {...shared} />}
+          {page === "activity" && <Activity />}
           {page === "team" && <TeamChart me={me} go={show} onChange={onChart} />}
         </div>
       </div>

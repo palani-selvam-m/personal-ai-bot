@@ -1,5 +1,6 @@
 import History from "../features/history/History.jsx";
 import {
+  ActivityIcon,
   ChartTreeIcon,
   ChatIcon,
   ClipboardIcon,
@@ -34,6 +35,7 @@ export default function Rail({ me, name, page, go, counts, history, onRobot, onS
         </span>
       )],
     me.may_edit_chart && ["team", "Team Chart", ChartTreeIcon],
+    me.may_see_activity && ["activity", "Monitoring & Metrics", ActivityIcon],
   ].filter(Boolean);
 
   return (

@@ -45,6 +45,7 @@ class BotRequest:
     answer: str = ""
     created_at: datetime | None = None
     expires_at: datetime | None = None
+    trace: str = ""  # of the question of the asker that it began with
 
 
 @dataclass(frozen=True)

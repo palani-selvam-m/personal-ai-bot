@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.routing import Mount, Router
 
+from assistant.application.tracing import TraceNumber
 from assistant.container import Container, build_container
 from assistant.domain.errors import DomainError
 from assistant.infrastructure.a2a.client import ADDRESS
@@ -16,6 +17,7 @@ from assistant.interfaces.http.middleware.access import Only, is_trusted
 from assistant.interfaces.http.pages import Pages
 from assistant.interfaces.http.routes import (
     actions,
+    activity,
     admin,
     ask,
     auth,
@@ -32,9 +34,12 @@ from assistant.interfaces.http.routes import (
 
 def create_app(container: Container | None = None) -> FastAPI:
     container = container or build_container()
+    trace_number = TraceNumber()
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        container.trace_writer.open()
+        logging.getLogger("assistant").addFilter(trace_number)
         container.scheduler.open()
         if container.settings.onboarding_enabled:
             await container.orchestrator.resume()
@@ -43,6 +48,8 @@ def create_app(container: Container | None = None) -> FastAPI:
         await container.orchestrator.close()
         await container.network.close()
         await app.state.temporal.aclose()
+        await container.trace_writer.close()
+        logging.getLogger("assistant").removeFilter(trace_number)
         await container.postgres.close()
         await asyncio.to_thread(container.vault.close)
 
@@ -79,6 +86,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         ask,
         requests,
         admin,
+        activity,
         temporal,
     ):
         app.include_router(module.router, prefix="/api")

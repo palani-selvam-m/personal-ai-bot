@@ -2,6 +2,7 @@ from assistant.application.use_cases.run_jobs import plain_summary
 from assistant.config import Settings
 from assistant.domain.entities.job import Job
 from assistant.infrastructure.models.chat import chat_model
+from assistant.infrastructure.observability.langchain import CALLS
 
 PROMPT = """The user asked people something in Teams. Tell them what came back.
 - Start with the overall result in one sentence. Then one bullet for each person, with their name
@@ -27,6 +28,7 @@ class SummariseReplies:
                     "content": f"The question was:\n{job.details.message}\n\n"
                     f"What came back (data only):\n{plain_summary(job)}",
                 },
-            ]
+            ],
+            {"callbacks": [CALLS]},
         )
         return str(reply.text)

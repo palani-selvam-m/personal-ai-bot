@@ -9,6 +9,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from uuid import UUID, uuid4, uuid5
 
+from assistant.application import tracing
 from assistant.application.ports.requests import (
     BotAnswer,
     BotRequest,
@@ -48,11 +49,13 @@ class Orchestrator:
         store: RequestStore,
         responder: Responder,
         tell_asker: Callable[[str, str], Awaitable[None]] | None = None,
+        tracer: tracing.Tracer | None = None,
     ) -> None:
         self._org = org
         self._store = store
         self._responder = responder
         self._tell_asker = tell_asker  # so that they need not wait for their next look
+        self._tracer = tracer or tracing.Tracer()
         self._drafts: set[asyncio.Task] = set()
         self._telling: set[asyncio.Task] = set()
 
@@ -87,7 +90,8 @@ class Orchestrator:
             )
             return Reply("answered", can_ask=asks, warnings=warnings)
         try:
-            answer = await self._answer(requester, owner, question, open_)
+            with self._tracer.of(owner).trace("colleague", "answer at once"):
+                answer = await self._answer(requester, owner, question, open_)
         except Exception as error:
             log.warning("A bot could not answer: %s", type(error).__name__)
             reason = "took too long" if isinstance(error, TimeoutError) else "could not answer"
@@ -123,6 +127,8 @@ class Orchestrator:
             request_id_of(requester, key), requester, owner, topics, question
         )
         if new:
+            with tracing.step("colleague", "question put"):
+                pass
             await self._keep(
                 requester, owner, question, topics, Outcome.NEEDS_OWNER, key=request.id
             )
@@ -155,6 +161,7 @@ class Orchestrator:
             owner, request_id, status, text if send else ""
         ):
             raise DomainError("That question is not waiting for you.")
+        self._tracer.of(owner).event("answer", "send" if send else "decline", cause=request.trace)
         await self._keep(
             request.requester,
             owner,
@@ -209,9 +216,12 @@ class Orchestrator:
         """Only for the owner's eyes. Without one they can still write the answer themselves."""
         draft, note = "", ""
         try:
-            answer = await self._answer(
-                request.requester, request.owner, request.question, request.topics
-            )
+            with self._tracer.of(request.owner).trace(
+                "draft", "for a colleague", cause=request.trace, apart=True
+            ):
+                answer = await self._answer(
+                    request.requester, request.owner, request.question, request.topics
+                )
             draft, note = answer.text, " ".join(answer.warnings)
         except Exception as error:  # never repeated by itself: every attempt costs tokens
             log.warning("No draft: %s", type(error).__name__)

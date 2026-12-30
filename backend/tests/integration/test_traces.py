@@ -1,0 +1,169 @@
+"""The record of what the app did, in a real database. See test_persistence.py."""
+
+import uuid
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+from assistant.application.tracing import Tracer
+from assistant.domain.entities.job import Job, Schedule
+from assistant.domain.entities.trace import Step, Trace
+from assistant.domain.policies.access import RequestType
+from assistant.infrastructure.persistence.requests import PostgresRequests
+from assistant.infrastructure.persistence.traces import PAGE, PostgresTraces
+from tests.integration.test_persistence import ID, KEYS, jobs_of, needs_server, with_database
+
+A, B = ID["asha"], ID["ravi"]
+NOW = datetime.now(UTC)
+
+
+def trace(**values):
+    start = {"kind": "question", "name": "chat", "started_at": NOW, "user_id": A, "status": "done"}
+    return Trace(**{"id": uuid.uuid4().hex, "seconds": 2, **start, **values})
+
+
+def call(of, **values):
+    start = {"kind": "ai", "name": "chat", "started_at": of.started_at, "user_id": of.user_id}
+    start |= {"model": "m", "input_tokens": 100, "output_tokens": 10, "cost": Decimal("0.001")}
+    made = Step(uuid.uuid4().hex[:16], of.id, **{**start, "status": "done", **values})
+    return made
+
+
+@needs_server
+def test_a_trace_is_kept_with_its_steps_and_links():
+    async def test(database):
+        traces = PostgresTraces(database)
+        asked = trace(conversation_id=str(uuid.uuid4()), ai_calls=2, cost=Decimal("0.00391"))
+        first = call(asked, name="plan")
+        second = call(asked, parent_id=first.id, user_id=B)
+        await traces.save([(replace(asked, status="running"), [])])
+        await traces.save([(asked, [first, second])])
+        later = trace(kind="draft", cause=asked.id, user_id=B)
+        await traces.save([(later, [])])
+        found = await traces.one(asked.id)
+        assert (found["status"], found["person"], found["cost"]) == ("done", "Asha", 0.00391)
+        assert [(s["name"], s["person"]) for s in found["steps"]] == [
+            ("plan", "Asha"), ("chat", "Ravi"),
+        ]  # fmt: skip
+        assert [t["id"] for t in found["led_to"]] == [later.id]
+        assert (await traces.one(later.id))["cause"]["id"] == asked.id
+        assert await traces.one("f" * 32) is None
+
+    with_database(test)
+
+
+@needs_server
+def test_lists_filter_and_go_on_where_the_page_before_ended():
+    async def test(database):
+        traces = PostgresTraces(database)
+        made = [trace(started_at=NOW - timedelta(minutes=n // 2)) for n in range(PAGE + 5)]
+        sign_in = trace(kind="sign_in", name="google", user_id="", status="failed")
+        old = trace(started_at=NOW - timedelta(days=20), user_id=B, status="failed")
+        await traces.save([(t, []) for t in (*made, sign_in, old)])
+        first = await traces.list(7)
+        assert len(first) == PAGE + 1  # one more, which says that there is another page
+        rest = await traces.list(7, before=first[PAGE - 1]["id"])
+        assert {t["id"] for t in (*first[:PAGE], *rest)} == {t.id for t in made}
+        assert [t["id"] for t in await traces.list(7, events=True)] == [sign_in.id]
+        assert [t["id"] for t in await traces.list(30, person=B)] == [old.id]
+        assert [t["id"] for t in await traces.list(30, status="failed")] == [old.id]
+        assert await traces.list(30, kind="weekly") == []
+
+    with_database(test)
+
+
+@needs_server
+def test_the_overview_counts_ai_use_for_whose_assistant_did_it():
+    async def test(database):
+        traces = PostgresTraces(database)
+        asked = trace(ai_calls=3, input_tokens=300, output_tokens=30, cost=Decimal("0.002"))
+        asked.unpriced = 1
+        steps = [
+            call(asked),
+            call(asked, user_id=B),
+            call(asked, user_id=B, cost=None, model="new"),
+            call(asked, kind="tool", name="get_list", status="failed", seconds=3, cost=None),
+        ]
+        bad = trace(status="failed", user_id=B, seconds=9)
+        sign_in = trace(kind="sign_in", name="google")
+        refused = trace(kind="connect", name="teams", status="failed")
+        await traces.save([(asked, steps), (bad, []), (sign_in, []), (refused, [])])
+        found = await traces.overview(7)
+        totals = found["totals"]
+        assert (totals["questions"], totals["failures"], totals["people"]) == (2, 1, 2)
+        assert (totals["typical"], totals["cost"], totals["unpriced"]) == (2, 0.002, 1)
+        people = {p["person"]: p for p in found["people"]}
+        assert (people["Asha"]["failures"], people["Ravi"]["failures"]) == (0, 1)
+        assert (people["Asha"]["tokens"], people["Ravi"]["tokens"]) == (110, 220)
+        assert people["Asha"]["last_sign_in"] == NOW and people["Ravi"]["unpriced"] == 1
+        assert {m["name"]: m["calls"] for m in found["models"]} == {"m": 2, "new": 1}
+        assert [(t["name"], t["failures"]) for t in found["tools"]] == [("get_list", 1)]
+        assert [w["name"] for w in found["work"]] == ["question"]
+        assert (await PostgresTraces(database).overview(7)) == found
+
+    with_database(test)
+
+
+@needs_server
+def test_an_empty_overview_is_all_zero():
+    async def test(database):
+        found = await PostgresTraces(database).overview(7)
+        assert (found["totals"]["questions"], found["totals"]["cost"], found["people"]) == (
+            0, 0, [],
+        )  # fmt: skip
+
+    with_database(test)
+
+
+@needs_server
+def test_what_is_old_goes_and_what_was_cut_off_is_marked():
+    async def test(database):
+        traces = PostgresTraces(database)
+        ages = {days: trace(started_at=NOW - timedelta(days=days)) for days in (1, 100, 400)}
+        await traces.save([(t, [call(t)]) for t in ages.values()])
+        cut = trace(status="running")
+        await traces.save([(cut, [])])
+        await traces.interrupted()
+        await traces.clean()
+        assert (await traces.one(cut.id))["status"] == "interrupted"
+        left = {days: await traces.one(t.id) for days, t in ages.items()}
+        assert [len(left[1]["steps"]), len(left[100]["steps"]), left[400]] == [1, 0, None]
+
+    with_database(test)
+
+
+@needs_server
+def test_someone_deleted_meanwhile_does_not_stop_the_rest_from_being_saved():
+    async def test(database):
+        traces = PostgresTraces(database)
+        gone, kept = trace(user_id=str(uuid.uuid4())), trace()
+        await traces.save([(gone, [call(gone)]), (kept, [])])
+        assert (await traces.one(gone.id))["user_id"] == ""
+        assert await traces.one(kept.id)
+
+    with_database(test)
+
+
+@needs_server
+def test_jobs_and_questions_remember_what_they_began_with():
+    class Sink:
+        def begun(self, trace):
+            pass
+
+        def ended(self, trace, steps):
+            pass
+
+    async def test(database):
+        with Tracer(Sink(), A).trace("question", "chat") as asked:
+            await jobs_of(database, "asha").add(
+                [Job("Weekly", Schedule("?", ["mon"], "10:00"))], None
+            )
+            request = str(uuid.uuid4())
+            await PostgresRequests(database, KEYS).create(
+                request, A, B, [RequestType.TASK_STATUS], "?"
+            )
+        (job,) = await jobs_of(database, "asha").recent()
+        kept = await PostgresRequests(database, KEYS).get(request)
+        assert job.trace == kept.trace == asked.id
+
+    with_database(test)

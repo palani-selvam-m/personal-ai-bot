@@ -2,6 +2,7 @@ from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from dataclasses import replace
 
+from assistant.application import tracing
 from assistant.application.ports.actions import ActionStorePort
 from assistant.application.ports.agent import AgentPort
 from assistant.application.ports.conversations import ConversationPort
@@ -20,11 +21,13 @@ class AskAgent:
         conversations: ConversationPort | None = None,
         actions: ActionStorePort | None = None,
         jobs: JobStorePort | None = None,
+        tracer: tracing.Tracer | None = None,
     ) -> None:
         self._agent = agent
         self._conversations = conversations
         self._actions = actions
         self._jobs = jobs
+        self._tracer = tracer or tracing.Tracer()
 
     async def __call__(
         self,
@@ -39,10 +42,11 @@ class AskAgent:
         question, history = self._checked(question, history)
         can_act = can_act and self._can_keep_actions
         can_follow_up = can_follow_up and bool(self._jobs and self._jobs.configured)
-        answer = await self._agent.ask(
-            question, history, can_teach, can_act, can_follow_up, can_ask_people
-        )
-        return await self._saved(conversation_id, question, answer)
+        with self._tracer.trace("question", "chat", conversation_id=conversation_id or ""):
+            answer = await self._agent.ask(
+                question, history, can_teach, can_act, can_follow_up, can_ask_people
+            )
+            return await self._saved(conversation_id, question, answer)
 
     async def stream(
         self,
@@ -60,10 +64,17 @@ class AskAgent:
         events = self._agent.stream(
             question, history, can_teach, can_act, can_follow_up, can_ask_people
         )
-        async with aclosing(events):
-            async for event in events:
-                if isinstance(event, Answer):
-                    event = await self._saved(conversation_id, question, event)
+
+        async def saving() -> AsyncGenerator[AnswerEvent, None]:
+            async with aclosing(events):
+                async for event in events:
+                    if isinstance(event, Answer):
+                        event = await self._saved(conversation_id, question, event)
+                    yield event
+
+        running = self._tracer.begin("question", "chat", conversation_id=conversation_id or "")
+        async with aclosing(tracing.following(running, saving())) as followed:
+            async for event in followed:
                 yield event
 
     @property
@@ -80,6 +91,10 @@ class AskAgent:
 
     async def _saved(self, conversation_id: str | None, question: str, answer: Answer) -> Answer:
         """Keeps the finished answer. The user still gets it if that fails, with a warning."""
+        with tracing.step("stage", "save"):
+            return await self._save(conversation_id, question, answer)
+
+    async def _save(self, conversation_id: str | None, question: str, answer: Answer) -> Answer:
         if answer.actions:
             try:
                 answer = replace(answer, actions=await self._actions.add(answer.actions))

@@ -8,7 +8,7 @@ from fastapi.responses import RedirectResponse, Response
 from pydantic import BaseModel, Field
 
 from assistant.container import Container, Workspace
-from assistant.domain.errors import DomainError
+from assistant.domain.errors import AnotherBrowser, DomainError, NotCompleted
 from assistant.infrastructure.errors import explain
 from assistant.infrastructure.sources.mcp import is_read_only
 from assistant.interfaces.http.middleware.access import is_trusted, require_trusted
@@ -24,6 +24,12 @@ from assistant.interfaces.http.middleware.current_user import (
 
 router = APIRouter(prefix="/connections")
 trusted = [Depends(require_trusted)]
+
+
+def _record(
+    request: Request, kind: str, name: str, user_id: str = "", error: Exception | None = None
+) -> None:
+    request.app.state.container.tracer.of(user_id).event(kind, name, error)
 
 
 class GoogleClient(BaseModel):
@@ -141,12 +147,14 @@ def gmail_start(user: CurrentUser) -> RedirectResponse:
     return RedirectResponse(user.gmail.authorization_url())
 
 
-async def _start_session(request: Request, login, state: str, code: str) -> RedirectResponse:
+async def _start_session(
+    request: Request, login, provider: str, state: str, code: str
+) -> RedirectResponse:
     """Finishes the app sign-in with Google or Microsoft. A new account, or one that the ERP can
     no longer be asked about, first goes to the step where the ERP confirms who it is."""
     container = request.app.state.container
     if request.cookies.get(STATE_COOKIE) != state:
-        raise DomainError("Start the sign-in again in this browser.")
+        raise AnotherBrowser("Start the sign-in again in this browser.")
     account = await asyncio.to_thread(login.finish, state, code)
     user = await asyncio.to_thread(container.vault.opened_by, account)
     if user:
@@ -155,8 +163,10 @@ async def _start_session(request: Request, login, state: str, code: str) -> Redi
     if user and user.ready:
         await asyncio.to_thread(container.vault.signed_in, user.id, account)
         start_session(response, request, user.id)
+        _record(request, "sign_in", provider, user.id)
     else:
         start_confirming(response, request, account)
+        _record(request, "sign_in", f"{provider}, not yet confirmed")
     response.delete_cookie(STATE_COOKIE)
     return response
 
@@ -191,24 +201,33 @@ async def outlook_callback(
     """Microsoft returns here for both the app sign-in and the Outlook connection."""
     container = request.app.state.container
     home = container.settings.frontend_origin
+    signing_in, who = container.microsoft_login.pending(state), ""
     try:
         if error or not code:
-            raise DomainError(f"Microsoft sign-in was not completed: {error or 'no code returned'}")
-        if container.microsoft_login.pending(state):
-            return await _start_session(request, container.microsoft_login, state, code)
+            said = error or "no code returned"
+            raise NotCompleted(f"Microsoft sign-in was not completed: {said}")
+        if signing_in:
+            return await _start_session(
+                request, container.microsoft_login, "microsoft", state, code
+            )
         user = await _signed_in(request)
+        who = user.identity.id
         if user.outlook is None:
             raise DomainError("Sign in first.")
         await asyncio.to_thread(user.outlook.finish, state, code)
+        _record(request, "connect", "outlook", who)
         return RedirectResponse(f"{home}/?connected=1")
     except Exception as failure:
+        what = ("sign_in", "microsoft") if signing_in else ("connect", "outlook")
+        _record(request, *what, who, failure)
         return _failed(home, "Microsoft", failure)
 
 
 @router.delete("/outlook", status_code=204, dependencies=trusted)
-def outlook_disconnect(user: CurrentUser) -> None:
+def outlook_disconnect(request: Request, user: CurrentUser) -> None:
     if user.outlook:
         user.outlook.disconnect()
+        _record(request, "disconnect", "outlook", user.identity.id)
 
 
 @router.get("/gmail/callback", dependencies=trusted)
@@ -218,21 +237,27 @@ async def gmail_callback(
     """Google returns here for both the app sign-in and the Gmail connection."""
     container = request.app.state.container
     home = container.settings.frontend_origin
+    signing_in, who = container.login.pending(state), ""
     try:
         if error or not code:
-            raise DomainError(f"Google sign-in was not completed: {error or 'no code returned'}")
-        if container.login.pending(state):
-            return await _start_session(request, container.login, state, code)
+            raise NotCompleted(f"Google sign-in was not completed: {error or 'no code returned'}")
+        if signing_in:
+            return await _start_session(request, container.login, "google", state, code)
         user = await _signed_in(request)
+        who = user.identity.id
         await asyncio.to_thread(user.gmail.finish, state, code)
+        _record(request, "connect", "gmail", who)
         return RedirectResponse(f"{home}/?connected=1")
     except Exception as failure:
+        what = ("sign_in", "google") if signing_in else ("connect", "gmail")
+        _record(request, *what, who, failure)
         return _failed(home, "Google", failure)
 
 
 @router.delete("/gmail", status_code=204, dependencies=trusted)
-def gmail_disconnect(user: CurrentUser) -> None:
+def gmail_disconnect(request: Request, user: CurrentUser) -> None:
     user.gmail.disconnect()
+    _record(request, "disconnect", "gmail", user.identity.id)
 
 
 @router.put("/erp", status_code=204, dependencies=trusted)
@@ -257,9 +282,10 @@ def erp_allow(
 
 
 @router.delete("/erp", status_code=204, dependencies=trusted)
-def erp_delete(user: CurrentUser) -> None:
+def erp_delete(request: Request, user: CurrentUser) -> None:
     user.config.delete_erp()
     user.erp_oauth.forget()
+    _record(request, "disconnect", "erp", user.identity.id)
 
 
 @router.get("/erp/start", dependencies=trusted)
@@ -294,26 +320,32 @@ async def erp_callback(
     container = request.app.state.container
     refused = f"ERP sign-in was not completed: {error or 'no code returned'}"
     if not container.settings.onboarding_enabled:
-        if error or not code:
-            raise DomainError(refused)
         user = await container.single_user()
+        if error or not code:
+            _record(request, "connect", "erp", user.identity.id, NotCompleted(refused))
+            raise NotCompleted(refused)
         await asyncio.to_thread(user.erp_oauth.finish, state, code)
+        _record(request, "connect", "erp", user.identity.id)
         return _back(container, connected="1")
+    confirming, known_as = True, ""
     try:
         if error or not code:
-            raise DomainError(refused)
+            raise NotCompleted(refused)
         if request.cookies.get(STATE_COOKIE) != state:
-            raise DomainError("Start the ERP sign-in again in this browser.")
+            raise AnotherBrowser("Start the ERP sign-in again in this browser.")
         who = await visitor(request)
         confirming = not (who.user and who.user.ready)
+        known_as = who.user.id if who.user else ""
         user = await container.confirm(state, code, who.login, who.user)
     except Exception as failure:
         logging.getLogger("assistant").warning("ERP sign-in failed: %s", type(failure).__name__)
+        _record(request, "sign_in" if confirming else "connect", "erp", known_as, failure)
         known = isinstance(failure, DomainError)
         said = str(failure)[:300] if known else "The ERP could not be asked. Try again."
         response = _back(container, error=said)
         response.delete_cookie(STATE_COOKIE)
         return response
+    _record(request, "sign_in" if confirming else "connect", "erp", user.id)
     # From the setup page this is a step in the same tab, otherwise it has a tab of its own.
     response = _back(container) if confirming else _back(container, connected="1")
     start_session(response, request, user.id)
@@ -327,8 +359,9 @@ def _back(container: Container, **said: str) -> RedirectResponse:
 
 
 @router.post("/erp/signout", status_code=204, dependencies=trusted)
-def erp_signout(user: CurrentUser) -> None:
+def erp_signout(request: Request, user: CurrentUser) -> None:
     user.erp_oauth.sign_out()
+    _record(request, "disconnect", "erp", user.identity.id)
 
 
 @router.post("/teams/login", dependencies=trusted)
@@ -342,5 +375,6 @@ def teams_login_state(user: CurrentUser) -> dict:
 
 
 @router.delete("/teams", status_code=204, dependencies=trusted)
-async def teams_logout(user: CurrentUser) -> None:
+async def teams_logout(request: Request, user: CurrentUser) -> None:
     await user.teams.logout()
+    _record(request, "disconnect", "teams", user.identity.id)

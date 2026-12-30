@@ -1,12 +1,13 @@
 import asyncio
 import logging
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from contextlib import aclosing
 from typing import Any
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
 
+from assistant.application import tracing
 from assistant.application.ports.memory import MemoryPort
 from assistant.application.use_cases.ask_people import AskPeople
 from assistant.config import Settings
@@ -23,6 +24,7 @@ from assistant.infrastructure.agent.sources import MAX_SOURCES
 from assistant.infrastructure.agent.state import AgentState
 from assistant.infrastructure.models.chat import MODEL_ERRORS, UNAVAILABLE, missing_key, problem
 from assistant.infrastructure.models.jev import JevRouter
+from assistant.infrastructure.observability.langchain import CALLS
 from assistant.infrastructure.sources.gmail import Gmail
 from assistant.infrastructure.sources.mcp import McpSources
 from assistant.infrastructure.sources.microsoft import Outlook
@@ -64,6 +66,18 @@ def after_work(state: AgentState) -> str:
     return "supervise" if state["needs_followup"] else "write"
 
 
+def recorded(name: str, node: Callable[[Any], Awaitable[AgentState]]) -> Callable:
+    """The node as a step of the trace, so that what it does is found below it."""
+
+    async def run(state: Mapping[str, Any]) -> AgentState:
+        assigned = state.get("assignment") if name == "specialist" else None
+        kind, called = ("agent", assigned["specialist"]) if assigned else ("stage", name)
+        with tracing.step(kind, called):
+            return await node(state)
+
+    return run
+
+
 class LangGraphAgent:
     def __init__(
         self,
@@ -86,13 +100,17 @@ class LangGraphAgent:
         self._runs: set[asyncio.Task] = set()
 
         builder = StateGraph(AgentState)
-        builder.add_node("route", RouteNode(jev))
-        builder.add_node("recall", RecallNode(memory, user_id))
-        builder.add_node("remember", RememberNode(memory))
-        builder.add_node("supervise", SuperviseNode(settings))
-        builder.add_node("specialist", SpecialistNode(settings, gmail, mcp, outlook))
-        builder.add_node("colleagues", ColleaguesNode(ask_people))
-        builder.add_node("write", WriteNode(settings))
+
+        def add(name: str, node: Callable[[Any], Awaitable[AgentState]]) -> None:
+            builder.add_node(name, recorded(name, node))
+
+        add("route", RouteNode(jev))
+        add("recall", RecallNode(memory, user_id))
+        add("remember", RememberNode(memory))
+        add("supervise", SuperviseNode(settings))
+        add("specialist", SpecialistNode(settings, gmail, mcp, outlook))
+        add("colleagues", ColleaguesNode(ask_people))
+        add("write", WriteNode(settings))
         builder.add_edge(START, "route")
         builder.add_edge("route", "recall")
         builder.add_edge("recall", "supervise")
@@ -182,7 +200,9 @@ class LangGraphAgent:
 
         async def run() -> None:
             try:
-                async for part in self._graph.astream(state, stream_mode=["custom", "values"]):
+                async for part in self._graph.astream(
+                    state, {"callbacks": [CALLS]}, stream_mode=["custom", "values"]
+                ):
                     queue.put_nowait(part)
             finally:
                 queue.put_nowait(None)

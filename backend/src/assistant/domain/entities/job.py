@@ -99,3 +99,4 @@ class Job:
     finished_at: datetime | None = None
     checked_at: datetime | None = None  # when a running one was last looked at
     next_at: datetime | None = None  # and when it will be again
+    trace: str = ""  # of the question it was prepared for

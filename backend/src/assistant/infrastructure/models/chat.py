@@ -1,5 +1,6 @@
 """The model behind the answers: OpenAI, or Gemini while AI_PROVIDER=gemini."""
 
+import time
 from typing import Any
 
 from langchain_core.exceptions import ModelAPIError, ModelError, ModelRateLimitError
@@ -10,12 +11,23 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_google_genai.chat_models import GoogleGenerativeAIError, GoogleRateLimitError
 from openai import APIConnectionError, APIError, InternalServerError, RateLimitError
 
+from assistant.application import tracing
 from assistant.config import Settings
 from assistant.infrastructure.models import openai
 
+
+class Paced(InMemoryRateLimiter):
+    async def aacquire(self, *, blocking: bool = True) -> bool:
+        began = time.perf_counter()
+        try:
+            return await super().aacquire(blocking=blocking)
+        finally:
+            tracing.waited(time.perf_counter() - began)
+
+
 # The free plan allows 15 requests a minute, for everyone together. Waiting a little is better than
 # failing: at most 5 at once and 10 more over a minute.
-FREE_PACE = InMemoryRateLimiter(
+FREE_PACE = Paced(
     requests_per_second=10 / 60, check_every_n_seconds=0.2, max_bucket_size=5
 )
 

@@ -9,7 +9,10 @@ from assistant import container
 from assistant.domain.entities.identity import Identity
 
 HERE = {"localhost", "127.0.0.1", "::1", "0.0.0.0", "", None}
-SECRETS = ("OPENAI_API_KEY", "TYPESAFE_API_KEY", "ERP_MCP_TOKEN", "DATABASE_URL")
+SECRETS = (
+    "OPENAI_API_KEY", "TYPESAFE_API_KEY", "ERP_MCP_TOKEN", "DATABASE_URL",
+    "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY",
+)  # fmt: skip
 
 
 class RealServiceError(BaseException):

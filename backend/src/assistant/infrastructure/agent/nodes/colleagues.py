@@ -1,25 +1,38 @@
+import logging
+from dataclasses import replace
+
 from langgraph.config import get_stream_writer
 
-from assistant.application.use_cases.ask_people import AskPeople
+from assistant.application.use_cases.ask_people import AskPeople, PeopleQuestion
+from assistant.config import Settings
 from assistant.domain.entities.answer import Progress, Source
-from assistant.infrastructure.agent.state import AgentState
+from assistant.infrastructure.agent import pass_on
+from assistant.infrastructure.agent.state import AgentState, Finding, findings_text
 
 COLLEAGUE = "colleague"
+log = logging.getLogger("assistant")
 
 
 class ColleaguesNode:
     """Has other people's assistants asked. Whom, and what they may say, is decided elsewhere."""
 
-    def __init__(self, ask_people: AskPeople | None) -> None:
+    def __init__(self, settings: Settings, ask_people: AskPeople | None) -> None:
+        self._settings = settings
         self._ask_people = ask_people
 
     async def __call__(self, state: AgentState) -> AgentState:
         send = get_stream_writer()
+        questions = state.get("people") or []
+        if later := state.get("ask_later"):
+            send(Progress("Checking what is still missing"))
+            questions = [await self._missing(item, state["findings"]) for item in later]
         try:
-            asked = await self._ask_people(state["people"], lambda text: send(Progress(text)))
+            asked = await self._ask_people(questions, lambda text: send(Progress(text)))
         except Exception as error:
-            return {"warnings": [f"Other people's assistants could not be asked: {error}"]}
+            warning = f"Other people's assistants could not be asked: {error}"
+            return {"ask_later": [], "warnings": [warning]}
         return {
+            "ask_later": [],
             "findings": [
                 {"specialist": s.who, "task": s.question, "text": s.text} for s in asked.said
             ],
@@ -31,3 +44,18 @@ class ColleaguesNode:
             ],
             "warnings": asked.warnings,
         }
+
+    async def _missing(self, item: PeopleQuestion, findings: list[Finding]) -> PeopleQuestion:
+        """Only what the user's own sources left open, and what is meant for this person anyway.
+        If they told nothing, or that cannot be judged, all of it."""
+        found = findings_text(findings)
+        try:
+            checked = await pass_on.review(self._settings, item.question, found, own=False)
+        except Exception as error:
+            log.warning("What is missing could not be told: %s", type(error).__name__)
+            return replace(item, wanted="")
+        open_ = [*checked.open, *checked.unsure]
+        if not checked.facts or not open_:
+            return replace(item, wanted="")
+        parts = dict.fromkeys([*item.wanted.splitlines(), *(f"- {part}" for part in open_)])
+        return replace(item, wanted="\n".join(parts))

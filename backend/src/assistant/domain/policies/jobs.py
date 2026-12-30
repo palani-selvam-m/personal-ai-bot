@@ -1,9 +1,22 @@
 """What a job may do, and when. Decided here, never by a model."""
 
+from dataclasses import replace
 from datetime import datetime, time, timedelta
+from heapq import merge
+from itertools import islice, pairwise
 
-from assistant.domain.entities.job import Ask, Chain, Colleague, Details, Schedule, Watch, Weekday
+from assistant.domain.entities.job import (
+    Ask,
+    Chain,
+    Colleague,
+    Details,
+    Poll,
+    Schedule,
+    Watch,
+    Weekday,
+)
 from assistant.domain.errors import DomainError
+from assistant.domain.policies.cron import Cron
 
 MAX_PEOPLE = 10
 MAX_REMINDERS = 2
@@ -20,6 +33,14 @@ START_WITHIN = timedelta(minutes=30)  # a question confirmed long ago is not sen
 CHECK_REPLIES = timedelta(minutes=10)
 CHECK_RECORD = timedelta(minutes=15)
 CHECK_COLLEAGUE = timedelta(minutes=1)  # only looks in our own database
+
+SHORTEST = 15  # minutes between two checks: each one costs several AI calls
+RARE = timedelta(hours=20)  # whatever is checked no more often may go on without an end
+MAX_CRONS = 6
+TOO_LATE = timedelta(hours=12)  # a check missed for longer than this is left out
+LAST_LOOK = timedelta(minutes=5)  # no extra check if the end comes this soon after one
+TELL_AFTER = 3  # checks in a row that failed, before the user hears of it
+MAX_TOLD = 20_000  # characters. What is forgotten could be told a second time
 
 DAYS: list[Weekday] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 DAY_NAMES = dict(
@@ -51,6 +72,8 @@ def check(details: Details, now: datetime) -> None:
             _check_end(details.until, now)
         case Schedule():
             _check_schedule(details)
+        case Poll():
+            _check_poll(details, now)
         case Colleague() | Chain():
             _check_end(details.deadline, now)
             if not details.question.strip():
@@ -103,6 +126,106 @@ def _check_schedule(schedule: Schedule) -> None:
         raise DomainError("The time must look like 09:30.") from None
 
 
+def fitted(poll: Poll, now: datetime) -> tuple[Poll, str]:
+    """The closest one that is allowed, and what had to be changed, for the user."""
+    changes = []
+    if 0 < poll.every < SHORTEST:
+        poll = replace(poll, every=SHORTEST)
+        changes.append(f"The shortest time between two checks is {SHORTEST} minutes.")
+    last = now + MAX_DURATION - timedelta(minutes=1)
+    if _is_frequent(poll, now) and (poll.until is None or poll.until > last):
+        if poll.until:
+            changes.append(f"It can go on for at most {MAX_DURATION.days} days.")
+        poll = replace(poll, until=last)
+    return poll, " ".join(changes)
+
+
+def _check_poll(poll: Poll, now: datetime) -> None:
+    if not poll.question.strip():
+        raise DomainError("There is nothing to check.")
+    if len(poll.question) > MAX_TEXT:
+        raise DomainError(f"The request can have at most {MAX_TEXT} characters.")
+    if poll.every and poll.cron:
+        raise DomainError("Choose either a number of minutes or fixed times.")
+    if poll.every < 0 or 0 < poll.every < SHORTEST:
+        raise DomainError(f"There must be at least {SHORTEST} minutes between two checks.")
+    if len(poll.cron) > MAX_CRONS:
+        raise DomainError(f"At most {MAX_CRONS} different times are possible.")
+    if poll.until is None and not poll.cron and not poll.every:
+        raise DomainError("Say when to check.")
+    if poll.until and poll.until <= now:
+        raise DomainError("The end time has already passed.")
+    if _is_frequent(poll, now):
+        if poll.until is None:
+            raise DomainError("Say when it ends.")
+        _check_end(poll.until, now)
+    if not upcoming(poll, now, 1):
+        raise DomainError("It would end before the first check.")
+    if any(b - a < timedelta(minutes=SHORTEST) for a, b in pairwise(_soon(poll, now))):
+        raise DomainError(f"There must be at least {SHORTEST} minutes between two checks.")
+
+
+def _is_frequent(poll: Poll, now: datetime) -> bool:
+    return bool(poll.every) or any(b - a < RARE for a, b in pairwise(_soon(poll, now)))
+
+
+def _times(poll: Poll, now: datetime):
+    previous = None
+    for moment in merge(*(Cron(text).after(now) for text in poll.cron)):
+        if moment != previous:
+            yield moment
+        previous = moment
+
+
+def _soon(poll: Poll, now: datetime) -> list[datetime]:
+    """Those of the next two weeks, which show how close together they are."""
+    found = []
+    for moment in _times(poll, now):
+        if moment > now + MAX_DURATION:
+            break
+        found.append(moment)
+    return found
+
+
+def first_check(poll: Poll, start: datetime) -> datetime | None:
+    """An interval begins at once, so that the user sees what is there already."""
+    return start if poll.every else next_check(poll, start)
+
+
+def next_check(poll: Poll, now: datetime) -> datetime | None:
+    """The first one after `now`, or None if there is none before the end."""
+    if poll.cron:
+        found = next(_times(poll, now), None)
+        return None if found and poll.until and found > poll.until else found
+    if poll.until is None or poll.until - now < (LAST_LOOK if poll.every else timedelta(0)):
+        return None
+    if poll.every:  # with a last one at the very end
+        return min(now + timedelta(minutes=poll.every), poll.until)
+    return poll.until if poll.until > now else None
+
+
+def upcoming(poll: Poll, now: datetime, count: int) -> list[datetime]:
+    """The next ones, to show the user what the timing comes to."""
+    if poll.cron:
+        times = _times(poll, now)
+        return [m for m in islice(times, count) if not poll.until or m <= poll.until]
+    found = [first_check(poll, now)]
+    while found[-1] and len(found) < count:
+        found.append(next_check(poll, found[-1]))
+    return [moment for moment in found if moment]
+
+
+def spoken_timing(poll: Poll) -> str:
+    if poll.cron:
+        return poll.timing or "at fixed times"
+    if not poll.every:
+        return f"once, {spoken_time(poll.until)}" if poll.until else "once"
+    hours, minutes = divmod(poll.every, 60)
+    if minutes:
+        return f"every {poll.every} minutes"
+    return "every hour" if hours == 1 else f"every {hours} hours"
+
+
 def next_run(schedule: Schedule, now: datetime) -> datetime:
     """The first moment after `now` at which it repeats, in the time zone of `now`."""
     hour, minute = (int(part) for part in schedule.time.split(":"))
@@ -110,14 +233,6 @@ def next_run(schedule: Schedule, now: datetime) -> datetime:
     today = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
     moments = (today + timedelta(days=n) for n in range(len(DAYS) + 1))
     return next(m for m in moments if m > now and m.weekday() in days)
-
-
-def spoken_days(days: list[Weekday]) -> str:
-    chosen = [d for d in DAYS if d in days]
-    if len(chosen) == len(DAYS):
-        return "day"
-    *first, last = (DAY_NAMES[d] for d in chosen)
-    return f"{', '.join(first)} and {last}" if first else last
 
 
 def spoken_time(moment: datetime) -> str:

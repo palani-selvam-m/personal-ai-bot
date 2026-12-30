@@ -21,6 +21,7 @@ from assistant.domain.policies.access import (
     OWNER_TIME,
     QUESTION_TIME,
     RequestType,
+    worded,
 )
 from assistant.domain.policies.team_chart import Place
 
@@ -31,6 +32,11 @@ NOBODY = "Nobody asked yet"
 class PeopleQuestion:
     question: str
     names: list[str] = field(default_factory=list)  # empty: find out who could know
+    wanted: str = ""  # only these parts of it, one on each line. Empty: all of it
+
+    @property
+    def text(self) -> str:
+        return worded(self.question, self.wanted)
 
 
 @dataclass(frozen=True)
@@ -74,7 +80,7 @@ class AskPeople:
     async def __call__(self, questions: list[PeopleQuestion], tell: Callable[[str], None]) -> Asked:
         said: list[Said] = []
         warnings: list[str] = []
-        todo: list[tuple[Place, str]] = []
+        todo: list[tuple[Place, PeopleQuestion]] = []
         further: list[Job] = []  # nothing goes to them before the user has chosen the way
         try:
             async with asyncio.timeout(QUESTION_TIME.total_seconds()):
@@ -83,7 +89,7 @@ class AskPeople:
                     found = await self._find(self._user.id, item.question, item.names)
                     warnings += found.warnings
                     if found.problem:
-                        said.append(Said(NOBODY, item.question, found.problem, False))
+                        said.append(Said(NOBODY, item.text, found.problem, False))
                     targets = []
                     for member in found.people:
                         between = await self._find.between(self._user.id, member.user_id)
@@ -91,10 +97,10 @@ class AskPeople:
                             through = [p.name for p in between]
                             targets.append(Target(member.name, member.user_id, through))
                         else:
-                            todo.append((member, item.question))
+                            todo.append((member, item))
                     if targets:
-                        further.append(self._way(item.question, targets))
-                        said += [Said(t.person, item.question, _choose(t), False) for t in targets]
+                        further.append(self._way(item, targets))
+                        said += [Said(t.person, item.text, _choose(t), False) for t in targets]
                 asked = {m.user_id for m, _ in todo} | {
                     t.user_id for job in further for t in job.details.people
                 }
@@ -108,38 +114,44 @@ class AskPeople:
             return Asked(said, [], [*warnings, "Asking the others took too long."])
         jobs = further
         for (member, question), (reply, reached) in zip(todo, replies, strict=True):
-            said.append(Said(member.name, question, _spoken(member, reply), reached))
+            said.append(Said(member.name, question.text, _spoken(member, reply), reached))
             warnings += [f"{member.name}: {w}" for w in reply.warnings]
             if reply.can_ask:
                 jobs.append(self._card(member, question, reply))
         return Asked(said, jobs, warnings)
 
-    async def _ask(self, member: Place, question: str) -> tuple[Reply, bool]:
+    async def _ask(self, member: Place, item: PeopleQuestion) -> tuple[Reply, bool]:
         """The reply, and whether the question reached their assistant."""
         try:
             profile = (await self._store.profiles([member.user_id])).get(member.user_id)
             if profile is None:
                 return Reply("failed", f"{member.name} does not use the assistant yet."), False
-            return await self._network.ask(self._user.id, profile.bot_id, question), True
+            reply = await self._network.ask(
+                self._user.id, profile.bot_id, item.question, wanted=item.wanted
+            )
+            return reply, True
         except DomainError as error:
             return Reply("failed", warnings=[str(error)]), False
 
-    def _card(self, member: Place, question: str, reply: Reply) -> Job:
+    def _card(self, member: Place, item: PeopleQuestion, reply: Reply) -> Job:
         return Job(
             title=f"Ask {member.name}",
             details=Colleague(
                 person=member.name,
                 user_id=member.user_id,
-                question=question,
+                question=item.question,
                 topics=[t.value for t in reply.can_ask],
                 deadline=self._now() + OWNER_TIME,
+                wanted=item.wanted,
             ),
         )
 
-    def _way(self, question: str, targets: list[Target]) -> Job:
+    def _way(self, item: PeopleQuestion, targets: list[Target]) -> Job:
         return Job(
             title=f"Ask about {_listed(t.person for t in targets)}",
-            details=Chain(question, targets, self._now() + OWNER_TIME),
+            details=Chain(
+                item.question, targets, self._now() + OWNER_TIME, wanted=item.wanted
+            ),
         )
 
     # For questions to people further down, once the user has chosen the way
@@ -148,7 +160,7 @@ class AskPeople:
         way: Chain = job.details
         people = [t.user_id for t in way.people]
         return await self._chain.look(
-            self._user.id, job.id, way.question, people, way.direct, way.deadline
+            self._user.id, job.id, way.question, people, way.direct, way.deadline, way.wanted
         )
 
     # For the questions their owner decides on, once the user has confirmed

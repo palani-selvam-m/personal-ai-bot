@@ -53,17 +53,21 @@ def delegate(state: AgentState) -> list[Send] | str:
         and not state["needs_followup"]
         and not state.get("findings")
         and not people
+        and not state.get("ask_later")
     )
     work = [Send("specialist", {**shared, "assignment": item}) for item in assignments]
     if state["to_remember"]:
         work.append(Send("remember", {"to_remember": state["to_remember"]}))
     if people:
         work.append(Send("colleagues", {"people": people}))
-    return work or "write"
+    return work or after_work(state)
 
 
 def after_work(state: AgentState) -> str:
-    return "supervise" if state["needs_followup"] else "write"
+    """People are asked last, so that only what the user's own sources do not tell goes to them."""
+    if state["needs_followup"]:
+        return "supervise"
+    return "colleagues" if state.get("ask_later") else "write"
 
 
 def recorded(name: str, node: Callable[[Any], Awaitable[AgentState]]) -> Callable:
@@ -109,7 +113,7 @@ class LangGraphAgent:
         add("remember", RememberNode(memory))
         add("supervise", SuperviseNode(settings))
         add("specialist", SpecialistNode(settings, gmail, mcp, outlook))
-        add("colleagues", ColleaguesNode(ask_people))
+        add("colleagues", ColleaguesNode(settings, ask_people))
         add("write", WriteNode(settings))
         builder.add_edge(START, "route")
         builder.add_edge("route", "recall")
@@ -118,7 +122,7 @@ class LangGraphAgent:
             "supervise", delegate, ["specialist", "remember", "colleagues", "write"]
         )
         for work in ("specialist", "remember", "colleagues"):
-            builder.add_conditional_edges(work, after_work, ["supervise", "write"])
+            builder.add_conditional_edges(work, after_work, ["supervise", "colleagues", "write"])
         builder.add_edge("write", END)
         self._graph = builder.compile()
 

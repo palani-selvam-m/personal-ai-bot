@@ -52,9 +52,10 @@
   padding: 0.42rem 0.6rem; font-weight: 450; font-size: 0.89rem; }
 .history .open-chat > span:not(.spinner, .dot) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .history [aria-current] { color: var(--text-primary); font-weight: 600; }
-.history .tool-btn { opacity: 0; width: 28px; height: 28px; }
-.history li:hover .tool-btn, .history .tool-btn:focus-visible { opacity: 1; }
-@media (hover: none) { .history .tool-btn { opacity: 1; } }
+.history .rename { flex: 1; min-width: 0; margin: 2px; padding: 0.35rem 0.5rem; font-size: 0.89rem; }
+.history .tool-btn { width: 28px; height: 28px; }
+/* Until then they leave their room to the title, but can still be reached with the keyboard. */
+@media (hover: hover) { .history li:not(:hover, :focus-within) .tool-btn { width: 0; border: 0; opacity: 0; } }
 .history .muted { padding: 0 0.6rem; }
 .rail-foot { padding: 0.7rem 0.85rem 0.85rem; border-top: 1px solid var(--border-subtle); }
 .trust { display: flex; align-items: center; gap: 0.5rem; font-size: 0.75rem; color: var(--text-secondary);

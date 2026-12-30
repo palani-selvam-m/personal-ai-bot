@@ -17,6 +17,9 @@ worth.
 - Write each open part with the words of the question, and add only what it takes to understand it
   alone: "who sent the invoice mail", not "who sent it". Never add a wish of your own.
 - If the question says to answer only some parts, only those count.
+- Whom to ask, where to look and the form of the answer ("ask Ravi", "check the mails", "a short
+  report") are no parts of their own, if the question goes on to say what it wants to know. Nor is
+  what the asker wants to know about their own tasks or mail ("my tasks").
 {none}
 - `unsure`: the parts that are answered, but not reliably: the answer guesses or says that it is not
   certain, contradicts itself, is about another person, project or time than was asked, or rests on

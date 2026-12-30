@@ -48,7 +48,8 @@ class AgentState(TypedDict, total=False):
     can_follow_up: bool  # whether this user may be offered jobs that go on for days
     follow_up: FollowUp  # the kind the user's own message asks for, if any
     can_ask_people: bool  # whether this user may have other people's assistants asked
-    people: list[PeopleQuestion]  # what the user's own message asks of them
+    people: list[PeopleQuestion]  # what the user's own message asks of them, to ask now
+    ask_later: list[PeopleQuestion]  # the same, once the user's own sources were searched
     memories: list[Memory]  # what the user taught that could matter here
     playbook: Memory | None  # the taught procedure the supervisor chose
     to_remember: list[MemoryChange]

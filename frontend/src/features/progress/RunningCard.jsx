@@ -4,6 +4,7 @@ import Button from "../../shared/components/Button.jsx";
 import { JobStory, seen } from "../jobs/Followup.jsx";
 import Timeline from "../requests/Timeline.jsx";
 import { between, when, HEADINGS } from "../jobs/JobCard.jsx";
+import { spokenTiming } from "../jobs/Timing.jsx";
 
 const GOT_IT = ["sent", "unknown"]; // they may have read it, so they may reply
 const LOST = { ask: "No more reminders are sent. ", colleague: "Your question is taken back. ",
@@ -93,6 +94,13 @@ function times(job) {
   const d = job.details;
   const next = job.next_at && (new Date(job.next_at) <= new Date() ? "in a moment" : soon(job.next_at));
   if (job.kind === "schedule") return [next && `Next run: ${next}`];
+  if (job.kind === "poll")
+    return [
+      spokenTiming(d),
+      job.looked_at && `Checked: ${soon(job.looked_at)}`,
+      next && `Next check: ${next}`,
+      (d.every > 0 || d.cron.length > 0) && d.until && `Ends: ${when(d.until)}`,
+    ];
   if (d.only_at_end) return [`Looks once: ${soon(d.until)}`];
   return [
     forPeople(job)
@@ -118,7 +126,7 @@ export default function RunningCard({ job, onChange, onOpenChat }) {
   }
 
   async function stop() {
-    const after = forPeople(job) ? "" : "Nothing already sent is taken back.";
+    const after = forPeople(job) || job.kind === "poll" ? "" : "Nothing already sent is taken back.";
     if (!window.confirm(`Stop this?\n\n${job.title}\n\n${LOST[job.kind] ?? ""}${after}`)) return;
     await run(() => apiPost(`/jobs/${job.id}/cancel`, {}));
   }

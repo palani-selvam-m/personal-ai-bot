@@ -105,6 +105,22 @@ def test_only_what_is_missing_goes_on_in_the_askers_own_words(firm):
     asyncio.run(test())
 
 
+def test_only_what_the_asker_misses_is_asked_along_the_whole_way(firm):
+    async def test():
+        firm.bots.gaps = {KUMARESAN: "- the date"}
+        until, about = firm.time_at(3), [ID[ELI]]
+        for _ in range(2):
+            await firm.chain.look(ID[KARTHIK], "job", QUESTION, about, False, until, "- the date")
+            await firm.settle()
+        for *_, question, _ in firm.bots.asked:
+            assert question.startswith("Answer only this:\n- the date\n")
+            assert question.endswith(QUESTION)
+        assert len(firm.bots.asked) == 2
+        assert firm.bots.combined[0][0].startswith("Answer only this:")
+
+    asyncio.run(test())
+
+
 def test_i_cannot_see_it_is_no_answer_and_ends_with_the_person_who_knows(firm):
     """The first real question: the lead saw no tasks and no mail, and the member's mail failed."""
 

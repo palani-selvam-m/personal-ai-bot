@@ -29,7 +29,7 @@ from assistant.application.use_cases.orchestrator import request_id_of
 from assistant.domain.entities.leg import Leg
 from assistant.domain.entities.timeline import Step, timeline
 from assistant.domain.errors import DomainError, NotAllowed
-from assistant.domain.policies.access import LABELS, MAX_WORKING, RequestType
+from assistant.domain.policies.access import LABELS, MAX_WORKING, RequestType, worded
 
 MAX_ATTEMPTS = 2  # at one step, when the app stopped halfway: each costs tokens
 REASONS = {
@@ -84,7 +84,14 @@ class RunChain:
     # For the asker
 
     async def look(
-        self, asker: str, key: str, question: str, about: list[str], direct: bool, until: datetime
+        self,
+        asker: str,
+        key: str,
+        question: str,
+        about: list[str],
+        direct: bool,
+        until: datetime,
+        wanted: str = "",
     ) -> Standing:
         """Sends the question on its way the first time, and then says how it stands."""
         root = request_id_of(asker, key)
@@ -93,7 +100,7 @@ class RunChain:
             if direct:
                 await self._check_direct(asker, about)
             first = Leg(root, root, "", asker, asker, question, until, about, direct,
-                        trace=tracing.origin())  # fmt: skip
+                        wanted=wanted, trace=tracing.origin())  # fmt: skip
             await self._legs.begin(first)
             tree = [first]
         if tree[0].open:
@@ -317,7 +324,9 @@ class RunChain:
             named = [(await self._name(part.owner), part.answer) for part in said]
             try:
                 async with self._places:
-                    summary = await self._responder.combine(leg.question, named)
+                    summary = await self._responder.combine(
+                        worded(leg.question, leg.wanted), named
+                    )
             except Exception as error:
                 log.warning("No summary: %s", type(error).__name__)
                 summary = ""

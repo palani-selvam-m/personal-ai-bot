@@ -8,13 +8,13 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from assistant.application.ports.jobs import Refused
-from assistant.domain.entities.job import Schedule
+from assistant.domain.entities.job import Poll
 from assistant.domain.errors import DomainError
 from assistant.infrastructure.agent.follow_up import (
     find_person,
     question_tool,
+    regular_job,
     watch_tool,
-    weekly_job,
 )
 from assistant.infrastructure.sources import teams_messages
 from assistant.infrastructure.sources.erp_actions import ErpRecords
@@ -149,14 +149,22 @@ class _Opened:
         return False
 
 
-def test_a_weekly_job_needs_days_and_a_time():
+def test_the_closest_timing_that_is_allowed_is_prepared():
     now = datetime.now(ZONE)
-    job = weekly_job("What is overdue?", ["mon"], "10:00", now)
-    assert job.title == "Every Monday at 10:00"
-    assert job.details == Schedule("What is overdue?", ["mon"], "10:00")
-    for days, time in (([], "10:00"), (["mon"], ""), (["mon"], "25:00")):
-        with pytest.raises(DomainError):
-            weekly_job("What is overdue?", days, time, now)
+    tonight = now + timedelta(hours=5)
+    job, changed = regular_job(Poll("Any wishes?", every=60, until=tonight), "Birthday wishes", now)
+    assert (job.title, job.details.until, changed) == ("Birthday wishes", tonight, "")
+    job, changed = regular_job(Poll("Any wishes?", every=1), " ", now)
+    assert (job.title, job.details.every) == ("Regular check", 15)
+    assert "15 minutes" in changed
+    assert timedelta(days=13) < job.details.until - now < timedelta(days=14)
+    far = Poll("Any mail?", cron=["0 9-18 * * *"], until=now + timedelta(days=90))
+    job, changed = regular_job(far, "Mail", now)
+    assert "14 days" in changed
+    weekly = Poll("What is overdue?", cron=["0 10 * * 1"], timing="every Monday at 10")
+    assert regular_job(weekly, "Overdue", now)[0].details == weekly  # goes on without an end
+    with pytest.raises(DomainError):
+        regular_job(Poll("What is overdue?", cron=["10:00"]), "", now)
 
 
 class FakeTeamsServer:

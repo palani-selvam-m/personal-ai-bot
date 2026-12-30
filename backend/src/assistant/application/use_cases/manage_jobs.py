@@ -1,13 +1,20 @@
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from assistant.application import tracing
 from assistant.application.ports.jobs import JobStorePort, SchedulerPort
-from assistant.domain.entities.job import Ask, Chain, Colleague, Job
+from assistant.domain.entities.job import Ask, Chain, Colleague, Job, Poll
 from assistant.domain.errors import DomainError
 from assistant.domain.policies.jobs import MAX_RUNNING, check
+
+
+@dataclass(frozen=True)
+class Timing:
+    every: int
+    cron: list[str]
+    until: datetime | None
 
 
 class ManageJobs:
@@ -28,10 +35,15 @@ class ManageJobs:
         self._tracer = tracer or tracing.Tracer()
 
     async def confirm(
-        self, job_id: str, chat_ids: list[str] | None = None, direct: bool = False
+        self,
+        job_id: str,
+        chat_ids: list[str] | None = None,
+        direct: bool = False,
+        timing: Timing | None = None,
     ) -> Job:
         """Starts it. `chat_ids` are the people still ticked, for a job that asks people. `direct`
-        skips those in between, for a question that would be passed on."""
+        skips those in between, for a question that would be passed on. `timing` is what the user
+        changed on the card of a regular check."""
         self._scheduler.require_ready()
         job = await self._get(job_id)
         if job.status != "waiting":
@@ -41,6 +53,10 @@ class ManageJobs:
             job = replace(job, details=replace(job.details, people=people))
         if isinstance(job.details, Chain):
             job = replace(job, details=replace(job.details, direct=direct))
+        if isinstance(job.details, Poll) and timing:
+            same = timing.cron == job.details.cron
+            words = job.details.timing if same else ", ".join(timing.cron)
+            job = replace(job, details=replace(job.details, **vars(timing), timing=words))
         check(job.details, self._now())
         if len(await self._store.running()) >= MAX_RUNNING:
             raise DomainError(f"{MAX_RUNNING} follow-ups are already running. Cancel one first.")

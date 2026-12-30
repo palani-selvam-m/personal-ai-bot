@@ -12,7 +12,7 @@ const KINDS = [
   ["watch", "Watching"],
   ["colleague", "Waiting for a colleague"],
   ["ask", "Asked in Teams"],
-  ["schedule", "Weekly"],
+  ["poll", "Regular checks"],
 ];
 
 // Whatever goes on without the user: what it waits for, when it is looked at again, and what
@@ -20,7 +20,7 @@ const KINDS = [
 export default function Progress({ go, jobs, requests, onOpenChat }) {
   const [tab, setTab] = useState("all");
   const [failed, setFailed] = useState("");
-  const of = (kind) => jobs.items.filter((j) => kind === "all" || j.kind === kind || (kind === "colleague" && j.kind === "chain"));
+  const of = (kind) => jobs.items.filter((j) => kind === "all" || j.kind === kind || (kind === "colleague" && j.kind === "chain") || (kind === "poll" && j.kind === "schedule"));
   const isRunning = (j) => j.status === "running";
   const running = of(tab).filter(isRunning);
   const over = of(tab).filter((j) => OVER.includes(j.status));
@@ -93,7 +93,7 @@ export default function Progress({ go, jobs, requests, onOpenChat }) {
             <strong>Nothing is running.</strong>
             <p className="muted">
               Ask in the chat, for example: “Tell me when this task moves to Pending Review”, or
-              “Every Monday at 10, show me the overdue tasks”. It appears here once you confirm it.
+              “Check every hour until tonight whether the client replied”. It appears here once you confirm it.
             </p>
           </div>
         )}

@@ -227,6 +227,18 @@ def test_the_card_puts_the_whole_question_to_the_owner_with_what_was_found(compa
     assert "Still open:\n- the banner" in request.talk[0].text
 
 
+def test_what_the_asker_knows_already_is_not_asked(company):
+    company.bots.gaps = {ELI: "- the date"}
+    item = PeopleQuestion(QUESTION, ["Eli"], "- the date")
+    direct = asyncio.run(company.asks(KUMARESAN)([item], lambda _: None))
+    assert company.bots.asked[0][2].startswith("Answer only this:\n- the date\n")
+    card = direct.jobs[0].details
+    assert (card.question, card.wanted) == (QUESTION, "- the date")
+    assert direct.said[0].question.endswith(QUESTION)
+    (way,) = asyncio.run(company.asks(KARTHIK)([item], lambda _: None)).jobs
+    assert (way.details.question, way.details.wanted) == (QUESTION, "- the date")
+
+
 def test_the_scorer_gets_no_names_or_addresses(company):
     (job,) = company.ask(KARTHIK, "How is the Payments work going?").jobs
     assert [p.user_id for p in job.details.people] == [ID[MIA]]

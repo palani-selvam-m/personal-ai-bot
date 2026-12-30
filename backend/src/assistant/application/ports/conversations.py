@@ -17,4 +17,7 @@ class ConversationPort(Protocol):
         """Adds to the conversation, starting it if it is new."""
         ...
 
+    async def rename(self, conversation_id: str, title: str) -> None:
+        """Gives it a title of the user's own, which later messages leave as it is."""
+
     async def delete(self, conversation_id: str) -> None: ...

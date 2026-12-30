@@ -6,6 +6,7 @@ it does not matter how often it runs, or whether the app was stopped in between.
 
 import logging
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import datetime, timedelta, tzinfo
 
 from assistant.application import tracing
@@ -16,6 +17,7 @@ from assistant.application.ports.jobs import (
     JobRegistryPort,
     JobStorePort,
     MessengerPort,
+    NewsPort,
     RecordPort,
     Refused,
     SummaryPort,
@@ -31,6 +33,7 @@ from assistant.domain.entities.job import (
     Job,
     JobMessage,
     Person,
+    Poll,
     Schedule,
     Watch,
 )
@@ -39,8 +42,13 @@ from assistant.domain.policies.jobs import (
     CHECK_COLLEAGUE,
     CHECK_RECORD,
     CHECK_REPLIES,
+    MAX_TOLD,
     REMINDER_GAP,
     START_WITHIN,
+    TELL_AFTER,
+    TOO_LATE,
+    first_check,
+    next_check,
     next_sending_time,
     spoken_time,
 )
@@ -48,6 +56,11 @@ from assistant.domain.policies.jobs import (
 CLOCKS_DIFFER = timedelta(minutes=2)  # between this computer and Teams, at most
 KEEP_TRYING = timedelta(hours=1)  # to read the last replies, after the deadline
 SENT = ("sent", "unknown")  # they may have got it, so they may reply
+CHECK = """{question}
+
+(This is an automatic check that the user set up. It is now {now}.{since} Look it up now. Report
+everything you find that fits, with names, times and details, or say in one sentence that there is
+nothing.)"""
 
 
 class RunEveryonesJobs:
@@ -86,7 +99,9 @@ class RunJobs:
         withdraw: Callable[[Job], Awaitable[None]] | None = None,
         tracer: tracing.Tracer | None = None,
         pass_on: Callable[[Job], Awaitable[Standing]] | None = None,
+        news: NewsPort | None = None,
     ) -> None:
+        self._news = news  # tells what of a regular check the user does not know yet
         self._pass_on = pass_on  # sends a question along the team chart, and says how it stands
         self._store = store
         self._messenger = messenger
@@ -110,7 +125,10 @@ class RunJobs:
             "follow_up", kind, cause=job.trace, conversation_id=job.conversation_id,
             apart=True, quiet=True,
         ) as running:  # fmt: skip
-            next_at = await self._step(job, now)
+            if isinstance(job.details, Poll):
+                next_at = await self._poll(job, job.details, now, running)
+            else:
+                next_at = await self._step(job, now)
             if next_at:
                 await self._store.checked(job_id, now, next_at)
             else:
@@ -160,6 +178,75 @@ class RunJobs:
     async def _load(self, job_id: str) -> Job | None:
         found = await self._store.get([job_id])
         return found[0] if found and found[0].status == "running" else None
+
+    # Checking again and again
+
+    async def _poll(
+        self, job: Job, poll: Poll, now: datetime, running: tracing.Running
+    ) -> datetime | None:
+        due = job.next_at or first_check(poll, job.decided_at or now)
+        if due and now < due:
+            return due
+        next_at = next_check(poll, now)
+        if due and next_at and poll.cron and now - due > TOO_LATE:
+            return next_at
+        if next_at:  # noted first, so that a check that is cut off is left out and not repeated
+            await self._store.checked(job.id, now, next_at)
+        running.keep()
+        when, over = spoken_time(now), next_at is None
+        try:
+            answer, news = await self._look(job, poll, now)
+        except Exception as error:
+            running.fail(error)
+            await self._miss(job, when, _text(error), over)
+            return next_at
+
+        told = job.told
+        if news and poll.report != "always":
+            told = _shortened(f"{told}\n\n**{when}**\n{news}".strip())
+        if not await self._store.looked(job.id, now, told):
+            return None  # stopped meanwhile
+        if news and poll.report == "once":
+            await self._finish(job, "done", news, answer)
+            return None
+        if over:
+            await self._finish(job, "done", _last_words(poll, news, told, when), answer)
+            return None
+        if news:
+            await self._store.ran(job.id, news)
+            await self._tell(job, news, answer)
+        await self._store.note(
+            job.id, f"{when}: {'found something' if news else 'nothing new'}"
+        )
+        return next_at
+
+    async def _look(self, job: Job, poll: Poll, now: datetime) -> tuple[Answer, str]:
+        """The assistant's answer, and what of it to tell. It raises if it could not look: that
+        is never the same as having found nothing."""
+        if poll.report == "always":
+            answer = await self._ask(poll.question, [], None, can_act=True)
+            return answer, answer.text
+        since = f" The last check was {spoken_time(job.looked_at)}." if job.looked_at else ""
+        question = CHECK.format(question=poll.question, now=spoken_time(now), since=since)
+        # Nothing is prepared for approval here, or every check would prepare it again.
+        answer = await self._ask(question, [], None, can_act=False)
+        news = await self._news(poll.question, job.told, answer.text) if answer.tools_used else ""
+        if not news and (answer.failed or not answer.tools_used):
+            raise DomainError(" ".join(answer.warnings) or "Nothing could be looked up.")
+        if news and answer.failed:
+            news += "\n\nNot everything could be read: " + " ".join(answer.warnings)
+        return answer, news
+
+    async def _miss(self, job: Job, when: str, problem: str, over: bool) -> None:
+        if over:
+            before = f"Found until then:\n\n{job.told}\n\n" if job.told else ""
+            await self._finish(job, "failed", f"{before}The last check failed: {problem}")
+            return
+        await self._store.note(job.id, f"{when}: could not check. {problem}")
+        if await self._store.missed(job.id) == TELL_AFTER:  # once, not every time
+            text = f"The last {TELL_AFTER} checks failed: {problem}\n\nI keep trying."
+            await self._store.ran(job.id, text)
+            await self._tell(job, text)
 
     # Watching a record
 
@@ -390,19 +477,49 @@ class RunJobs:
             result = plain_summary(job)
         await self._finish(job, "done", f"{result}\n\n{problem}".strip())
 
-    async def _finish(self, job: Job, status: str, result: str) -> None:
-        if not await self._store.close(job.id, status, result):
-            return
+    async def _finish(
+        self, job: Job, status: str, result: str, answer: Answer | None = None
+    ) -> None:
+        if await self._store.close(job.id, status, result):
+            await self._tell(job, result, answer)
+
+    async def _tell(self, job: Job, result: str, answer: Answer | None = None) -> None:
+        """Writes it into the chat in which the user asked for it."""
         if not job.conversation_id:
             return
         text = f"**Follow-up: {job.title}**\n\n{result}"
-        way = [Source("timeline", "Timeline", job.id)] if isinstance(job.details, Chain) else []
-        try:
-            await self._conversations.append(
-                job.conversation_id, [SavedMessage("assistant", text, sources=way)]
+        said = SavedMessage("assistant", text)
+        if isinstance(job.details, Chain):
+            said = replace(said, sources=[Source("timeline", "Timeline", job.id)])
+        elif answer:
+            said = replace(
+                said,
+                tools_used=answer.tools_used,
+                actions=[action.id for action in answer.actions],
+                sources=answer.sources,
             )
+        try:
+            await self._conversations.append(job.conversation_id, [said])
         except DomainError as error:  # it is still shown under Follow-ups
             logging.getLogger("assistant").warning("A result is not in its chat: %s", error)
+
+
+def _last_words(poll: Poll, news: str, told: str, when: str) -> str:
+    if poll.report == "always":
+        return news
+    if not poll.every and not poll.cron:
+        return news or "I looked, and there was nothing."
+    if told:
+        return f"That was the last check. This is what was found:\n\n{told}"
+    return f"That was the last check, {when}. Nothing was found."
+
+
+def _shortened(told: str) -> str:
+    """The latest of it, from the beginning of a find."""
+    if len(told) <= MAX_TOLD:
+        return told
+    rest = told[-MAX_TOLD:]
+    return rest[rest.find("\n\n**") + 2 :] if "\n\n**" in rest else rest
 
 
 def _seen_by(way: Chain) -> str:

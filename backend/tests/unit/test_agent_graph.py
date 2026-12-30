@@ -1,5 +1,6 @@
 import asyncio
 from contextlib import asynccontextmanager
+from datetime import date, timedelta
 
 import anyio
 import httpx
@@ -509,26 +510,49 @@ def test_only_the_right_specialist_can_prepare_a_follow_up(ask):
     assert asking.text == "Read gmail_search."
 
 
+def planned_job(**changes):
+    values = {
+        "topic": "Birthday wishes",
+        "request": "Did anyone in .NET Team wish me?",
+        "every_minutes": 60,
+        "cron": [],
+        "timing": "",
+        "until": "",
+        "report": "new",
+    }
+    return {**values, **changes}
+
+
 def test_nobody_else_can_prepare_one(ask):
     assert "suggest" not in run_follow_up(ask, follow_up("watch", "task"), False).text
-    weekly = {"question": "What is overdue?", "days": ["mon"], "time": "10:00"}
-    assert run_follow_up(ask, follow_up("schedule", schedule=[weekly]), False).jobs == []
+    assert run_follow_up(ask, follow_up("schedule", schedule=[planned_job()]), False).jobs == []
     fields = set(plan_schema(["task"], can_act=True).model_fields)
     assert not fields & {"follow_up", "schedule"}
 
 
-def test_a_weekly_request_is_prepared_and_not_carried_out(ask):
-    weekly = {"question": "What is overdue?", "days": ["mon"], "time": "10:00"}
-    answer = run_follow_up(ask, follow_up("schedule", "task", schedule=[weekly]), True)
-    assert [job.title for job in answer.jobs] == ["Every Monday at 10:00"]
-    assert (answer.tools_used, answer.actions) == ([], [])
-    assert "Every Monday at 10:00: What is overdue?" in ask.writer.sent[0]["content"]
+def test_any_request_can_become_a_job_and_is_not_carried_out_now(ask):
+    until = f"{date.today() + timedelta(days=1)}T23:59"
+    planned = follow_up("schedule", "communication", schedule=[planned_job(until=until)])
+    answer = run_follow_up(ask, planned, True)
+    (job,) = answer.jobs
+    assert (job.title, job.details.every, job.details.report) == ("Birthday wishes", 60, "new")
+    assert f"{job.details.until:%Y-%m-%dT%H:%M}" == until
+    assert (answer.tools_used, answer.actions, answer.warnings) == ([], [], [])
+    prompt = ask.writer.sent[0]["content"]
+    assert "Birthday wishes, every hour, until" in prompt
+    assert "Did anyone in .NET Team wish me?" in prompt
 
-    answer = run_follow_up(ask, follow_up("schedule", schedule=[{**weekly, "time": ""}]), True)
-    assert (answer.jobs, answer.warnings) == ([], [])
-    answer = run_follow_up(ask, follow_up("schedule", schedule=[{**weekly, "time": "10"}]), True)
-    assert answer.jobs == []
-    assert "The time must look like" in answer.warnings[0]
+
+def test_fixed_times_and_missing_or_impossible_ones(ask):
+    weekly = planned_job(every_minutes=0, cron=["0 10 * * 1"], timing="every Monday at 10")
+    answer = run_follow_up(ask, follow_up("schedule", schedule=[weekly]), True)
+    assert (answer.jobs[0].details.cron, answer.jobs[0].details.until) == (["0 10 * * 1"], None)
+    answer = run_follow_up(ask, follow_up("schedule"), True)
+    assert (answer.jobs, answer.warnings) == ([], [])  # the answer asks for the time
+    for wrong in ({"cron": ["at ten"]}, {"until": "tonight"}, {"until": "2020-01-01T10:00"}):
+        answer = run_follow_up(ask, follow_up("schedule", schedule=[planned_job(**wrong)]), True)
+        assert answer.jobs == []
+        assert "It was not prepared." in answer.warnings[0]
 
 
 @pytest.mark.parametrize(

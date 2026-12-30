@@ -14,6 +14,11 @@ MAX_LISTED = 50
 MAX_TITLE = 80
 
 
+def _title(text: str) -> str:
+    title = " ".join(text.split())
+    return title if len(title) <= MAX_TITLE else title[: MAX_TITLE - 1] + "…"
+
+
 class PostgresConversations:
     """Every statement filters by user, the database checks that again, and the texts are
     encrypted with a key of this user alone."""
@@ -67,9 +72,7 @@ class PostgresConversations:
         ]
 
     async def append(self, conversation_id: str, messages: list[SavedMessage]) -> None:
-        title = " ".join(messages[0].content.split())
-        if len(title) > MAX_TITLE:
-            title = title[: MAX_TITLE - 1] + "…"
+        title = _title(messages[0].content)
         async with self._database.connection(self._user_id) as db:
             await self._delete_old(db)
             found = await db.fetchval(
@@ -100,6 +103,21 @@ class PostgresConversations:
                     for m in messages
                 ],
             )
+
+    async def rename(self, conversation_id: str, title: str) -> None:
+        title = _title(title)
+        if not title:
+            raise DomainError("The title is empty.")
+        async with self._database.connection(self._user_id) as db:
+            # Its date stays: a new title is no new message, and keeps nothing longer.
+            found = await db.fetchval(
+                "update conversations set title = $3 where user_id = $1 and id = $2 returning id",
+                self._user_id,
+                UUID(conversation_id),
+                self._cipher.seal(title),
+            )
+        if not found:
+            raise DomainError("That chat no longer exists.")
 
     async def delete(self, conversation_id: str) -> None:
         async with self._database.connection(self._user_id) as db:

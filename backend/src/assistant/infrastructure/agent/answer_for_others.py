@@ -246,8 +246,10 @@ class Bots:
         looked = {kind for name in answer.tools_used if (kind := kind_of(name))} | {*answer.failed}
         return BotAnswer(answer.text, warnings, answer.failed, sorted(looked))
 
-    async def review(self, question: str, answer: str, own: bool) -> Checked:
-        return await pass_on.review(self._settings, question, answer, own)
+    async def review(
+        self, question: str, answer: str, own: bool, closed: list[str] = (), unread: list[str] = ()
+    ) -> Checked:
+        return await pass_on.review(self._settings, question, answer, own, closed, unread)
 
     async def problems(self, owner: str, sources: set[str]) -> list[str]:
         return await asyncio.to_thread(self._problems, owner, sources)

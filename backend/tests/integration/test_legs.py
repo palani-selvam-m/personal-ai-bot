@@ -83,7 +83,10 @@ def test_a_card_closes_with_its_question_and_names_who_began_it(tmp_path):
 
         # What is open, and what the owner and their assistant say about it, is the owner's alone.
         number, wanted = str(uuid4()), f"- {SECRET}"
-        made, _ = await requests.create(number, A, B, topics, "Late?", wanted=wanted)
+        made, _ = await requests.create(
+            number, A, B, topics, "Late?", wanted=wanted, draft="Found."
+        )
+        assert made.draft == "Found."
         assert (made.wanted, made.talk) == (wanted, [])
         assert await requests.save_draft(number, "", "", f"Do you know {SECRET}?")
         talk = [*(await requests.get(number)).talk, Line("owner", f"Yes, {SECRET}")]

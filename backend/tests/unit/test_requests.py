@@ -201,8 +201,10 @@ def test_only_what_is_always_shared_is_used_and_the_rest_waits_on_a_card(company
     assert (owner, asker, question, sources) == (ELI, "Kumaresan S", QUESTION, {"erp"})
     (job,) = asked.jobs
     assert (job.title, job.details.user_id) == ("Ask Eli Thomas", ID[ELI])
-    assert set(job.details.topics) == {TEAMS, MAIL, RequestType.QUESTION}
-    assert job.details.wanted == "- the banner" and "- the banner" in asked.said[0].text
+    # The ERP again, because what it gave was held back.
+    assert set(job.details.topics) == {ERP, TEAMS, MAIL, RequestType.QUESTION}
+    assert "- the banner" in asked.said[0].text and "says" not in asked.said[0].text
+    assert "fine" not in repr(company.store.exchanges)
     assert company.store.requests == {}  # not asked before the button
 
 
@@ -211,7 +213,7 @@ def test_a_complete_answer_needs_no_card(company):
     assert asked.jobs == [] and "eli@x.com says" in asked.said[0].text
 
 
-def test_the_card_puts_only_the_open_part_to_the_owner(company):
+def test_the_card_puts_the_whole_question_to_the_owner_with_what_was_found(company):
     company.bots.gaps = {ELI: "- the banner"}
     (job,) = company.ask(KUMARESAN, QUESTION, "Eli").jobs
 
@@ -221,7 +223,8 @@ def test_the_card_puts_only_the_open_part_to_the_owner(company):
 
     asyncio.run(test())
     (request,) = company.store.requests.values()
-    assert request.wanted == "- the banner"
+    assert (request.wanted, request.draft) == ("", "eli@x.com says: fine.")
+    assert "Still open:\n- the banner" in request.talk[0].text
 
 
 def test_the_scorer_gets_no_names_or_addresses(company):
@@ -272,6 +275,22 @@ def test_nothing_is_asked_when_nothing_is_shared(company):
     assert (company.bots.asked, asked.jobs) == ([], [])
 
 
+@pytest.mark.parametrize("useful", [(TEAMS,), (TEAMS, MAIL)])
+def test_if_only_what_is_never_shared_could_tell_nobody_is_asked(company, useful):
+    async def fits(question, topics):
+        return [t for t in topics if t in useful]
+
+    company.bots.useful = fits
+    company.store.choices[ID[ELI]] = {ERP: Sharing.ASK, TEAMS: Sharing.OFF}
+    asked = company.ask(KUMARESAN, QUESTION, "Eli")
+    if MAIL in useful:  # they can still allow this one
+        assert len(asked.jobs) == 1
+        return
+    assert asked.jobs == [] and company.bots.asked == []
+    assert "because Teams is not shared" in asked.said[0].text
+    assert company.store.log[-1][-1] == "denied"
+
+
 def test_what_is_switched_off_is_named_as_the_reason(company):
     company.store.choices[ID[ELI]] = {TEAMS: Sharing.OFF}
     asked = company.ask(KUMARESAN, QUESTION, "Eli")
@@ -320,7 +339,7 @@ def test_someone_who_has_not_joined_or_connected_anything(tmp_path):
     company = Company(tmp_path, store=Store(joined=(KUMARESAN, ELI)))
     company.bots.sources[ELI] = set()
     asked = company.ask(KUMARESAN, QUESTION, "Eli", "Dev")
-    assert "could not tell" in asked.said[0].text
+    assert "nothing was shared yet" in asked.said[0].text
     assert [job.title for job in asked.jobs] == ["Ask Eli Thomas"]  # they can still say it
     assert "does not use the assistant yet" in asked.said[1].text
     assert asked.warnings == ["Eli Thomas: ERP is not connected."]

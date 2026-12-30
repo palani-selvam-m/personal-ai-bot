@@ -7,6 +7,7 @@ the signed pass of the call, never from a message or a model. No model takes par
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from uuid import UUID, uuid4, uuid5
 
@@ -41,6 +42,7 @@ from assistant.domain.policies.access import (
     worded,
 )
 
+NOT_CERTAIN = " (not certain)"
 NOTHING = "The assistant found nothing that answers it."
 KEYS = UUID("6f6b7f0e-7b0c-4a55-9d2e-0a8f4a7f7c11")
 REFUSED = Reply("refused", "This is not shared with you.")
@@ -50,6 +52,23 @@ log = logging.getLogger("assistant")
 def request_id_of(requester: str, key: str) -> str:
     """The same question of the same person always has the same ID, so it exists only once."""
     return str(uuid5(KEYS, f"{requester}\n{key}"))
+
+
+@dataclass
+class _Asked:
+    """One question at the door."""
+
+    requester: str
+    owner: str
+    question: str
+    wanted: str  # only these parts of it, if any
+    began: datetime
+    leg: Leg | None = None
+    origin: str = ""
+
+    @property
+    def text(self) -> str:
+        return worded(self.question, self.wanted)
 
 
 class Orchestrator:
@@ -78,90 +97,124 @@ class Orchestrator:
     async def ask(
         self, requester: str, bot_id: str, question: str, leg_id: str = "", wanted: str = ""
     ) -> Reply:
-        """Answers from what the owner always shares, and says what that leaves open.
+        """Answers from what the owner always shares, if that is complete and certain.
 
-        An open part is never the end: it goes to the people below, or to the owner on a card.
+        Otherwise it goes to the people below, or to the owner on a card.
         """
         began = datetime.now(UTC)
         owner = await self._owner(bot_id)
-        whole = [wanted or question]
-        question = worded(_checked(question), _short(wanted))
-        leg = await self._leg(requester, owner, leg_id)
-        origin = await self._origin(leg)
+        asked = _Asked(requester, owner, _checked(question), _short(wanted), began)
+        leg = asked.leg = await self._leg(requester, owner, leg_id)
+        asked.origin = await self._origin(leg)
         outcomes = await self._outcomes(requester, owner, leg, leg_id)
         open_ = [t for t, o in outcomes.items() if o is Outcome.ALLOWED]
         asks = [t for t, o in outcomes.items() if o is Outcome.NEEDS_OWNER]
         if not open_ and not asks:
-            await self._refused(requester, owner, question, origin)
+            await self._refused(requester, owner, asked.text, asked.origin)
             return REFUSED
+        if leg and (made := await self._mine(requester, owner, leg.id)):
+            return _standing(made)  # the app stopped right after the card was made
         about = leg.about if leg else []  # further down, and asked next: no card for this one
 
         connected = await self._responder.connected(owner)
         warnings = [f"{LABELS[t]} is not connected." for t in open_ if not _sources(t, connected)]
-        open_ = [t for t in open_ if _sources(t, connected)]
-        asks = [t for t in asks if _sources(t, connected)]
+        missing = [t for t in (*open_, *asks) if not _sources(t, connected)]
+        open_ = [t for t in open_ if t not in missing]
+        asks = [t for t in asks if t not in missing]
         # Here the asker is above the owner, so what is denied is what the owner switched off.
         off = [t for t, o in outcomes.items() if o is Outcome.DENIED]
         if asks or off:
-            useful = await self._responder.useful(question, [*asks, *off])
+            useful = await self._responder.useful(asked.text, [*asks, *off])
             asks = [t for t in asks if t in useful]
-            warnings += [f"{LABELS[t]} is set to “Never share”." for t in off if t in useful]
-        ask_them = [] if about else [*asks, RequestType.QUESTION]
+            off = [t for t in off if t in useful]
+            warnings += [f"{LABELS[t]} is set to “Never share”." for t in off]
+        asks = [] if about else [*asks, RequestType.QUESTION]
+        whole = [asked.wanted or asked.question]
         if not open_:
-            outcome = Outcome.NEEDS_OWNER if ask_them else "not_connected"
-            # With a card, the asker may still put it to the owner. That is an exchange of its own.
-            await self._keep(
-                requester,
-                owner,
-                question,
-                [RequestType.QUESTION],
-                outcome,
-                note=" ".join(warnings),
-                key=leg.id if leg else "",
-                origin=origin,
-                steps=[("received", {"at": began}), ("held" if ask_them else "failed",
-                       {"note": " ".join(warnings)})],
-            )  # fmt: skip
-            return Reply("answered", can_ask=ask_them, warnings=warnings, open=whole)
+            # Only what is never shared could tell, so there is nothing to ask the owner either.
+            only_off = off and not missing and asks == [RequestType.QUESTION]
+            checked = Checked([], False, closed=whole) if only_off else Checked(whole, False)
+            return await self._give(asked, BotAnswer(""), checked, asks, off, warnings)
         try:
             with self._tracer.of(owner).trace("colleague", "answer at once"):
-                answer = await self._answer(origin or requester, owner, question, open_, about)
-                checked = await self._review(question, answer.text, whole, own=not about)
+                answer = await self._answer(
+                    asked.origin or requester, owner, asked.text, open_, about
+                )
+                checked = await self._review(
+                    asked.text, answer, whole, not about, [] if about else off
+                )
         except Exception as error:
             log.warning("A bot could not answer: %s", type(error).__name__)
             reason = "took too long" if isinstance(error, TimeoutError) else "could not answer"
-            note = " ".join([*warnings, f"The assistant {reason}."])
-            await self._keep(
-                requester, owner, question, open_, "failed", note=note,
-                key=leg.id if leg else "", origin=origin,
-                steps=[("received", {"at": began}), ("failed", {"note": note})],
-            )  # fmt: skip
             warnings.append(f"The assistant {reason}.")
-            return Reply("failed", can_ask=ask_them, warnings=warnings, open=whole)
+            return await self._give(
+                asked, BotAnswer(""), Checked(whole, False), asks, [], warnings, failed=True
+            )
         warnings += answer.warnings + _unread(answer.failed)
-        text, notes = answer.text, warnings
-        if not checked.facts:  # "I cannot see it" is no answer, so it is not given as one
-            text, notes = "", [*warnings, NOTHING]
+        return await self._give(asked, answer, checked, asks, off, warnings)
+
+    async def _give(
+        self,
+        asked: "_Asked",
+        answer: BotAnswer,
+        checked: Checked,
+        asks: list[RequestType],
+        off: list[RequestType],
+        warnings: list[str],
+        failed: bool = False,
+    ) -> Reply:
+        """Decides what of an answer goes back now. `asks`: what the owner can be asked about, or
+        nothing if people below are asked next.
+
+        Whatever is in doubt stays with the owner, together with what was found: nobody gets a
+        part of an answer before the owner has seen it. Only the lead of someone who is asked next
+        may give a part, because the rest comes from there.
+        """
+        text = answer.text if checked.facts else ""  # "I cannot see it" is no answer
+        if checked.unsure and not asks:
+            text, checked = "", Checked([asked.wanted or asked.question], False)
+        doubts = _doubts(checked)
         # Where it really looked, not everything it was allowed to look in.
-        looked = [t for t in open_ if set(SOURCES[t]) & set(answer.looked)]
-        read = [t for t in open_ if set(SOURCES[t]) & (set(answer.looked) - set(answer.failed))]
-        found = "none" if not text else "part" if checked.open else "all"
-        look = {"places": [t.value for t in looked], "found": found, "note": " ".join(warnings)}
-        back = ("returned", {"to": requester, "text": text}) if text else (
-            "held" if ask_them else "failed", {})  # fmt: skip
+        looked = _topics(set(answer.looked))
+        read = _topics(set(answer.looked) - set(answer.failed)) if text else []
+        found = "none" if not text else "unsure" if checked.unsure else "part"
+        found = "all" if text and not doubts and not checked.closed else found
+        if checked.closed:
+            text = "\n\n".join(filter(None, [text, _not_shared(off, checked.closed)]))
+        note, said = " ".join(warnings), {"looked": looked, "found": "" if failed else found}
+        look = [("looked", {"places": [t.value for t in looked], "found": found, "note": note})]
+        steps = [("received", {"at": asked.began}), *(look if looked else [])]
+        hold = bool(doubts and asks)
+        why = {} if looked else {"note": note}
+        if hold and asked.leg:
+            reply = await self._put(asked, asks, asked.leg.id, _bullets(doubts), text, note, steps)
+            if reply.state != "waiting":
+                return reply
+            return replace(reply, warnings=warnings, open=doubts, **said)
+        if hold:  # the asker has not decided yet whether to put it to them
+            back, text = ("held", why), ""
+            asks = [*asks, *read]  # so that what was found is found again for the card
+        elif text:
+            back = ("returned", {"to": asked.requester, "text": text})
+        else:
+            back = ("failed", why)
+            warnings = [*warnings, NOTHING] if looked else warnings
+        outcome = "failed" if failed else Outcome.NEEDS_OWNER if hold else Outcome.ALLOWED
+        if not hold and not failed and not read:
+            outcome = Outcome.DENIED if checked.closed else outcome if looked else "not_connected"
         await self._keep(
-            requester, owner, question, looked or [RequestType.QUESTION], Outcome.ALLOWED, text,
-            " ".join(notes), key=leg.id if leg else "", origin=origin,
-            steps=[("received", {"at": began}), ("looked", look), back],
+            asked.requester, asked.owner, asked.text, looked or [RequestType.QUESTION], outcome,
+            text, " ".join(warnings), key=asked.leg.id if asked.leg else "", origin=asked.origin,
+            steps=[*steps, back],
         )  # fmt: skip
         return Reply(
-            "answered",
+            "failed" if failed else "answered",
             text,
-            read if text else [],
-            ask_them if checked.open else [],
+            [] if hold else read,
+            asks if hold else [],
             warnings,
-            open=checked.open,
-            looked=looked,
+            open=doubts,
+            **said,
         )
 
     async def ask_owner(
@@ -179,28 +232,43 @@ class Orchestrator:
         found = await self._mine(requester, owner, key)
         if found:
             return _standing(found)
-        question, wanted = _checked(question), _short(wanted)
-        leg = await self._leg(requester, owner, leg_id)
-        origin = await self._origin(leg)
-        outcomes = await self._outcomes(requester, owner, leg, leg_id)
+        asked = _Asked(requester, owner, _checked(question), _short(wanted), datetime.now(UTC))
+        asked.leg = await self._leg(requester, owner, leg_id)
+        asked.origin = await self._origin(asked.leg)
+        outcomes = await self._outcomes(requester, owner, asked.leg, leg_id)
         topics = [t for t in topics if may_put(outcomes, t)]
         if not topics:
-            await self._refused(requester, owner, question, origin)
+            await self._refused(requester, owner, asked.question, asked.origin)
             return REFUSED
-        waiting = [r for r in await self._store.waiting(owner) if r.requester == requester]
+        return await self._put(asked, topics, key, asked.wanted)
+
+    async def _put(
+        self,
+        asked: "_Asked",
+        topics: list[RequestType],
+        key: str,
+        wanted: str,
+        draft: str = "",
+        note: str = "",
+        steps: list[tuple[str, dict]] = (),
+    ) -> Reply:
+        """Makes the card. `draft`: what was found already, which only the owner sees."""
+        waiting = [
+            r for r in await self._store.waiting(asked.owner) if r.requester == asked.requester
+        ]
         if len(waiting) >= MAX_WAITING:
             return Reply("refused", f"{MAX_WAITING} of your questions already wait for an answer.")
         request, new = await self._store.create(
-            request_id_of(requester, key), requester, owner, topics, question, leg, origin, wanted
-        )
+            request_id_of(asked.requester, key), asked.requester, asked.owner, topics,
+            asked.question, asked.leg, asked.origin, wanted, draft,
+        )  # fmt: skip
         if new:
             with tracing.step("colleague", "question put"):
                 pass
+            put = ("put", {"to": asked.owner, "text": wanted})
             await self._keep(
-                requester, owner, worded(question, wanted), topics, Outcome.NEEDS_OWNER,
-                key=request.id,
-                origin=origin,
-                steps=[("received", {}), ("put", {"to": owner, "text": wanted})],
+                asked.requester, asked.owner, asked.text, topics, Outcome.NEEDS_OWNER, note=note,
+                key=request.id, origin=asked.origin, steps=[*(steps or [("received", {})]), put],
             )  # fmt: skip
             self._start_draft(request)
         return _standing(request)
@@ -328,9 +396,9 @@ class Orchestrator:
         except Exception as error:  # never repeated by itself: every attempt costs tokens
             log.warning("No draft: %s", type(error).__name__)
             why = (
-                "Your assistant's AI is away or at its limit, so there is no draft yet."
+                "Your assistant's AI is away or at its limit."
                 if isinstance(error, Busy)
-                else "No draft could be prepared."
+                else "Your assistant could not finish this."
             )
             note = f"{why} Try again, or write the answer yourself."
         try:
@@ -342,28 +410,33 @@ class Orchestrator:
         """A draft, and what the assistant tells the owner. Without a source to look in, that
         needs no model: the owner is simply asked."""
         owner = request.owner
-        shared = await self._shareable(request)
-        # What is always shared was looked at before the question came here. A second look is
-        # everywhere, because the owner may have repaired something.
-        topics = shared if request.talk else [t for t in request.topics if t in shared]
+        shared, leg = await self._shareable(request)
+        # The first look adds what waited for the owner to what was found before the card came. A
+        # later one starts anew and looks everywhere, because the owner may have repaired something.
+        first = not request.talk
+        topics = [t for t in request.topics if t in shared] if first else shared
         connected = await self._responder.connected(owner)
         topics = [t for t in topics if _sources(t, connected)]
-        question = worded(request.question, request.wanted)
-        whole = [request.wanted or request.question]
-        draft, checked, failed, read = "", Checked(whole, False), [], set()
+        wanted = request.wanted if first or not leg else leg.wanted
+        question, whole = worded(request.question, wanted), [wanted or request.question]
+        draft, checked = request.draft if first else "", Checked(whole, False)
+        failed, read = [], set()
         if topics:
             asker = request.origin or request.requester
             answer = await self._answer(asker, owner, question, topics)
-            checked = await self._review(question, answer.text, whole, own=True)
-            draft, failed = answer.text if checked.facts else "", answer.failed
+            off = [t for t in SOURCES if t not in shared]
+            checked = await self._review(question, answer, whole, True, off)
+            found, failed = answer.text if checked.facts else "", answer.failed
+            told = _not_shared(off, checked.closed) if checked.closed else ""
+            draft = "\n\n".join(filter(None, [draft, found, told]))
             read = set(answer.looked) - set(failed)
         problems = await self._problems(owner, shared, failed)
         looked = [t for t in topics if set(SOURCES[t]) & read]
-        return draft, _opening(looked, draft, checked, problems)
+        return draft, _opening(looked, draft, _doubts(checked), problems)
 
     async def _go_on(self, request: BotRequest) -> tuple[str, str]:
         connected = await self._responder.connected(request.owner)
-        shared = await self._shareable(request)
+        shared, _ = await self._shareable(request)
         asker, name = await self._names(request.origin or request.requester, request.owner)
         async with asyncio.timeout(ANSWER_TIME.total_seconds()):
             told = await self._responder.talk(
@@ -378,11 +451,11 @@ class Orchestrator:
         problems = await self._problems(request.owner, shared, told.failed) if told.failed else []
         return told.draft, "\n\n".join([told.say, *problems])
 
-    async def _shareable(self, request: BotRequest) -> list[RequestType]:
-        """What the owner has not switched off, as they have it now."""
+    async def _shareable(self, request: BotRequest) -> tuple[list[RequestType], Leg | None]:
+        """What the owner has not switched off, as they have it now, and the step it is for."""
         leg = await self._leg(request.requester, request.owner, request.leg)
         outcomes = await self._outcomes(request.requester, request.owner, leg, request.leg)
-        return [t for t in SOURCES if may_put(outcomes, t)]
+        return [t for t in SOURCES if may_put(outcomes, t)], leg
 
     async def _problems(
         self, owner: str, topics: list[RequestType], failed: list[str]
@@ -391,14 +464,26 @@ class Orchestrator:
         found = await self._responder.problems(owner, {s for t in topics for s in SOURCES[t]})
         return found or _unread(failed)
 
-    async def _review(self, question: str, answer: str, whole: list[str], own: bool) -> Checked:
+    async def _review(
+        self,
+        question: str,
+        answer: BotAnswer,
+        whole: list[str],
+        own: bool,
+        off: list[RequestType] = (),
+    ) -> Checked:
         """If it cannot be told, everything counts as open, and the answer is kept."""
         try:
-            checked = await self._responder.review(question, answer, own)
+            checked = await self._responder.review(
+                question, answer.text, own, [LABELS[t] for t in off],
+                [LABELS[t] for t in _topics(set(answer.failed))],
+            )  # fmt: skip
         except Exception as error:
             log.warning("An answer could not be checked: %s", type(error).__name__)
             return Checked(whole)
-        return checked if checked.open or checked.facts else Checked(whole, False)
+        if checked.facts and not set(answer.looked) - set(answer.failed):
+            return Checked([], unsure=whole)  # it read nothing, so nothing supports it
+        return checked if checked.open or checked.closed or checked.facts else Checked(whole, False)
 
     # Shared
 
@@ -462,7 +547,9 @@ class Orchestrator:
             raise DomainError("No source is connected.")
         asker, name, *others = await self._names(requester, owner, *about)
         async with asyncio.timeout(ANSWER_TIME.total_seconds()):
-            return await self._responder.answer(owner, asker, name, question, sources, others)
+            answer = await self._responder.answer(owner, asker, name, question, sources, others)
+        # Never named or counted: a source that it was not given.
+        return replace(answer, looked=[s for s in answer.looked if s in sources])
 
     async def _names(self, *persons: str) -> list[str]:
         people = await self._store.people(persons)
@@ -506,14 +593,32 @@ def left(request: BotRequest) -> int:
     return MAX_TALK - sum(line.by == "owner" for line in request.talk)
 
 
+def _topics(sources: set[str]) -> list[RequestType]:
+    return [t for t in SOURCES if set(SOURCES[t]) & sources]
+
+
 def _unread(failed: list[str]) -> list[str]:
-    topics = [t for t in SOURCES if set(SOURCES[t]) & set(failed)]
+    topics = _topics(set(failed))
     return [f"{LABELS[t][0].upper()}{LABELS[t][1:]} could not be read." for t in topics]
 
 
-def _opening(
-    looked: list[RequestType], draft: str, checked: Checked, problems: list[str]
-) -> str:
+def _doubts(checked: Checked) -> list[str]:
+    """Everything that still needs a person."""
+    return [*checked.open, *(f"{part}{NOT_CERTAIN}" for part in checked.unsure)]
+
+
+def _bullets(parts: list[str]) -> str:
+    return "\n".join(p if p.startswith("- ") else f"- {p}" for p in parts)
+
+
+def _not_shared(off: list[RequestType], parts: list[str]) -> str:
+    """Written by code: a model could make "there is none" of it."""
+    names = " and ".join(LABELS[t] for t in off)
+    verb = "are" if len(off) > 1 else "is"
+    return f"This could not be checked, because {names} {verb} not shared:\n{_bullets(parts)}"
+
+
+def _opening(looked: list[RequestType], draft: str, doubts: list[str], problems: list[str]) -> str:
     """The assistant's first words to its owner. Written by code: they cost nothing."""
     parts = []
     if looked:
@@ -521,11 +626,12 @@ def _opening(
         parts.append(f"I looked in your {listed}. " + (
             "The answer below is what I found." if draft else "I found nothing that answers this."
         ))  # fmt: skip
+    elif draft:
+        parts.append("The answer below is what I found so far. Nothing was sent yet.")
     parts += problems
-    if checked.open:
+    if doubts:
         if draft:  # otherwise it is all that the card shows above
-            still = "\n".join(p if p.startswith("- ") else f"- {p}" for p in checked.open)
-            parts.append(f"Still open:\n{still}")
+            parts.append(f"Still open:\n{_bullets(doubts)}")
         parts.append("Can you help me with this? Tell me what you know, or where I should look.")
     else:
         parts.append("Please check it before you send it.")

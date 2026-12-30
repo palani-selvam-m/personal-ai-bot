@@ -81,6 +81,7 @@ def as_task(reply: Reply, task_id: str) -> a2a.Task:
             "warnings": reply.warnings,
             "open": reply.open,
             "looked": [t.value for t in reply.looked],
+            "found": reply.found,
         }
     )
     return task
@@ -97,4 +98,5 @@ def as_reply(task: a2a.Task) -> Reply:
         request_id=task.id,
         open=[str(part) for part in extra.get("open", [])],
         looked=[RequestType(t) for t in extra.get("looked", [])],
+        found=extra.get("found", ""),
     )

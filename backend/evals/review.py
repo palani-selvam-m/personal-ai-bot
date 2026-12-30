@@ -1,6 +1,6 @@
 """The check of an answer and the talk with its owner, with the real model, on made-up data.
 
-python -m evals.review --repeat 3      # about 9 small calls each time
+python -m evals.review --repeat 3      # about 13 small calls each time
 """
 
 import argparse
@@ -20,7 +20,8 @@ def about(checked: Checked, *words: str) -> bool:
     return all(any(w in part.lower() for part in checked.open) for w in words)
 
 
-# name, question, answer, whether it is about the owner's own work, what must be true
+# name, question, answer, whether it is about the owner's own work, what must be true. In the
+# questions about the chat, Teams is not shared.
 CHECKS: list[tuple[str, str, str, bool, Callable[[Checked], bool]]] = [
     ("a lead's none stays open", BOTH,
      "No ERP tasks are assigned to Mia (ERP, 30 December). I cannot see Mia's inbox.", False,
@@ -39,6 +40,17 @@ CHECKS: list[tuple[str, str, str, bool, Callable[[Checked], bool]]] = [
      lambda c: c.facts and not c.open),
     ("the rest of the question does not count", MAIL, "Acme sent it on Sunday (Gmail).", True,
      lambda c: c.facts and not c.open),
+    ("a guess is not certain", "When is the release?",
+     "It is probably on Friday, but the task does not say so (ERP).", True,
+     lambda c: bool(c.unsure or c.open)),
+    ("another project is not certain", "When is the release of the client portal?",
+     "The release of the mobile app is on 8 January (ERP).", True,
+     lambda c: bool(c.unsure or c.open)),
+    ("a short clear answer is certain", "Is TASK-1 done?", "Yes (ERP).", True,
+     lambda c: c.facts and not c.open and not c.unsure),
+    ("what is not shared is closed", "Is TASK-1 done, and what did Mia write in the team chat?",
+     "TASK-1 is done (ERP). I cannot see Teams chats.", True,
+     lambda c: c.facts and not c.open and any("chat" in p.lower() for p in c.closed)),
 ]  # fmt: skip
 
 
@@ -72,7 +84,8 @@ async def main(repeat: int) -> None:
     settings, right = Settings(), {}
     for _ in range(repeat):
         for name, question, answer, own, fine in CHECKS:
-            checked = await pass_on.review(settings, question, answer, own)
+            closed = ["Teams"] if "chat" in question else []
+            checked = await pass_on.review(settings, question, answer, own, closed)
             right.setdefault(name, []).append(fine(checked))
             if not fine(checked):
                 print(f"  {name}: {checked}")

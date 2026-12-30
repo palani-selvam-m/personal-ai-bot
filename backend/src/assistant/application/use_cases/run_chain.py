@@ -1,10 +1,11 @@
 """Takes a question along the team chart, one step at a time, and brings the answers back.
 
 Each bot first answers from what its owner always shares, and says what that leaves open. Only the
-open parts go on: to the people below, or, where nobody is below, to the bot's own user. On the
-way back nobody rewords anything: only the bot right below the asker writes one summary. Every
-step is a row, so this goes on after a restart. Whether one bot may ask another is not decided
-here but at its door, by the orchestrator.
+open parts go on to the people below. Where nobody is below, the bot's own user gets a card with
+what was found, and nothing goes back before they press Send. On the way back nobody rewords
+anything: only the bot right below the asker writes one summary. Every step is a row, so this goes
+on after a restart. Whether one bot may ask another is not decided here but at its door, by the
+orchestrator.
 """
 
 import asyncio
@@ -39,7 +40,6 @@ REASONS = {
     "expired": "did not answer in time",
     "withdrawn": "was not asked any more",
 }
-CLOSED = (REASONS["declined"], REASONS["expired"])
 NO_BOT = "does not use the assistant yet"
 log = logging.getLogger("assistant")
 
@@ -242,24 +242,20 @@ class RunChain:
         if not leg.trail:  # otherwise the app stopped halfway, and this is the second attempt
             leg = await self._noted(leg, "received", leg.requester)
         reply = await self._reply(leg)
-        text = self._from(await self._name(leg.owner), reply) if reply.text else ""
-        text = text if reply.state == "answered" else ""
+        said = reply.state == "answered" and reply.text
+        text = self._from(await self._name(leg.owner), reply) if said else ""
         leg = replace(leg, answer=text, note=" ".join(reply.warnings), attempts=leg.attempts + 1)
-        if reply.state == "answered":
-            found = "none" if not text else "part" if reply.open else "all"
+        if reply.found:
             places = [t.value for t in reply.looked]
-            leg = await self._noted(leg, "looked", places=places, found=found, note=leg.note)
+            leg = await self._noted(leg, "looked", places=places, found=reply.found, note=leg.note)
+        still = "\n".join(f"- {part}" for part in reply.open)
+        if reply.state == "waiting":  # its user has it on a card, with whatever was found
+            leg = await self._noted(leg, "put", leg.owner, text=still)
+            return await self._save(replace(leg, status="waiting"))
         if text and not reply.open:
             return await self._over(leg, "done")
-        still = "\n".join(f"- {part}" for part in reply.open)
         if leg.about:
             return await self._pass(leg, await self._further(leg, still))
-        if reply.can_ask:
-            leg = replace(leg, wanted=still or leg.wanted)
-            asked = await self._ask_owner(leg, reply.can_ask)
-            if asked.state == "waiting":
-                leg = await self._noted(leg, "put", leg.owner, text=leg.wanted)
-                return await self._save(replace(leg, status="waiting"))
         if text:
             return await self._over(leg, "done")
         nothing = reply.state == "answered"
@@ -285,28 +281,29 @@ class RunChain:
                 log.warning("A bot could not be asked: %s", type(error).__name__)
                 return Reply("failed")
 
-    async def _ask_owner(self, leg: Leg, topics: list[RequestType]) -> Reply:
+    async def _on_card(self, leg: Leg) -> Reply:
+        """How it stands with the bot's user. It is on their card already, so this only looks."""
         bot = await self._bot(leg.owner)
         try:
             return await self._network.ask_owner(
-                leg.requester, bot, leg.question, topics, leg.id, leg.id, leg.wanted
+                leg.requester, bot, leg.question, [], leg.id, leg.id, leg.wanted
             )
         except DomainError as error:
-            log.warning("A question could not be put: %s", type(error).__name__)
+            log.warning("A card could not be looked at: %s", type(error).__name__)
             return Reply("failed")
 
     async def _look_at_owner(self, leg: Leg) -> Leg:
-        reply = await self._ask_owner(leg, [])  # asked before, so this only looks
+        reply = await self._on_card(leg)
         if reply.state == "waiting":
             return leg
         if reply.state == "answered":
             said = f"{reply.text}\n(Sent by {await self._name(leg.owner)}.)"
-            leg = replace(leg, answer="\n\n".join(t for t in (leg.answer, said) if t))
+            leg = replace(leg, answer=said)
             leg = await self._noted(leg, "sent", leg.requester, text=leg.answer)
             return await self._over(leg, "done")
         missed = "declined" if reply.state == "refused" else "expired"
         leg = await self._noted(replace(leg, note=REASONS[missed]), missed)
-        return await self._over(leg, "done" if leg.answer else missed)
+        return await self._over(leg, missed)
 
     async def _finish(self, leg: Leg) -> Leg:
         """Everyone below has answered or failed. Only the top step puts it into one text."""
@@ -350,8 +347,7 @@ class RunChain:
                     await self._store.withdraw(leg.requester, request_id_of(leg.requester, leg.id))
                     leg = replace(leg, note=REASONS["expired"])
                 leg = await self._noted(leg, "expired")
-                status = "done" if leg.answer else "expired"
-                await self._save(replace(await self._ended(leg, status), status=status))
+                await self._save(replace(await self._ended(leg, "expired"), status="expired"))
         if tree[0].status == "new":
             await self._save(replace(tree[0], status="passed"))
 
@@ -451,9 +447,6 @@ class RunChain:
             if not leg.answer:
                 why = NO_BOT if leg.note == NO_BOT else REASONS.get(leg.status, REASONS["failed"])
                 lines.append(f"{await self._name(leg.owner)}: {why}")
-            elif leg.note in CLOSED:  # they answered a part, and the rest was put to them
-                parts = "; ".join(p.removeprefix("- ") for p in leg.wanted.splitlines())
-                lines.append(f"{await self._name(leg.owner)}: {leg.note}. Still open: {parts}")
         complete = {p for leg in tree if leg.about and leg.answer and leg.status == "done"
                     and not any(c.parent == leg.id for c in tree) for p in leg.about}  # fmt: skip
         for person in tree[0].about:
@@ -468,7 +461,9 @@ class RunChain:
 
     @staticmethod
     def _from(name: str, reply: Reply) -> str:
-        sources = " and ".join(LABELS[t] for t in reply.topics) or "sources"
+        if not reply.topics:  # it only says what is not shared
+            return reply.text
+        sources = " and ".join(LABELS[t] for t in reply.topics)
         return f"{reply.text}\n(From {name}'s {sources}.)"
 
     async def _bot(self, owner: str) -> str:

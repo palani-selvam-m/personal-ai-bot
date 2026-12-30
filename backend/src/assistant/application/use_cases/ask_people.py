@@ -133,7 +133,6 @@ class AskPeople:
                 question=question,
                 topics=[t.value for t in reply.can_ask],
                 deadline=self._now() + OWNER_TIME,
-                wanted=_open(reply),
             ),
         )
 
@@ -190,8 +189,9 @@ def _spoken(member: Place, reply: Reply) -> str:
         parts.append(f"{member.name}'s assistant gave no answer.")
     if reply.can_ask:
         parts.append(
-            f"Their assistant could not tell:\n{_open(reply)}\n\n{member.name} was not asked yet: "
-            f"that needs the button on the card “Ask {member.name}” below."
+            f"Their assistant could not answer this for certain:\n{_open(reply)}\n\nSo nothing was "
+            f"shared yet, and {member.name} was not asked: that needs the button on the card "
+            f"“Ask {member.name}” below."
         )
     return "\n\n".join(parts) or f"{member.name}'s assistant has nothing it could look at."
 

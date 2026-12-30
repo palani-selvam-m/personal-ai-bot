@@ -397,14 +397,19 @@ class Models:
 
 def test_the_check_of_an_answer_knows_whose_work_it_is_about(monkeypatch):
     model = Models(
-        {"open": ["- who sent  it", " "], "has_facts": False}, {"open": [], "has_facts": True}, None
+        {"open": ["- who sent  it", " "], "unsure": [], "closed": ["x"], "has_facts": False},
+        {"open": [], "unsure": ["- the date"], "closed": ["the chat"], "has_facts": True},
+        None,
     )
     monkeypatch.setattr(pass_on, "chat_model", lambda _: model)
     check = asyncio.run(pass_on.review(None, "Q", "None found.", own=False))
-    assert (check.open, check.facts) == (["who sent it"], False)
-    assert asyncio.run(pass_on.review(None, "Q", "There is none.", own=True)).open == []
+    assert (check.open, check.facts) == (["who sent it", "x"], False)  # nothing is closed here
+    check = asyncio.run(pass_on.review(None, "Q", "None.", True, ["Teams"], ["mail"]))
+    assert (check.open, check.unsure, check.closed) == ([], ["the date"], ["the chat"])
     others, own = (sent[0]["content"] for sent in model.sent)
     assert "somebody else" in others and "somebody else" not in own
+    assert "not searched: Teams" in own and "could not be read: mail" in own
+    assert "not searched" not in others and "These sources could not" not in others
     with pytest.raises(ValueError):
         asyncio.run(pass_on.review(None, "Q", "A", own=True))
 

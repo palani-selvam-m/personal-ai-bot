@@ -111,16 +111,20 @@ Either way the person's own sharing choices apply. An open question closes after
 result names everyone who did not answer.
 
 "I cannot see it" never counts as an answer. An assistant that cannot tell asks on: the people below,
-or, where nobody is below, its own user. That person gets a card in the Action Center with what is
-still open, and works the answer out with their assistant: say what you know, or where to look. The
-person asking sees only what is sent with **Send reply**, never that conversation.
+or, where nobody is below, its own user:
+- **Complete and certain:** the answer goes back at once.
+- **Incomplete or not certain:** nothing is sent yet. Its user gets a card in the Action Center and works
+  the answer out with their assistant: say what you know, or where to look. What was found already waits
+  there as the proposed answer. The person asking sees only what is sent with **Send reply**, never that
+  conversation, and nothing at all after **Decline** or when the three days are over.
+- **Only a source set to Never could tell:** the reply says that it is not shared. No card comes for that.
 
 This needs the team chart above. Someone can be asked once they are on it and have signed in.
 
 - **Each person chooses what their assistant may tell**, in the **Action Center**, under Privacy
   boundaries: Always share, Ask me each time, or Never. ERP tasks and projects start on Always share, Teams and mail on Ask me. Tell people
   before they join that those above them see their tasks without a question first.
-- **Ask me**, and whatever their assistant could not tell: you get a card with an Ask button. The
+- **Ask me**, and whatever their assistant could not tell for certain: you get a card with an Ask button. The
   other person sees the question and a draft, changes it if they like, and presses Send or Decline.
   The reply comes to your chat. Without one, the question ends after 3 days. Whoever sets everything
   to Never is not asked.

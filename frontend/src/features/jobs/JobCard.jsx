@@ -69,7 +69,7 @@ export function JobDetails({ job }) {
         </Field>
         <Field name={d.only_at_end ? "Is it in" : "Tell me when in"}>
           {d.targets.join(" or ") || "any other state"}
-          <span className="muted">Now: {d.from_state}</span>
+          <span className="muted">{job.status === "waiting" ? "Now" : "At the start"}: {d.from_state}</span>
         </Field>
         <Field name={d.only_at_end ? "Look once" : "Stop"}>{when(d.until)}</Field>
       </dl>

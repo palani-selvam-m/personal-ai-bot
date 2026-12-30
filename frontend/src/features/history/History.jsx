@@ -16,8 +16,9 @@ function grouped(chats) {
   return Object.entries(groups).filter(([, found]) => found.length);
 }
 
-// `version` changes whenever a chat was saved. `marked` are the chats with something new.
-export default function History({ version, current, marked, onOpen, onNew }) {
+// `version` changes whenever a chat was saved. `marked` are the chats with something new,
+// `working` those with a follow-up that is running.
+export default function History({ version, current, marked, working, onOpen, onNew }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [removed, setRemoved] = useState(0);
@@ -81,6 +82,9 @@ export default function History({ version, current, marked, onOpen, onNew }) {
                   onClick={() => open(c.id)}
                 >
                   <span>{c.title}</span>
+                  {working.has(c.id) && !marked.has(c.id) && (
+                    <span className="dot running" role="img" aria-label="In progress" title="In progress" />
+                  )}
                   {marked.has(c.id) && (
                     <span className="dot amber" role="img" aria-label="Something to look at" />
                   )}

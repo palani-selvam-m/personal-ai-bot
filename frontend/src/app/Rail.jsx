@@ -3,6 +3,7 @@ import {
   ChartTreeIcon,
   ChatIcon,
   ClipboardIcon,
+  ClockIcon,
   LinkIcon,
   MemoryIcon,
   PlusIcon,
@@ -12,12 +13,18 @@ import PageLink from "../shared/components/PageLink.jsx";
 import ProfileMenu from "./ProfileMenu.jsx";
 
 export default function Rail({ me, name, page, go, counts, history, onRobot, onSignOut }) {
-  const { waiting, memories, sources } = counts;
+  const { waiting, running, results, memories, sources } = counts;
   const live = sources?.filter((s) => s.on).length;
   const items = [
     ["chat", "Assistant Chat", ChatIcon],
     ["actions", "Action Center", ClipboardIcon,
       waiting > 0 && <span className="count" aria-label={`${waiting} waiting`}>{waiting}</span>],
+    ["progress", "In Progress", ClockIcon,
+      (running > 0 || results > 0) && (
+        <span className="tail" aria-label={`${running} running${results ? `, ${results} new` : ""}`}>
+          {results > 0 && <span className="dot amber" />} {running}
+        </span>
+      ), "sub"],
     ["memory", "Memory & Rules", MemoryIcon,
       memories > 0 && <span className="tail">{memories}</span>],
     ["connections", "Connections", LinkIcon,
@@ -38,8 +45,8 @@ export default function Rail({ me, name, page, go, counts, history, onRobot, onS
           </button>
           <p className="caps">Workspace</p>
           <nav aria-label="Pages">
-            {items.map(([key, label, Icon, tail]) => (
-              <PageLink key={key} to={key} go={go} aria-current={key === page ? "page" : undefined}>
+            {items.map(([key, label, Icon, tail, level]) => (
+              <PageLink key={key} to={key} go={go} className={level} aria-current={key === page ? "page" : undefined}>
                 <Icon />
                 <span>{label}</span>
                 {tail}

@@ -83,6 +83,7 @@ def with_database(test):
                 "007_org_chart.sql",
                 "008_ui.sql",
                 "009_exchanges.sql",
+                "010_job_checks.sql",
             ]
             assert await database.migrate() == []
             async with database.system_connection() as db:
@@ -363,10 +364,17 @@ def test_a_job_is_kept_started_once_and_ended_once():
         assert not await jobs.close(first.id, "dismissed")  # too late
         assert not await jobs.close(second.id, "cancelled")  # it never ran
         await jobs.note(first.id, "0 of 1 replied")
+        await jobs.checked(first.id, SOON, SOON + timedelta(minutes=10))
+        await theirs.checked(first.id, SOON, SOON)
+        await jobs.checked(second.id, SOON, SOON)  # it does not run
+        kept, other = await jobs.get([first.id, second.id])
+        assert (kept.checked_at, kept.next_at) == (SOON, SOON + timedelta(minutes=10))
+        assert other.next_at is None
         assert await jobs.close(first.id, "done", "Ravi says: Friday.")
         assert not await jobs.close(first.id, "cancelled")
         (ended,) = await jobs.get([first.id])
         assert (ended.status, ended.result, ended.unseen) == ("done", "Ravi says: Friday.", True)
+        assert ended.next_at is None
         await jobs.seen([first.id])
         assert not (await jobs.get([first.id]))[0].unseen
 

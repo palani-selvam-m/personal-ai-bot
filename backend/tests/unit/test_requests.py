@@ -371,6 +371,48 @@ def test_nothing_leaves_before_the_owner_sends_and_then_exactly_their_text(compa
     asyncio.run(test())
 
 
+@pytest.mark.parametrize("send", [True, False])
+def test_the_asker_is_told_at_once_and_a_failure_there_changes_nothing(company, send):
+    told = []
+
+    async def tell(asker, request_id):
+        told.append((asker, request_id))
+        raise ConnectionError("away")
+
+    async def test():
+        orchestrator = Orchestrator(company.org, company.store, company.bots, tell)
+        company.container.orchestrator = orchestrator
+        await waiting_question(company)
+        await drafted(company)
+        (request,) = company.store.requests.values()
+        with pytest.raises(DomainError):
+            await orchestrator.decide(ID[DEV], request.id, send, "No.")
+        assert told == []
+        await orchestrator.decide(ID[ELI], request.id, send, "Yes.")
+        await asyncio.gather(*orchestrator._telling)
+        assert told == [(ID[KARTHIK], request.id)]
+        assert company.store.requests[request.id].status == ("answered" if send else "rejected")
+
+    asyncio.run(test())
+
+
+def test_only_the_job_that_asked_is_woken(company, monkeypatch):
+    looked = []
+
+    class Jobs:
+        async def answered(self, is_it, now):
+            looked.append([is_it("job-1"), is_it("job-2")])
+
+    async def jobs_of(asker):
+        return Jobs() if asker == ID[KARTHIK] else None
+
+    monkeypatch.setattr(company.container, "jobs_of", jobs_of)
+    tell = company.container.tell_asker
+    asyncio.run(tell(ID[KARTHIK], request_id_of(ID[KARTHIK], "job-1")))
+    asyncio.run(tell(ID[DEV], request_id_of(ID[KARTHIK], "job-1")))  # may not use the app now
+    assert looked == [[True, False]]
+
+
 def test_declined_and_withdrawn(company):
     async def test():
         await waiting_question(company, "a")

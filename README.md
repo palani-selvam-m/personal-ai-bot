@@ -21,7 +21,7 @@ It changes nothing by itself: it can prepare ERP approvals, Teams questions and 
    ```
 4. Open http://localhost:5173.
 
-The pages are Chat, Action Center (`/actions`), Memory & Rules (`/memory`), Connections (`/connections`)
+The pages are Chat, Action Center (`/actions`), In Progress (`/progress`), Memory & Rules (`/memory`), Connections (`/connections`)
 and, with sign-in on, Team Chart (`/team`). Pick one of three themes at the top. `COMPANY_NAME` in `.env` puts your company's name
 on the pages. After updating the app, run the `migrate` command below before you restart the backend.
 
@@ -211,7 +211,10 @@ Good to know:
 
 - Everything runs only while this computer and the app are on. It catches up at the next start; a
   weekly run missed by more than 12 hours is left out.
-- Results appear in the **Action Center** and in the chat where you asked, with a browser notification
+- **In Progress** shows everything that is running, what it waits for, when it is checked next and its
+  result. You can stop it there. If you open the app on the computer that runs it, **View in
+  Temporal** opens the timer behind it (it shows only IDs and times).
+- Results appear there and in the chat where you asked, with a browser notification
   while the page is open. You can stop a job there at any time.
 - Messages go only to one-to-one chats, at most 10 people, with 2 reminders, for 14 days. Reminders
   go out Monday to Saturday, 9:00 to 19:00. A message is never sent twice: if it is unclear whether

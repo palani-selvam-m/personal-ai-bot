@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { apiGet } from "../../shared/api/client.js";
 
 const EVERY = 30_000; // milliseconds
+const OFTEN = 10_000; // while a colleague's answer is awaited and someone is looking
 
 function notify(agent, job) {
   if (!("Notification" in window) || Notification.permission !== "granted") return;
@@ -41,6 +42,18 @@ export function useJobs(agent, onResult) {
     const timer = setInterval(refresh, EVERY);
     return () => clearInterval(timer);
   }, [refresh]);
+
+  const awaited = data.items.some((j) => j.kind === "colleague" && j.status === "running");
+  useEffect(() => {
+    if (!awaited) return undefined;
+    const look = () => document.visibilityState === "visible" && refresh();
+    const timer = setInterval(look, OFTEN);
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", look);
+    };
+  }, [awaited, refresh]);
 
   return { ...data, refresh };
 }

@@ -8,6 +8,7 @@ import GetRobot, { canGetRobot } from "../features/desktop/GetRobot.jsx";
 import SmallBar from "../features/desktop/SmallBar.jsx";
 import WindowButtons from "../features/desktop/WindowButtons.jsx";
 import { useJobs } from "../features/jobs/useJobs.js";
+import Progress from "../features/progress/Progress.jsx";
 import Memory from "../features/memory/Memory.jsx";
 import { useMemories } from "../features/memory/useMemories.js";
 import { useRequests } from "../features/requests/useRequests.js";
@@ -73,6 +74,9 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
   const waitingJobs = jobs.items.filter((j) => j.status === "waiting");
   // What needs a click from the user. Follow-ups that are running do not.
   const waiting = waitingActions.length + waitingJobs.length + (requests.data?.pending.length ?? 0);
+  const runningJobs = jobs.items.filter((j) => j.status === "running");
+  const results = jobs.items.filter((j) => j.unseen).length;
+  const working = new Set(runningJobs.map((j) => j.conversation_id));
   // Chats with something to decide or to read.
   const marked = new Set(
     [...waitingActions, ...waitingJobs, ...jobs.items.filter((j) => j.unseen)].map(
@@ -125,8 +129,8 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
             name={name}
             page={page}
             go={show}
-            counts={{ waiting, memories: memories.items.length, sources }}
-            history={{ version: answers, current: chat.id, marked, onOpen: openChat, onNew: startChat }}
+            counts={{ waiting, running: runningJobs.length, results, memories: memories.items.length, sources }}
+            history={{ version: answers, current: chat.id, marked, working, onOpen: openChat, onNew: startChat }}
             onRobot={onRobot}
             onSignOut={onSignOut}
           />
@@ -165,6 +169,9 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
           {page === "actions" && (
             <ActionCenter {...shared} actions={actions} version={decided} onAction={onAction}
               jobs={jobs} requests={requests} onOpenChat={openChat} />
+          )}
+          {page === "progress" && (
+            <Progress go={show} jobs={jobs} requests={requests} onOpenChat={openChat} />
           )}
           {page === "memory" && <Memory memories={memories} onChange={onMemory} />}
           {page === "connections" && <Connections {...shared} />}

@@ -6,6 +6,7 @@ the signed pass of the call, never from a message or a model. No model takes par
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from uuid import UUID, uuid4, uuid5
 
 from assistant.application.ports.requests import (
@@ -41,11 +42,19 @@ def request_id_of(requester: str, key: str) -> str:
 
 
 class Orchestrator:
-    def __init__(self, org: OrgDirectory, store: RequestStore, responder: Responder) -> None:
+    def __init__(
+        self,
+        org: OrgDirectory,
+        store: RequestStore,
+        responder: Responder,
+        tell_asker: Callable[[str, str], Awaitable[None]] | None = None,
+    ) -> None:
         self._org = org
         self._store = store
         self._responder = responder
+        self._tell_asker = tell_asker  # so that they need not wait for their next look
         self._drafts: set[asyncio.Task] = set()
+        self._telling: set[asyncio.Task] = set()
 
     # Called by another person's bot
 
@@ -155,6 +164,17 @@ class Orchestrator:
             text if send else "",
             key=request_id,
         )
+        if self._tell_asker:
+            task = asyncio.create_task(self._tell(request))
+            self._telling.add(task)
+            task.add_done_callback(self._telling.discard)
+
+    async def _tell(self, request: BotRequest) -> None:
+        """If this fails, their side finds out by itself within a minute."""
+        try:
+            await self._tell_asker(request.requester, request.id)
+        except Exception as error:
+            log.warning("The asker was not told at once: %s", type(error).__name__)
 
     # Drafts
 
@@ -175,9 +195,10 @@ class Orchestrator:
                 log.warning("Drafts were not resumed: %s", error)
 
     async def close(self) -> None:
-        for task in self._drafts:
+        tasks = [*self._drafts, *self._telling]
+        for task in tasks:
             task.cancel()
-        await asyncio.gather(*self._drafts, return_exceptions=True)
+        await asyncio.gather(*tasks, return_exceptions=True)
 
     def _start_draft(self, request: BotRequest) -> None:
         task = asyncio.create_task(self._draft(request))

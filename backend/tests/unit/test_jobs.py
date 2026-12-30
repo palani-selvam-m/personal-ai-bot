@@ -25,7 +25,7 @@ from assistant.domain.entities.job import (
     Watch,
 )
 from assistant.domain.errors import DomainError
-from assistant.domain.policies.jobs import check, next_sending_time, spoken_days
+from assistant.domain.policies.jobs import check, next_run, next_sending_time, spoken_days
 from assistant.interfaces.http.app import create_app
 from tests.unit.test_app import TUNNEL, empty_settings
 
@@ -92,6 +92,9 @@ class FakeJobs:
 
     async def note(self, job_id, progress):
         self._change(job_id, "running", progress=progress)
+
+    async def checked(self, job_id, at, next_at):
+        self._change(job_id, "running", checked_at=at, next_at=next_at)
 
     async def ran(self, job_id, result):
         self._change(job_id, "running", result=result, unseen=True)
@@ -276,6 +279,7 @@ def test_only_those_who_stay_silent_are_reminded_and_the_result_goes_to_the_chat
         await world.start(question())
         await world.run(at(5))
         assert world.job.progress == "1 of 2 replied, next reminder Tue 5 Jan 11:00"
+        assert world.job.checked_at < at(5) <= world.job.next_at
         await world.run()
         assert world.sent == [
             (START, "19:ravi", "How far is the login page?"),
@@ -490,7 +494,8 @@ def test_a_watch_tells_when_the_state_is_right():
         world = World(records=[(START, "Working"), (at(5, 12), "Pending Review")])
         await world.start(WATCH)
         await world.run(at(5, 12))
-        assert world.job.progress == "Tue 5 Jan 11:45: still in Working"
+        assert world.job.progress == "Still in Working"
+        assert (world.job.checked_at, world.job.next_at) == (at(5, 11, 45), at(5, 12))
         await world.run()
         assert world.job.result == "TASK-1 (Login) is now in **Pending Review**."
         assert world.teams.opened == 0
@@ -550,6 +555,20 @@ def test_a_schedule_asks_afresh_and_goes_on_after_a_failure():
         assert world.job.status == "running"
 
     asyncio.run(test())
+
+
+@pytest.mark.parametrize(
+    ("days", "now", "expected"),
+    [
+        (["mon"], at(4, 9), at(4, 10)),
+        (["mon"], at(4, 10), at(11, 10)),  # it runs right now, so the next is in a week
+        (["mon", "thu"], at(4, 12), at(7, 10)),
+        (["sun"], at(4, 12), at(10, 10)),
+        (["sat", "mon"], at(9, 11), at(11, 10)),
+    ],
+)
+def test_when_a_weekly_job_runs_next(days, now, expected):
+    assert next_run(Schedule("What is overdue?", days, "10:00"), now) == expected
 
 
 def test_confirming_checks_everything_again():
@@ -642,6 +661,22 @@ def test_the_page_can_start_and_stop_a_job_but_a_tunnel_cannot(tmp_path):
     assert api.get("/api/jobs", headers=TUNNEL).status_code == 403
     assert api.post(f"{path}/confirm", json={}).json()["status"] == "running"
     assert api.get("/api/jobs").json()["items"][0]["kind"] == "watch"
+    weekly = Job("Every Monday", Schedule("Overdue?", ["mon"], "10:00"), status="running", id="s")
+    world.store.kept["s"] = weekly
+    shown = api.get("/api/jobs").json()["items"][1]
+    assert datetime.fromisoformat(shown["next_at"]) > datetime.now(ZONE)
+    assert "T10:00:00" in shown["next_at"]
+
+    # Temporal's own page has no sign-in, so only a browser on this computer is told about it.
+    assert shown["temporal"] == ""  # it does not run
+    container.scheduler._ui = "http://localhost:1"
+    watch, monday = (j["temporal"] for j in api.get("/api/jobs").json()["items"])
+    assert watch == f"http://localhost:1/namespaces/default/workflows/job-{job['id']}"
+    assert monday == "http://localhost:1/namespaces/default/schedules/job-s"
+    container.settings.public_url = "https://agent.example.com"
+    public = api.get("/api/jobs", headers={"host": "agent.example.com", **TUNNEL})
+    assert [j["temporal"] for j in public.json()["items"]] == ["", ""]
+    container.settings.public_url = ""
     assert api.post(f"{path}/cancel").json()["status"] == "cancelled"
     assert api.post("/api/jobs/seen", json={"ids": [job["id"]]}).status_code == 204
 

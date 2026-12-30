@@ -202,6 +202,13 @@ export const TrashIcon = () => (
   </Line>
 );
 
+export const ClockIcon = () => (
+  <Line>
+    <circle cx="12" cy="12" r="8.500" />
+    <path d="M12 7v5l3.500 2" />
+  </Line>
+);
+
 export const ShieldIcon = () => (
   <Line>
     <path d="M12 3 4.5 6v5c0 5 3.2 8.5 7.5 10 4.3-1.5 7.5-5 7.5-10V6Z" />

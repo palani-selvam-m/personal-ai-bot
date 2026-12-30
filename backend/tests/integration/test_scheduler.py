@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import httpx
 import pytest
 from temporalio import activity
 from temporalio.service import RPCError
@@ -108,7 +109,11 @@ def test_jobs_survive_a_restart_and_can_be_cancelled(scheduler):
         await app.start(WATCH)
         await app.start(WATCH)  # does no harm
         await until(lambda: len(first.woken) >= 2)
+        link = app.link(WATCH)
+        assert link == "http://localhost:8241/namespaces/default/workflows/job-w1"
+        assert httpx.get(link).status_code == 200
         await app.close()
+        assert app.link(WATCH) == ""
         with pytest.raises(DomainError):
             app.require_ready()
 

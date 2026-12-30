@@ -132,6 +132,12 @@ export default function RunningCard({ job, onChange, onOpenChat }) {
       {error && <p className="notice error" role="alert">{error}</p>}
       <div className="end">
         {job.unseen && <Button onClick={() => run(() => seen(job))}>Mark as read</Button>}
+        {job.temporal && (
+          <a className="button" href={job.temporal} target="_blank" rel="noreferrer"
+            title="Temporal's own page, only on this computer">
+            View in Temporal ↗
+          </a>
+        )}
         <Button className="danger" onClick={stop}>Stop</Button>
         {job.conversation_id && (
           <Button onClick={() => onOpenChat(job.conversation_id)}>Open in Chat →</Button>

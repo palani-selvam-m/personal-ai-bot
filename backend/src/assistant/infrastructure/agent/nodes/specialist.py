@@ -30,6 +30,8 @@ from assistant.infrastructure.models.chat import MODEL_ERRORS, chat_model
 from assistant.infrastructure.sources.gmail import Gmail
 from assistant.infrastructure.sources.mcp import McpSources
 from assistant.infrastructure.sources.microsoft import Outlook
+from assistant.infrastructure.sources.own_data import NAME as AUTOBOT
+from assistant.infrastructure.sources.own_data import OwnMcp
 
 PROMPT = """{focus}
 You work for a personal assistant. Its user is {user}. Today is {today}, time zone {zone}.
@@ -58,7 +60,10 @@ READ_ONLY = """- You can only read. If asked to change something, say that you c
 
 TOOL_CALL_LIMIT = 12  # per assignment; after that it must answer from what it has
 PLAYBOOK_CALL_LIMIT = 30  # a procedure may have to go through every member of a team
-LABELS = {"erp": "ERP", "teams": "Teams", "gmail": "Gmail", "outlook": "Outlook"}
+LABELS = {
+    "erp": "ERP", "teams": "Teams", "gmail": "Gmail", "outlook": "Outlook",
+    AUTOBOT: "Autobot's own records",
+}  # fmt: skip
 MAIL = {"gmail", "outlook"}
 
 
@@ -80,7 +85,9 @@ class SpecialistNode:
         mcp: McpSources,
         outlook: Outlook | None = None,
         ask_people: AskPeople | None = None,
+        own: OwnMcp | None = None,
     ) -> None:
+        self._own = own
         self._ask_people = ask_people  # only to prepare a card with the people found
         self._settings = settings
         self._gmail = gmail
@@ -262,6 +269,8 @@ class SpecialistNode:
                     found = self._gmail.tools()
                 elif source == "outlook":
                     found = self._outlook.tools()
+                elif source == AUTOBOT:
+                    found = await connections.enter_async_context(self._own.tools())
                 else:
                     found = await connections.enter_async_context(self._mcp.tools(source))
             except Exception as error:

@@ -22,16 +22,16 @@ import Initials from "../../shared/components/Initials.jsx";
 import TimelineLink from "../requests/TimelineLink.jsx";
 import Mentioned from "./Mentioned.jsx";
 
-const LOGOS = { gmail: GmailLogo, outlook: OutlookLogo, erp: ErpLogo, teams: TeamsLogo };
+const LOGOS = { gmail: GmailLogo, outlook: OutlookLogo, erp: ErpLogo, teams: TeamsLogo, autobot: RobotFace };
 
 // "teams_get_messages" reads as the Teams logo and "get messages".
 function ToolChip({ name }) {
-  const source = /^(gmail|outlook|teams)_/.exec(name)?.[1] || "erp";
+  const source = /^(gmail|outlook|teams|autobot)_/.exec(name)?.[1] || "erp";
   const Logo = LOGOS[source];
   return (
     <span className="chip" title={name}>
       <Logo />
-      {name.replace(/^(gmail|outlook|teams)_/, "").replaceAll("_", " ")}
+      {name.replace(/^(gmail|outlook|teams|autobot)_/, "").replaceAll("_", " ")}
     </span>
   );
 }

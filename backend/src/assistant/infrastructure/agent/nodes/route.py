@@ -1,5 +1,6 @@
 from assistant.infrastructure.agent.state import AgentState
 from assistant.infrastructure.models.jev import JevRouter
+from assistant.infrastructure.sources.own_data import NAME as AUTOBOT
 
 
 class RouteNode:
@@ -12,8 +13,12 @@ class RouteNode:
         connected = state["connected"]
         if not self._jev.configured:
             return {"chosen": connected}
+        # Whether the app's own records are needed is left to the supervisor.
+        own = [s for s in connected if s == AUTOBOT]
+        others = [s for s in connected if s != AUTOBOT]
         try:
-            return {"chosen": await self._jev.choose(state["messages"][-1]["content"], connected)}
+            question = state["messages"][-1]["content"]
+            return {"chosen": [*await self._jev.choose(question, others), *own]}
         except Exception as error:
             return {
                 "chosen": connected,

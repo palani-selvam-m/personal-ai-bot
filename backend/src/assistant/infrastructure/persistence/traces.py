@@ -1,5 +1,6 @@
 """Traces in the database. Reading them shows what everyone did, so it is for administrators."""
 
+from collections.abc import Sequence
 from dataclasses import astuple, fields
 from datetime import timedelta
 from decimal import Decimal
@@ -15,6 +16,26 @@ EVENTS = ("sign_in", "sign_out", "connect", "disconnect")
 TRACE = [f.name for f in fields(Trace)]
 STEP = [f.name for f in fields(Step)]
 UUIDS = ("user_id", "conversation_id")
+# What use can be added up by. Work that a chat led to later counts for that chat.
+CHAT = "coalesce(t.conversation_id, c.conversation_id)"
+GROUPS = {
+    "chat": CHAT,
+    "person": "coalesce(u.name, '')",
+    "day": "to_char(t.started_at at time zone $2, 'YYYY-MM-DD')",
+    "work": "t.kind",
+    "error": "x.error",
+    "request": "t.id",
+    "model": "x.model",
+    "tool": "x.name",
+}
+SORTS = {
+    "tokens": "input_tokens + output_tokens desc",
+    "cost": "cost desc",
+    "failures": "failures desc",
+    "slowest": "slowest desc",
+    "count": "count desc",
+    "latest": "latest desc",
+}
 
 
 def _insert(table: str, columns: list[str], then: str) -> str:
@@ -62,6 +83,65 @@ class PostgresTraces:
             await db.execute(
                 "delete from traces where started_at < now() - $1::interval", KEEP_TRACES
             )
+
+    async def usage(
+        self,
+        days: int,
+        zone: str,
+        by: Sequence[str] = (),
+        sort: str = "tokens",
+        *,
+        person: str = "",
+        chat: str = "",
+        failed: bool = False,
+    ) -> list[dict]:
+        """Use added up in any way of GROUPS: one row for each group, or a single one for all.
+
+        By model or tool the single calls are added up, otherwise whole requests. What is still
+        under way is left out. `person` is an ID."""
+        groups = ", ".join(f"{GROUPS[name]} as {_quoted(name)}" for name in by)
+        steps = {"model": "('ai')", "tool": "('tool', 'connection')"}
+        kinds = next((steps[name] for name in by if name in steps), "")
+        source, sums = "traces x join traces t on t.id = x.id", (
+            "coalesce(sum(x.ai_calls), 0) as ai_calls, "
+            "count(*) filter (where x.kind = 'question') as questions, "
+            "coalesce(sum(x.unpriced), 0) as unpriced"
+        )
+        if kinds:
+            source, sums = "trace_steps x join traces t on t.id = x.trace_id", (
+                "count(*) filter (where x.kind = 'ai' and x.cost is null) as unpriced"
+            )
+        statement = (
+            f"select {groups + ', ' if groups else ''}{sums}, count(*) as count, "
+            "count(*) filter (where x.status in ('failed', 'interrupted')) as failures, "
+            "coalesce(sum(x.input_tokens), 0) as input_tokens, "
+            "coalesce(sum(x.output_tokens), 0) as output_tokens, "
+            "coalesce(sum(x.cost), 0) as cost, avg(x.seconds) as seconds, "
+            "coalesce(max(x.seconds), 0) as slowest, max(x.started_at) as latest "
+            f"from {source} left join traces c on c.id = t.cause "
+            "left join app_users u on u.id = x.user_id "
+            "where x.started_at > now() - $1::interval and x.status <> 'running' "
+            "and $2::text is not null and t.kind <> all($3) "
+            "and ($4::uuid is null or x.user_id = $4) "
+            f"and ($5::uuid is null or {CHAT} = $5) "
+            "and (not $6 or x.status in ('failed', 'interrupted')) "
+        )
+        if kinds:
+            statement += f"and x.kind in {kinds} "
+        if by:
+            statement += f"group by {', '.join(str(n) for n in range(1, len(by) + 1))} "
+        async with self._database.system_connection() as db:
+            rows = await db.fetch(
+                f"select * from ({statement}) s order by {SORTS[sort]} limit $7",
+                timedelta(days=days),
+                zone,
+                list_of(EVENTS),
+                UUID(person) if person else None,
+                UUID(chat) if chat else None,
+                failed,
+                PAGE + 1,
+            )
+        return [_row(r) for r in rows]
 
     async def list(
         self,
@@ -194,6 +274,10 @@ class PostgresTraces:
             "work": work,
             "tools": tools,
         }
+
+
+def _quoted(name: str) -> str:
+    return f'"{name}"'
 
 
 def list_of(names: tuple[str, ...]) -> list[str]:

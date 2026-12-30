@@ -11,6 +11,7 @@ from collections.abc import Callable
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 
 from langchain_core.tools import BaseTool, StructuredTool
@@ -25,6 +26,7 @@ from assistant.application.use_cases.ask_people import (
 from assistant.domain.entities.job import Job, Notice, Recipient
 from assistant.domain.entities.memory import Memory, checked
 from assistant.domain.errors import DomainError
+from assistant.infrastructure.sources.own_data import OwnData, OwnTool
 from evals.data import ALLOWED_DOCTYPES, CHATS, MAILS, NOW, RECORDS, USER
 
 TEXT = {"type": "string"}
@@ -712,6 +714,56 @@ class FakeMcp:
         if server in self._down:
             raise ConnectionError("connection refused")
         yield erp_tools() if server == "erp" else teams_tools()
+
+
+class FakeOwnData:
+    """In place of OwnData: fixed texts for some of its tools."""
+
+    CHART = """Indented below someone means reporting to them.
+- Leena Rao: PM
+  - Asha Verma (the user): Team Lead
+    - Kiran Das: Member
+  - Omar Aziz: Team Lead
+    - Tara Bose: Member
+
+Above the user, the nearest first: Leena Rao
+
+Not placed on the chart: Vik Sen"""
+    USAGE = """The last 7 days, without what is still under way.
+Use (1):
+- in all: 6 requests, 6 of them questions, 21 AI calls, 48213 tokens (47100 read, 1113 written), \
+cost $0.01, 0 failed, 9.0 s on average, 16.0 s at most"""
+    WAITING = """Approvals (1):
+- approve Task TASK-0901: Login page (Kiran Das)
+
+Follow-ups not started yet (0):
+Nothing.
+
+From colleagues (0):
+Nothing."""
+
+    def tools(self) -> list[OwnTool]:
+        real = {t.name: t for t in OwnData.tools(self._any())}
+
+        def fixed(name: str, text: str) -> OwnTool:
+            async def read(**_) -> str:
+                return text
+
+            return replace(real[name], read=read)
+
+        return [
+            fixed("autobot_usage", self.USAGE),
+            fixed("autobot_team_chart", self.CHART),
+            fixed("autobot_waiting_for_me", self.WAITING),
+        ]
+
+    @staticmethod
+    def _any() -> OwnData:
+        empty = dict.fromkeys(
+            ("org", "requests", "conversations", "actions", "jobs", "memories", "connections",
+             "traces")
+        )  # fmt: skip
+        return OwnData(None, None, **{**empty, "traces": SimpleNamespace(configured=True)})
 
 
 class FakePeople:

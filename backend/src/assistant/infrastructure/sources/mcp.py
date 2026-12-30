@@ -2,7 +2,7 @@ import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from urllib.parse import unquote, urlsplit
 
 import httpx
@@ -63,12 +63,67 @@ def is_read_only(tool: BaseTool) -> bool:
     return bool((tool.metadata or {}).get("readOnlyHint"))
 
 
-class McpSources:
+class ToolSource:
+    """Tools of an MCP server. Subclasses say how to reach it."""
+
+    def __init__(self) -> None:
+        self._connections: set[asyncio.Task] = set()
+
+    def session(self, server: str) -> AbstractAsyncContextManager[ClientSession]:
+        raise NotImplementedError
+
+    @asynccontextmanager
+    async def _open(
+        self, server: str, wanted: Callable[[BaseTool], bool]
+    ) -> AsyncIterator[list[BaseTool]]:
+        """The tools share one connection while the context is open.
+
+        Connecting for every call would cost seconds each time, and for Teams a new process.
+
+        The connection lives in a task of its own. If the user stops the answer, cancelling must
+        not reach the code that closes it, or the Teams process would be left running.
+        """
+        ready: asyncio.Future[list[BaseTool]] = asyncio.get_running_loop().create_future()
+        finished = asyncio.Event()
+        connection = asyncio.create_task(self._hold_open(server, wanted, ready, finished))
+        self._connections.add(connection)  # the event loop alone would not keep it alive
+        connection.add_done_callback(self._connections.discard)
+        try:
+            with tracing.step("connection", server):
+                tools = await ready
+            yield tools
+        finally:
+            finished.set()
+
+    async def _hold_open(
+        self,
+        server: str,
+        wanted: Callable[[BaseTool], bool],
+        ready: asyncio.Future[list[BaseTool]],
+        finished: asyncio.Event,
+    ) -> None:
+        try:
+            async with self.session(server) as session:
+                tools = [t for t in await load_mcp_tools(session) if wanted(t)]
+                for item in tools:
+                    item.handle_tool_error = True
+                    item.callbacks = [CALLS]  # also for those that are used without the agent
+                if not ready.done():
+                    ready.set_result(tools)
+                await finished.wait()
+        except Exception as error:
+            if ready.done():
+                logging.getLogger("assistant").warning("Closing %s: %s", server, error)
+            else:
+                ready.set_exception(error)
+
+
+class McpSources(ToolSource):
     def __init__(self, settings: Settings, config: ConnectionConfig, oauth: ErpOAuth) -> None:
+        super().__init__()
         self._settings = settings
         self._config = config
         self._oauth = oauth
-        self._connections: set[asyncio.Task] = set()
         self._user = ("", "")  # (ERP connection it was read with, full name)
         self._photo: tuple[str, tuple[bytes, str] | None] = ("", None)  # the same, for the picture
 
@@ -188,51 +243,6 @@ class McpSources:
         """For code that carries out what the user confirmed. Never give these to a model."""
         async with self._open(server, lambda t: t.name in names) as tools:
             yield tools
-
-    @asynccontextmanager
-    async def _open(
-        self, server: str, wanted: Callable[[BaseTool], bool]
-    ) -> AsyncIterator[list[BaseTool]]:
-        """The tools share one connection while the context is open.
-
-        Connecting for every call would cost seconds each time, and for Teams a new process.
-
-        The connection lives in a task of its own. If the user stops the answer, cancelling must
-        not reach the code that closes it, or the Teams process would be left running.
-        """
-        ready: asyncio.Future[list[BaseTool]] = asyncio.get_running_loop().create_future()
-        finished = asyncio.Event()
-        connection = asyncio.create_task(self._hold_open(server, wanted, ready, finished))
-        self._connections.add(connection)  # the event loop alone would not keep it alive
-        connection.add_done_callback(self._connections.discard)
-        try:
-            with tracing.step("connection", server):
-                tools = await ready
-            yield tools
-        finally:
-            finished.set()
-
-    async def _hold_open(
-        self,
-        server: str,
-        wanted: Callable[[BaseTool], bool],
-        ready: asyncio.Future[list[BaseTool]],
-        finished: asyncio.Event,
-    ) -> None:
-        try:
-            async with self.session(server) as session:
-                tools = [t for t in await load_mcp_tools(session) if wanted(t)]
-                for item in tools:
-                    item.handle_tool_error = True
-                    item.callbacks = [CALLS]  # also for those that are used without the agent
-                if not ready.done():
-                    ready.set_result(tools)
-                await finished.wait()
-        except Exception as error:
-            if ready.done():
-                logging.getLogger("assistant").warning("Closing %s: %s", server, error)
-            else:
-                ready.set_exception(error)
 
 
 class UserMcpSources(McpSources):

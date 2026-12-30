@@ -47,6 +47,14 @@ class PostgresOrgChart:
     async def chart(self) -> Chart:
         return _chart(await self.people())
 
+    async def connections(self) -> dict[str, set[str]]:
+        """The names of what each person has saved, by ID. Never what is in it."""
+        async with self._database.system_connection() as db:
+            rows = await db.fetch(
+                "select user_id::text, array_agg(name) as names from connections group by user_id"
+            )
+        return {row["user_id"]: set(row["names"]) for row in rows}
+
     async def employees(self) -> dict[str, str]:
         return {p.employee_id: p.id for p in await self.people() if p.active}
 

@@ -32,3 +32,14 @@ export function mentionsIn(text, people, picked) {
   }
   return ids;
 }
+
+// The text in pieces, those that mention one of these people marked.
+export function pieces(text, names) {
+  const longestFirst = [...names].filter(Boolean).sort((a, b) => b.length - a.length);
+  if (!longestFirst.length || !text.includes("@")) return [{ text, mention: false }];
+  const listed = longestFirst.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  return text
+    .split(new RegExp(`(@(?:${listed})(?![\\p{L}\\p{N}]))`, "u"))
+    .map((piece, i) => ({ text: piece, mention: i % 2 === 1 }))
+    .filter((piece) => piece.text);
+}

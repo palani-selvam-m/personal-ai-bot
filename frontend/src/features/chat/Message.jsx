@@ -20,6 +20,7 @@ import {
 import { RobotFace } from "../../shared/components/Robot.jsx";
 import Initials from "../../shared/components/Initials.jsx";
 import TimelineLink from "../requests/TimelineLink.jsx";
+import Mentioned from "./Mentioned.jsx";
 
 const LOGOS = { gmail: GmailLogo, outlook: OutlookLogo, erp: ErpLogo, teams: TeamsLogo };
 
@@ -108,7 +109,7 @@ function Asked({ questions }) {
 }
 
 // `children` are the cards that belong to this answer: what was learned, suggested or prepared.
-export default function Message({ message: m, busy, onEdit, onAgain, onRate, name, children }) {
+export default function Message({ message: m, names = [], busy, onEdit, onAgain, onRate, name, children }) {
   const [copied, setCopied] = useState(false);
 
   function copy() {
@@ -123,7 +124,7 @@ export default function Message({ message: m, busy, onEdit, onAgain, onRate, nam
       <div className="turn user">
         <div className="bubble">
           <article className="message user">
-            <p>{m.content}</p>
+            <p><Mentioned text={m.content} names={names} /></p>
           </article>
           <Initials name={name || "You"} look="brand" photo={Boolean(name)} />
         </div>

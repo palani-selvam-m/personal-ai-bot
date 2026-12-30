@@ -171,6 +171,81 @@ def test_later_in_a_chat_the_question_says_what_is_meant(agent, monkeypatch):
     assert question.question == f"{REPORT}\n\nWhat is meant:\n- {SHORT}"
 
 
+HOURS = "Why did Eli have fewer hours on 2026-12-28?"
+CHAT = [
+    Message("user", "Is the Azure invoice paid?"), Message("assistant", "Yes, SECRET-1."),
+    Message("user", "Any short days in my team?"), Message("assistant", "Eli, 28 December."),
+]  # fmt: skip
+CHECK = "I want Eli to check in his Teams and let me know"
+
+
+def leaning(agent, *also, history=CHAT, **said):
+    """The user's message leans on something said earlier in the chat."""
+    planned = people_plan("Eli")
+    planned.people[0] = planned.people[0].model_copy(update={"questions": [HOURS], **said})
+    planned.people.extend(also)
+    people = PretendPeople(ELI_SAID)
+    answer = asyncio.run(agent(people, planned).ask(CHECK, history, can_ask_people=True))
+    return answer, people.asked
+
+
+def test_the_subject_from_earlier_goes_along_and_nothing_else_of_the_chat(agent):
+    _, (((question,)),) = leaning(agent, topic_from="1", about=[" Eli's hours on  2026-12-28"])
+    assert question.question == (
+        f"{CHECK}\n\nIt is about: Eli's hours on 2026-12-28\nWhat is meant:\n- {HOURS}"
+    )
+    prompt = agent.supervisor.sent[0][0]["content"]
+    assert "[1] Any short days in my team?\n[2] Is the Azure invoice paid?\n" in prompt
+    assert "SECRET-1" not in prompt  # only the user's own messages are listed there
+
+
+def test_when_the_subject_is_unclear_the_user_is_asked_and_nobody_else(agent):
+    could = ["Eli's hours on 28 December", "the Azure invoice"]
+    answer, asked = leaning(agent, topic_from="unclear", about=could)
+    assert asked == [] and agent.writer.sent is None  # word for word, without another call
+    assert answer.text == (
+        "What should I ask Eli about? It could be:\n- Eli's hours on 28 December\n"
+        "- the Azure invoice\n\nTell me which one, or all of them. I have not asked anyone yet."
+    )
+
+
+def test_two_subjects_in_one_earlier_message_are_asked_back_only_once(agent):
+    """As it happened: open tasks and hours were joined into one question."""
+    two = {"topic_from": "1", "about": ["Eli's open tasks", "Eli's hours on 2026-12-28"]}
+    answer, asked = leaning(agent, **two)
+    assert asked == [] and "- Eli's open tasks\n- Eli's hours" in answer.text
+    # "All of them" is an answer, so the same two are now passed on.
+    history = [*CHAT, Message("user", CHECK), Message("assistant", answer.text)]
+    _, (((question,)),) = leaning(agent, history=history, **two)
+    assert "It is about: Eli's open tasks; Eli's hours on 2026-12-28\n" in question.question
+
+
+@pytest.mark.parametrize(
+    "said",
+    [{"topic_from": "unclear"}, {"topic_from": "3", "about": [" "]}, {"topic_from": "1"}],
+    ids=["nothing fits", "no such message", "no subject"],
+)
+def test_a_subject_that_cannot_be_right_is_not_passed_on(agent, said):
+    answer, asked = leaning(agent, **said)
+    assert asked == [] and "Name the subject or the day" in answer.text
+
+
+def test_an_unclear_question_does_not_hold_up_the_one_for_somebody_else(agent):
+    dev = people_plan("Dev").people[0]
+    answer, (((question,)),) = leaning(agent, dev, topic_from="unclear")
+    assert question.names == ["Dev"]
+    assert "What should I ask Eli about?" in str(agent.writer.sent)
+
+
+def test_only_messages_of_this_chat_can_be_named(agent):
+    def offered(earlier):
+        plan = plan_schema(["task"], can_ask_people=True, earlier=earlier).model_json_schema()
+        return plan["$defs"]["PlannedAsking"]["properties"]["topic_from"]["enum"]
+
+    assert offered(0) == ["message", "unclear"]
+    assert offered(2) == ["message", "1", "2", "unclear"]
+
+
 def test_people_asked_for_different_things_get_only_their_own_part(agent):
     planned = people_plan("Eli")
     other = planned.people[0].model_copy(update={"questions": ["Late?", "Why?"], "names": ["Dev"]})
@@ -424,8 +499,10 @@ def test_the_answering_bot_gets_no_memory_no_people_and_nothing_to_change(monkey
     made = {}
 
     class Agent:
-        def __init__(self, settings, gmail, mcp, jev, memory=None, outlook=None, ask_people=None):
+        def __init__(self, settings, gmail, mcp, jev, memory=None, outlook=None, ask_people=None,
+                     note=""):  # fmt: skip
             made.update(gmail=gmail, mcp=mcp, memory=memory, outlook=outlook, people=ask_people)
+            made["note"] = note
 
         async def ask(self, question, history, *allowed, **more):
             made.update(question=question, history=history, allowed=(allowed, more))
@@ -451,12 +528,50 @@ def test_the_answering_bot_gets_no_memory_no_people_and_nothing_to_change(monkey
     assert (made["memory"], made["people"], made["outlook"]) == (None, None, None)
     assert (made["history"], made["allowed"]) == ([], ((), {}))
     assert (made["gmail"].connected, made["mcp"].configured) == (False, ["erp"])
-    assert "the work of Eli" in made["question"]
-    assert "Karthik, a colleague" in made["question"] and "Late?" in made["question"]
+    assert made["question"] == "Late?"  # as if Eli had typed it
+    assert "by Karthik, a colleague" in made["note"] and "about Eli in the third" in made["note"]
+    asyncio.run(bots.answer(ID[ELI], "Karthik", "Kim", "Late?", {"erp"}, ["Eli", "Dev"]))
+    assert "It is about Eli and Dev, who work for Kim." in made["note"]
     assert answer.warnings == ["Not everything could be checked."]  # no details of the connection
     made["failed"] = ["gmail"]
     answer = asyncio.run(bots.answer(ID[ELI], "Karthik", "Eli", "Late?", {"gmail"}))
     assert (answer.warnings, answer.failed) == ([], ["gmail"])
+
+
+def test_a_word_of_the_owner_reaches_the_same_agent_with_the_whole_conversation(monkeypatch):
+    seen = {}
+
+    async def read(self, owner, text, sources, note, history=()):
+        seen.update(text=text, sources=sources, note=note, history=history)
+        return BotAnswer("Eli wrote it at 10:12.", looked=["teams"])
+
+    monkeypatch.setattr(Bots, "_read", read)
+    asks = {"say": "", "draft": "", "look_up": "Eli's message on 28 December", "where": ["Teams"]}
+    model = Models(asks, {"say": "It is in the answer.", "draft": "I started late."})
+    monkeypatch.setattr(talk, "chat_model", lambda _: model)
+    lines = [Line("assistant", "I found nothing."), Line("owner", "Check my chat with Karthik")]
+    bots = Bots(None, None, None)
+    told = asyncio.run(
+        bots.talk(ID[ELI], "Karthik", "Eli", "Why less hours?", lines, "", {"erp", "teams"})
+    )
+    assert [(m.role, m.content) for m in seen["history"]] == [
+        ("user", "Karthik asks: Why less hours?"), ("assistant", "I found nothing."),
+    ]  # fmt: skip
+    assert seen["text"].startswith("Check my chat with Karthik\n\nWhat is meant: Eli's message")
+    assert seen["sources"] == {"teams"} and "Eli, the user" in seen["note"]
+    assert "Eli wrote it at 10:12." in told.say and told.draft == "I started late."
+
+
+@pytest.mark.parametrize("specialists", [("communication",), ("task", "communication")])
+def test_a_colleagues_question_is_planned_like_the_owners_own(agent, monkeypatch, specialists):
+    made = agent(None, plan(*specialists))
+    made._note = "\n\nNOTE for the agent"
+    asyncio.run(made.ask("Why less hours on 28 December?", []))
+    system, *said = agent.supervisor.sent[0]
+    assert system["content"].endswith("NOTE for the agent")
+    assert said == [{"role": "user", "content": "Why less hours on 28 December?"}]
+    if len(specialists) > 1:  # written from several findings
+        assert "NOTE for the agent" in agent.writer.sent[0]["content"]
 
 
 class Models:

@@ -2,6 +2,7 @@ from datetime import date
 
 from langgraph.config import get_stream_writer
 
+from assistant.application.use_cases.ask_people import NOBODY
 from assistant.config import Settings
 from assistant.domain.entities.answer import Progress, TextDelta, TextReset
 from assistant.infrastructure.agent.follow_up import describe
@@ -74,6 +75,9 @@ class WriteNode:
 
     async def __call__(self, state: AgentState) -> AgentState:
         findings = state.get("findings", [])
+        if unclear := state.get("unclear"):  # written by code, so that it is really asked
+            asked = {"specialist": NOBODY, "task": "their question", "text": unclear}
+            findings = [*findings, asked]
         if len(findings) == 1:
             return {"text": findings[0]["text"]}
 
@@ -91,7 +95,8 @@ class WriteNode:
                     actions=_actions(state),
                 )
                 + taught_text(state["memories"])
-                + playbook_text(state["playbook"], state["wants_action"]),
+                + playbook_text(state["playbook"], state["wants_action"])
+                + state["note"],
             },
             *state["messages"],
         ]

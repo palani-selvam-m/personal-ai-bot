@@ -166,7 +166,8 @@ class SpecialistNode:
             )
             + taught_text(state["memories"])
             + playbook_text(state["playbook"], acting)
-            + extra,
+            + extra
+            + state["note"],
             middleware=[ToolCallLimitMiddleware(run_limit=limit)],
         )
         *history, question = state["messages"]

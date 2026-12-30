@@ -200,7 +200,10 @@ class Orchestrator:
         hold = bool(doubts and asks)
         why = {} if looked else {"note": note}
         if hold and asked.leg:
-            reply = await self._put(asked, asks, asked.leg.id, _bullets(doubts), text, note, steps)
+            seen = answer if answer.text or failed else None
+            reply = await self._put(
+                asked, asks, asked.leg.id, _bullets(doubts), text, note, steps, seen
+            )
             if reply.state != "waiting":
                 return reply
             return replace(reply, warnings=warnings, open=doubts, **said)
@@ -264,8 +267,10 @@ class Orchestrator:
         draft: str = "",
         note: str = "",
         steps: list[tuple[str, dict]] = (),
+        seen: BotAnswer | None = None,
     ) -> Reply:
-        """Makes the card. `draft`: what was found already, which only the owner sees."""
+        """Makes the card. `draft`: what was found already, which only the owner sees. `seen`: all
+        that the assistant said after looking, also if it answers nothing."""
         waiting = [
             r for r in await self._store.waiting(asked.owner) if r.requester == asked.requester
         ]
@@ -283,7 +288,7 @@ class Orchestrator:
                 asked.requester, asked.owner, asked.text, topics, Outcome.NEEDS_OWNER, note=note,
                 key=request.id, origin=asked.origin, steps=[*(steps or [("received", {})]), put],
             )  # fmt: skip
-            self._start_draft(request)
+            self._start_draft(request, seen)
         return _standing(request)
 
     async def standing(self, requester: str, bot_id: str, request_id: str) -> Reply | None:
@@ -394,12 +399,12 @@ class Orchestrator:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
 
-    def _start_draft(self, request: BotRequest) -> None:
-        task = asyncio.create_task(self._draft(request))
+    def _start_draft(self, request: BotRequest, seen: BotAnswer | None = None) -> None:
+        task = asyncio.create_task(self._draft(request, seen))
         self._drafts.add(task)  # the event loop alone would not keep it alive
         task.add_done_callback(self._drafts.discard)
 
-    async def _draft(self, request: BotRequest) -> None:
+    async def _draft(self, request: BotRequest, seen: BotAnswer | None = None) -> None:
         """Only for the owner's eyes. Without one they can still write the answer themselves."""
         draft, note, say = request.draft, "", ""
         try:
@@ -416,7 +421,7 @@ class Orchestrator:
                 if request.talk and request.talk[-1].by == "owner":
                     draft, say = await self._go_on(request)
                 else:
-                    draft, say = await self._look(request)
+                    draft, say = await self._look(request, seen)
         except Exception as error:  # never repeated by itself: every attempt costs tokens
             log.warning("No draft: %s", type(error).__name__)
             why = (
@@ -430,33 +435,41 @@ class Orchestrator:
         except DomainError as error:
             log.warning("A draft was not saved: %s", error)
 
-    async def _look(self, request: BotRequest) -> tuple[str, str]:
-        """A draft, and what the assistant tells the owner. Without a source to look in, that
-        needs no model: the owner is simply asked."""
+    async def _look(self, request: BotRequest, seen: BotAnswer | None) -> tuple[str, str]:
+        """A draft, and what the assistant tells the owner: always also what it saw. Without a
+        source to look in, that needs no model: the owner is simply asked."""
         owner = request.owner
         shared, leg = await self._shareable(request)
         # The first look adds what waited for the owner to what was found before the card came. A
         # later one starts anew and looks everywhere, because the owner may have repaired something.
         first = not request.talk
         topics = [t for t in request.topics if t in shared] if first else shared
+        if first and not seen and not request.draft and not topics:
+            topics = shared  # nobody has looked yet, or it is no longer known what they saw
         connected = await self._responder.connected(owner)
         topics = [t for t in topics if _sources(t, connected)]
         wanted = request.wanted if first or not leg else leg.wanted
         question, whole = worded(request.question, wanted), [wanted or request.question]
         draft, checked = request.draft if first else "", Checked(whole, False)
-        failed, read = [], set()
+        failed, read, saw = [], set(), ""
+        if first and seen:
+            failed, read = seen.failed, set(seen.looked) - set(seen.failed)
+            saw = seen.text if read and not draft else ""
         if topics:
             asker = request.origin or request.requester
             answer = await self._answer(asker, owner, question, topics)
             off = [t for t in SOURCES if t not in shared]
             checked = await self._review(question, answer, whole, True, off)
             found, failed = answer.text if checked.facts else "", answer.failed
+            saw = "" if found else "\n\n".join(filter(None, [saw, answer.text]))
             told = _not_shared(off, checked.closed) if checked.closed else ""
             draft = "\n\n".join(filter(None, [draft, found, told]))
-            read = set(answer.looked) - set(failed)
+            read |= set(answer.looked) - set(failed)
         problems = await self._problems(owner, shared, failed)
-        looked = [t for t in topics if set(SOURCES[t]) & read]
-        return draft, _opening(looked, draft, _doubts(checked), problems)
+        if first and seen and not seen.text and not topics:
+            problems.append("I could not finish looking. Press “Look again” to let me try.")
+        looked = [t for t in SOURCES if set(SOURCES[t]) & read]
+        return draft, _opening(looked, draft, saw if looked else "", _doubts(checked), problems)
 
     async def _go_on(self, request: BotRequest) -> tuple[str, str]:
         connected = await self._responder.connected(request.owner)
@@ -642,8 +655,10 @@ def _not_shared(off: list[RequestType], parts: list[str]) -> str:
     return f"This could not be checked, because {names} {verb} not shared:\n{_bullets(parts)}"
 
 
-def _opening(looked: list[RequestType], draft: str, doubts: list[str], problems: list[str]) -> str:
-    """The assistant's first words to its owner. Written by code: they cost nothing."""
+def _opening(
+    looked: list[RequestType], draft: str, saw: str, doubts: list[str], problems: list[str]
+) -> str:
+    """The assistant's first words to its owner, around what it saw. They need no model."""
     parts = []
     if looked:
         listed = " and ".join(LABELS[t] for t in looked)
@@ -652,6 +667,8 @@ def _opening(looked: list[RequestType], draft: str, doubts: list[str], problems:
         ))  # fmt: skip
     elif draft:
         parts.append("The answer below is what I found so far. Nothing was sent yet.")
+    if saw and not draft:
+        parts.append(f"What I saw:\n{saw}")
     parts += problems
     if doubts:
         if draft:  # otherwise it is all that the card shows above

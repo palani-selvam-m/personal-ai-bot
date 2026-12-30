@@ -21,8 +21,9 @@ import Robot, { RobotFace } from "../../shared/components/Robot.jsx";
 import { useSpeech } from "../../shared/utils/useSpeech.js";
 import ActionCard from "../actions/ActionCard.jsx";
 import ChatJobs from "../jobs/ChatJobs.jsx";
+import Mentioned from "./Mentioned.jsx";
 import MentionList, { optionId } from "./MentionList.jsx";
-import { fitting, mentionsIn, typedMention } from "./mentions.js";
+import { fitting, mentionsIn, pieces, typedMention } from "./mentions.js";
 import { RobotOffer } from "../desktop/GetRobot.jsx";
 import Learned from "../memory/Learned.jsx";
 import Message, { MARKDOWN } from "./Message.jsx";
@@ -131,11 +132,14 @@ export default function Chat({
   const atEnd = useRef(true);
   const end = useRef(null);
   const input = useRef(null);
+  const behind = useRef(null); // the same text behind the box, which colours the names
   const [people, setPeople] = useState([]); // who can be mentioned with @
   const [mention, setMention] = useState(null); // { query, start } while one is being typed
   const [active, setActive] = useState(0);
   const picked = useRef(new Map()); // name -> ID, as chosen from the list
   const offered = mention ? fitting(people, mention.query) : [];
+  const names = [...new Set([...picked.current.keys(), ...people.map((p) => p.name)])];
+  const coloured = pieces(question, names).some((piece) => piece.mention);
   const typed = useRef(""); // what was in the box before the user began to speak
   const speech = useSpeech((heard) =>
     setQuestion([typed.current, heard].filter(Boolean).join(" ").slice(0, LONGEST)),
@@ -165,7 +169,10 @@ export default function Chat({
     box.style.height = `${box.scrollHeight}px`;
     box.style.overflowY = box.scrollHeight > box.clientHeight + 2 ? "auto" : "hidden";
     if (speaking) box.scrollTop = box.scrollHeight;
-  }, [question, shown, speaking]);
+    if (!behind.current) return;
+    behind.current.style.width = `${box.clientWidth}px`; // without the bar, so that lines break alike
+    behind.current.scrollTop = box.scrollTop;
+  }, [question, shown, speaking, coloured]);
 
   useEffect(() => {
     if (messages.length) end.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -367,6 +374,7 @@ export default function Chat({
             <Message
               key={i}
               message={m}
+              names={names}
               busy={busy}
               name={userName}
               onEdit={() => edit(i)}
@@ -415,35 +423,45 @@ export default function Chat({
           <MentionList people={offered} active={active} onPick={mentionPerson} onActive={setActive} />
         )}
         <div className="composer-row">
-          <textarea
-            ref={input}
-            value={question}
-            onChange={type}
-            onKeyDown={onKeyDown}
-            onBlur={() => setMention(null)}
-            onSelect={(e) => {
-              // The cursor may have moved away from the @.
-              const { value, selectionStart } = e.target;
-              setMention((now) => now && typedMention(value, selectionStart));
-            }}
-            aria-autocomplete="list"
-            aria-expanded={offered.length > 0}
-            aria-controls={offered.length ? "mentions" : undefined}
-            aria-activedescendant={offered.length ? optionId(offered[active] ?? offered[0]) : undefined}
-            placeholder={
-              speech.state === "listening"
-                ? "Listening…"
-                : speaking
-                  ? "Allow the microphone to speak…"
-                  : people.length
-                    ? "Ask about your work, or type @ to reach someone…"
-                    : "Ask about your projects, mail, or messages…"
-            }
-            aria-label="Your question"
-            title="Shift+Enter adds a line"
-            maxLength={LONGEST}
-            rows={1}
-          />
+          <div className={`typing${coloured ? " coloured" : ""}`}>
+            {coloured && (
+              <div className="behind" ref={behind} aria-hidden="true">
+                <Mentioned text={question} names={names} />{"\n"}
+              </div>
+            )}
+            <textarea
+              ref={input}
+              onScroll={(e) => {
+                if (behind.current) behind.current.scrollTop = e.target.scrollTop;
+              }}
+              value={question}
+              onChange={type}
+              onKeyDown={onKeyDown}
+              onBlur={() => setMention(null)}
+              onSelect={(e) => {
+                // The cursor may have moved away from the @.
+                const { value, selectionStart } = e.target;
+                setMention((now) => now && typedMention(value, selectionStart));
+              }}
+              aria-autocomplete="list"
+              aria-expanded={offered.length > 0}
+              aria-controls={offered.length ? "mentions" : undefined}
+              aria-activedescendant={offered.length ? optionId(offered[active] ?? offered[0]) : undefined}
+              placeholder={
+                speech.state === "listening"
+                  ? "Listening…"
+                  : speaking
+                    ? "Allow the microphone to speak…"
+                    : people.length
+                      ? "Ask about your work, or type @ to reach someone…"
+                      : "Ask about your projects, mail, or messages…"
+              }
+              aria-label="Your question"
+              title="Shift+Enter adds a line"
+              maxLength={LONGEST}
+              rows={1}
+            />
+          </div>
           {speech.supported && (
             <button
               type="button"

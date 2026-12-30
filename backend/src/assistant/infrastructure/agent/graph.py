@@ -40,6 +40,7 @@ def delegate(state: AgentState) -> list[Send] | str:
         for key in (
             "messages",
             "role",
+            "note",
             "connected",
             "chosen",
             "memories",
@@ -57,6 +58,7 @@ def delegate(state: AgentState) -> list[Send] | str:
         and not people
         and not tell
         and not state.get("ask_later")
+        and not state.get("unclear")
     )
     work = [Send("specialist", {**shared, "assignment": item}) for item in assignments]
     if state["to_remember"]:
@@ -97,6 +99,7 @@ class LangGraphAgent:
         ask_people: AskPeople | None = None,
         user_id: str = "",
         role: Callable[[], Awaitable[str]] | None = None,
+        note: str = "",
     ) -> None:
         self._settings = settings
         self._gmail = gmail
@@ -104,6 +107,7 @@ class LangGraphAgent:
         self._outlook = outlook
         self._ask_people = ask_people
         self._role = role
+        self._note = note
         self._runs: set[asyncio.Task] = set()
 
         builder = StateGraph(AgentState)
@@ -171,6 +175,7 @@ class LangGraphAgent:
         messages.append({"role": "user", "content": question})
         state = {"messages": messages, "connected": connected, "can_teach": can_teach}
         state["role"] = await self._role() if self._role else ""
+        state["note"] = self._note
         state |= {"can_act": can_act, "can_follow_up": can_follow_up}
         ask_people = self._ask_people if can_ask_people else None
         state["can_ask_people"] = bool(ask_people and await ask_people.available())

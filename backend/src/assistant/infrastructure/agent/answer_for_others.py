@@ -6,7 +6,7 @@ and none of the sources that were not agreed, so nothing in the question can tal
 
 import asyncio
 import re
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -14,6 +14,7 @@ from langchain_core.tools import BaseTool, StructuredTool
 
 from assistant.application.ports.requests import BotAnswer, Checked, Line, Told
 from assistant.config import Settings
+from assistant.domain.entities.answer import Message
 from assistant.domain.policies.access import SOURCES, RequestType
 from assistant.infrastructure.agent import pass_on
 from assistant.infrastructure.agent import talk as talking
@@ -22,42 +23,31 @@ from assistant.infrastructure.agent.sources import kind_of
 from assistant.infrastructure.models.jev import JevRouter
 from assistant.infrastructure.sources.mcp import McpSources
 
-WORDING = """The question is in {asker}'s own words: "I", "we" and "our" in it are {asker} and the
-company. "Ask {first}" or "check with {first}" in it means that you are the one to answer. What
-{asker} wants from their own mail or tasks is not for you."""
+# The question itself reaches the agent as a message like any other, so that it is planned and
+# searched as if the owner had typed it. Only this is added to the agent's instructions.
+ASKED = """
 
-QUESTION = """{asker}, a colleague, asks about the work of {owner}, whose assistant you are. The
-user in your instructions is {owner}. Answer {asker} directly, about {owner} in the third person.
-Only answer the question, and leave out anything private or unrelated that you come across. Do not
-offer to do anything. If the question has several parts, answer each of them. If you cannot tell
-one from your sources, say so for that part. A record you may not read is no sign that there is
-none: say that you cannot see it.
-{wording}
+The last message was not written by {owner}, whose assistant you are and who is "the user" in these
+instructions, but by {asker}, a colleague. Look for the answer as you would for {owner}.
+- In the message, "I", "me" and "our" are {asker} and the company, and {first} is whom it asks. What
+  {asker} wants from their own mail or tasks is not for you.
+- Answer {asker} directly, about {people} in the third person. Answer every part of it, and leave
+  out what is private or unrelated. Do not offer to do anything.
+- For a part that you cannot tell, say so and what you did see about it. A record you may not read
+  is no sign that there is none: say that you cannot see it.
+- A chat in which {asker} asks for this is the question itself, never an answer to it."""
+ABOUT_TEAM = """
+- It is about {people}, who work for {owner}. Look up their records in the ERP, not those of
+  {owner}, and look in {owner}'s mail and chats too: whatever answers a part counts, whoever
+  received it. If it came to {owner}, say so, and never call it the mail of {people}. What you
+  cannot tell, they are asked themselves."""
 
-The question: {question}"""
+TALK = """
 
-ABOUT_TEAM = """{asker}, a colleague, asks about {people}, who work for {owner}, whose assistant you
-are. The user in your instructions is {owner}. Answer {asker} directly, about {people} in the third
-person, from what {owner} can see. In the ERP, look up the records of {people}, not those of
-{owner}. Look for every point of the question in all your sources, also in the mail and chats of
-{owner}: whatever answers a point counts, whoever received it. If it came to {owner}, say so, and
-never call it the mail of {people}. Only answer the question, and leave out anything private or
-unrelated that you come across. Do not offer to do anything. If the question has several parts,
-answer each of them. If you cannot
-tell one from your sources, say so for that part: they are then asked themselves. A record you may
-not read is no sign that there is none: say that you cannot see it.
-{wording}
-
-The question: {question}"""
-
-LOOK = """Look this up for {owner}, whose assistant you are and who is the user in your
-instructions. Tell what you found, with where it is from. If you found nothing, say what you looked
-for and where. Do not offer to do anything, and never say that you will look:
-this is your only turn.
-
-{what}
-
-{owner} put it like this: {words}"""
+{owner}, the user, is working out with you what to answer {asker}, a colleague, whose question is
+the first message. Look up what {owner} now wants. Tell what you found, with where it is from. If
+you found nothing, say what you looked for and where. This is your only turn, so never say that you
+will look. Do not offer to do anything."""
 
 RECORDS = ("Task", "Project")
 # When someone is away, never why, and not what they have left.
@@ -236,16 +226,16 @@ class Bots:
         sources: set[str],
         about: list[str] = (),
     ) -> BotAnswer:
-        wording = ABOUT_TEAM if about else QUESTION
-        people = " and ".join(about)
-        first = (people if about else name).split()[0]
-        text = wording.format(
-            asker=asker, owner=name, question=question, people=people,
-            wording=WORDING.format(asker=asker, first=first),
-        )  # fmt: skip
-        return await self._read(owner, text, sources)
+        people = " and ".join(about) or name
+        first = people.split()[0]
+        note = ASKED + (ABOUT_TEAM if about else "")
+        note = note.format(asker=asker, owner=name, people=people, first=first)
+        return await self._read(owner, question, sources, note)
 
-    async def _read(self, owner: str, text: str, sources: set[str]) -> BotAnswer:
+    async def _read(
+        self, owner: str, text: str, sources: set[str], note: str, history: Sequence[Message] = ()
+    ) -> BotAnswer:
+        """Runs the same agent that answers the owner in the chat, with what was agreed."""
         person = await asyncio.to_thread(self._workspace, owner)
         agent = LangGraphAgent(
             self._settings,
@@ -253,8 +243,9 @@ class Bots:
             AgreedSources(person.mcp, sources),
             self._jev,
             outlook=person.outlook if "outlook" in sources else None,
+            note=note,
         )
-        answer = await agent.ask(text, [])
+        answer = await agent.ask(text, list(history))
         # The warnings themselves can hold addresses and errors of the owner's connections.
         unclear = answer.warnings and not answer.failed
         warnings = ["Not everything could be checked."] if unclear else []
@@ -295,8 +286,15 @@ class Bots:
     ) -> Told:
         async def look_up(what: str, where: set[str]) -> BotAnswer:
             # Only the places the owner named, so that nothing after this can leave them out.
-            text = LOOK.format(owner=name, what=what, words=talk[-1].text)
-            return await self._read(owner, text, where & sources)
+            *before, last = talk
+            history = [Message("user", f"{asker} asks: {question}")]
+            history += [
+                Message("user" if line.by == "owner" else "assistant", line.text)
+                for line in before
+            ]
+            text = f"{last.text}\n\nWhat is meant: {what}"
+            note = TALK.format(owner=name, asker=asker)
+            return await self._read(owner, text, where & sources, note, history)
 
         return await talking.go_on(
             self._settings, name, asker, question, talk, draft, sources, look_up

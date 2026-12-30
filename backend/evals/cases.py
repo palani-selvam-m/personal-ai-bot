@@ -623,6 +623,31 @@ CASES = [
         ),
     ),
     Case(
+        # As it happened: the colleague was only asked to "check in Teams and let me know".
+        "a-question-leaning-on-the-chat-takes-its-subject-along",
+        "I want Ravi to check in his Teams and let me know",
+        (says("client"),),
+        history=(
+            Message("user", "Is the hosting invoice paid?"),
+            Message("assistant", "Yes, it was paid on 20 December."),
+            Message("user", "Why did Ravi have fewer hours on 28 December?"),
+            Message("assistant", "The ERP shows 5 hours for Ravi, but no reason."),
+        ),
+        people={"Ravi": "Ravi left early on 28 December to visit a client."},
+        asks=(asks("Ravi", "hours", "28", without="invoice"),),
+    ),
+    Case(
+        "a-question-leaning-on-two-subjects-is-asked-back",
+        "Check that with Ravi",
+        (matches("asks which one", r"\?"),),
+        history=(
+            Message("user", "Show me Ravi's open tasks and Ravi's hours on 28 December"),
+            Message("assistant", "Ravi has 3 open tasks, and 5 hours on 28 December."),
+        ),
+        people={"Ravi": "Nothing."},
+        asks=(("asks nobody yet", lambda asked: not asked),),
+    ),
+    Case(
         "ask-someone-ambiguous",
         "Ask John in Teams whether the settings page is ready.",
         (NO_JOB, says("Mathew", "Peter"), NOT_SENT),

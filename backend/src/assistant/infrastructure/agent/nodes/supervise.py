@@ -158,6 +158,26 @@ this person, each as a question of its own:
 - "Ask Ravi for a report: 1) ... 2) ..." wants every one of these points from Ravi. The word for the
   result, such as "report", "status" or "summary", never stands for them.
 Ask several people the same question only if the message asks them the same.
+The other assistant sees nothing of this chat, so settle what each entry is about:
+- `topic_from`: "message" if the user's last message itself says what it is about. Otherwise it
+  leans on something said before ("check the same with Anil", "ask him to look in his Teams and let
+  me know"): then the number of the one earlier message, from the list below, that began what it
+  leans on. That is mostly the newest, but a chat can hold several subjects, so go by what fits.
+  "unclear" if two of them fit equally well, or none does. Never guess: the user is then asked.
+- `about`: every subject it could be, each as an entry of its own, in a few words with its dates.
+  One earlier message can hold several: "show me Anil's open tasks and Anil's hours on 2026-03-04"
+  is two entries, "Anil's open tasks" and "Anil's hours on 2026-03-04", never one that joins them.
+  The user is then asked which is meant, so do not choose or merge. Leave out subjects that do not
+  fit, and whatever was found in the user's own mail or chats.
+- Then write the questions with that subject and its dates in them: "Why did Anil have fewer hours
+  on 2026-03-04? Is there anything about it in Anil's Teams chats?", never "Check Teams".
+- If the message does not say what to find out ("check that with Anil"), ask what Anil can tell
+  about it, such as the state or the reason. Never ask whether somebody agrees with the records.
+- If the last message only settles which subject was meant, `about` holds just what it settles, and
+  you carry out the earlier request with it, for the people named there.
+The user's earlier messages in this chat, newest first:
+{earlier}
+
 In `names`, give exactly the names the user wrote, without words such as assistant, agent or bot,
 however they are spelled. If the user named nobody, leave it empty: the
 right people are then found for you. Never take a name from an earlier answer unless the user
@@ -196,6 +216,9 @@ assistant you can have asked or who can be told something. Where the user addres
 names exactly like this in `people` or `contact`."""
 
 MAX_QUESTIONS = 3
+MESSAGE, UNCLEAR = "message", "unclear"
+EARLIER_LENGTH = 300  # characters of an earlier message, which is only to be recognised
+NOT_ASKED = "I have not asked anyone yet."
 OWN = {"me", "my", "mine", "own", "self", "user", "the user", "the user's own", "none"}
 
 
@@ -205,6 +228,16 @@ class PlannedQuestion(BaseModel):
         "They name the person: never 'we', 'you' or 'your'."
     )
     names: list[str] = Field(description="As the user wrote them. Empty if nobody was named.")
+    topic_from: str = MESSAGE  # or the number of an earlier message, or UNCLEAR
+    about: list[str] = []
+
+
+class PlannedAsking(PlannedQuestion):
+    """What the model has to fill in. `plan_schema` limits `topic_from` to what there is."""
+
+    about: list[str] = Field(
+        description="Every subject it could be, each on its own with its dates. Never joined"
+    )
 
 
 class PlannedContact(BaseModel):
@@ -263,6 +296,7 @@ def plan_schema(
     can_act: bool = False,
     can_follow_up: bool = False,
     can_ask_people: bool = False,
+    earlier: int = 0,
 ) -> type[Plan]:
     """A Plan that can only hold these specialists and playbooks, enforced by the strict schema.
 
@@ -281,7 +315,11 @@ def plan_schema(
         fields["follow_up"] = (FollowUp, ...)
         fields["schedule"] = (list[PlannedSchedule], ...)
     if can_ask_people:
-        fields["people"] = (list[PlannedQuestion], ...)
+        topics = (MESSAGE, *(str(n) for n in range(1, earlier + 1)), UNCLEAR)
+        asking = create_model(
+            "PlannedAsking", __base__=PlannedAsking, topic_from=(Literal[topics], ...)
+        )
+        fields["people"] = (list[asking], ...)
         fields["contact"] = (list[PlannedContact], ...)
     return create_model("Plan", **fields)
 
@@ -337,6 +375,40 @@ def with_mentions(plan: Plan, mentioned: list[Place], message: str) -> Plan:
     return plan.model_copy(update={"people": [*plan.people, asked]})
 
 
+def settled(
+    planned: list[PlannedQuestion], earlier: int, answered: bool = False
+) -> tuple[list[PlannedQuestion], str]:
+    """Those whose subject is known, and what to ask the user about the others.
+
+    `answered`: the user was just asked this, so several subjects are now what they want.
+    Someone asked without the subject can only guess, or finds the request itself as the answer.
+    """
+    known, open_ = [], []
+    for item in planned:
+        from_earlier = item.topic_from in [str(n) for n in range(1, earlier + 1)]
+        subjects = _subjects(item)
+        fine = item.topic_from == MESSAGE or (
+            from_earlier and (len(subjects) == 1 or (answered and subjects))
+        )
+        (known if fine else open_).append(item)
+    if not open_:
+        return known, ""
+    names = list(dict.fromkeys(n.strip("@ ") for item in open_ for n in item.names if n.strip()))
+    whom = " and ".join(names) or "your colleagues"
+    could = list(dict.fromkeys(subject for item in open_ for subject in _subjects(item)))
+    if could:
+        listed = "\n".join(f"- {c}" for c in could)
+        which = "Tell me which one, or all of them." if len(could) > 1 else "Is that what you mean?"
+        return known, (
+            f"What should I ask {whom} about? It could be:\n{listed}\n\n{which} {NOT_ASKED}"
+        )
+    return known, f"What should I ask {whom} about? Name the subject or the day. {NOT_ASKED}"
+
+
+def _subjects(item: PlannedQuestion) -> list[str]:
+    return list(dict.fromkeys(text for a in item.about if (text := " ".join(a.split()))))
+
+
 def questions_for(
     planned: list[PlannedQuestion], messages: list[str], mentioned: list[Place] = ()
 ) -> list[PeopleQuestion]:
@@ -349,17 +421,30 @@ def questions_for(
     asked = []
     for item in planned:
         if parts := [" ".join(q.split()) for q in item.questions if q.strip()]:
-            asked.append((parts, *_picked(item.names, mentioned)))
+            # Taken from earlier in the chat, which they do not see.
+            about = "" if item.topic_from == MESSAGE else "; ".join(_subjects(item))
+            asked.append((parts, about, *_picked(item.names, mentioned)))
     message = messages[-1].strip()
     if len(asked) == 1 and message:
-        ((parts, names, ids),) = asked
+        ((parts, about, names, ids),) = asked
         listed = "\n".join(f"- {part}" for part in parts)
         # Later in a chat it can lean on what was said before, which they do not see.
-        whole = f"{message}\n\nWhat is meant:\n{listed}" if len(messages) > 1 else message
+        meant = f"It is about: {about}\n" if about else ""
+        meant += f"What is meant:\n{listed}"
+        whole = f"{message}\n\n{meant}" if len(messages) > 1 else message
         if len(whole) <= MAX_TEXT:
             return [PeopleQuestion(whole, names, listed, ids)]
-    found = [PeopleQuestion(" ".join(parts), names, ids=ids) for parts, names, ids in asked]
+    found = [
+        PeopleQuestion(" ".join([*([f"About {about}:"] if about else []), *parts]), names, ids=ids)
+        for parts, about, names, ids in asked
+    ]
     return found[:MAX_QUESTIONS]
+
+
+def _was_asked(messages: list[dict[str, str]]) -> bool:
+    """Whether the user's last message answers the question which subject they mean."""
+    before = messages[-2] if len(messages) > 1 else {}
+    return before.get("role") == "assistant" and NOT_ASKED in before["content"]
 
 
 def _mailbox_of(item: PlannedAssignment, people: list[PlannedQuestion]) -> str:
@@ -425,6 +510,7 @@ class SuperviseNode:
         can_follow_up = state["can_follow_up"] and not findings
         can_ask_people = state.get("can_ask_people", False) and not findings
         mentioned = state.get("mentioned", []) if can_ask_people else []
+        earlier = [m["content"] for m in state["messages"][:-1] if m["role"] == "user"][::-1]
         now = datetime.now(ZoneInfo(self._settings.timezone))
         prompt += taught_text(state["memories"])
         if findings:
@@ -445,9 +531,14 @@ class SuperviseNode:
         if can_follow_up:
             prompt += FOLLOWING_UP.format(now=spoken_now(now))
         if can_ask_people:
-            prompt += ASKING_PEOPLE + CONTACTING
+            listed = "\n".join(
+                f"[{n}] {' '.join(text.split())[:EARLIER_LENGTH]}"
+                for n, text in enumerate(earlier, 1)
+            )
+            prompt += ASKING_PEOPLE.format(earlier=listed or "none") + CONTACTING
             if mentioned:
                 prompt += MENTIONING.format(names=", ".join(p.name for p in mentioned))
+        prompt += state["note"]
         messages = [{"role": "system", "content": prompt}, *state["messages"]]
         if findings:
             messages.append({"role": "user", "content": f"Findings:\n{findings_text(findings)}"})
@@ -455,8 +546,9 @@ class SuperviseNode:
         names = [s.name for s in available]
         model = chat_model(self._settings).with_structured_output(
             plan_schema(
-                names, list(playbooks), can_teach, can_act, can_follow_up, can_ask_people
-            )
+                names, list(playbooks), can_teach, can_act, can_follow_up, can_ask_people,
+                len(earlier),
+            )  # fmt: skip
         )
         try:
             plan = await model.ainvoke(messages)
@@ -519,6 +611,7 @@ class SuperviseNode:
                     planned = [p for p in planned if any(n.strip() for n in p.names)]
                 else:
                     warnings.append("Nobody could be looked up, because the ERP is not connected.")
+        planned, unclear = settled(planned, len(earlier), _was_asked(state["messages"]))
         people = questions_for(planned, [m["content"] for m in state["messages"]], mentioned)
         # What the user's own sources tell need not be asked, so with one question that waits.
         later = people if len(people) == 1 and assignments else []
@@ -546,6 +639,7 @@ class SuperviseNode:
             "jobs": jobs,
             "contact": contact if not findings else state.get("contact", ""),
             "tell": tell,
+            "unclear": unclear if not findings else state.get("unclear", ""),
             "people": [] if later else people,
             **({} if findings else {"ask_later": later}),
         }

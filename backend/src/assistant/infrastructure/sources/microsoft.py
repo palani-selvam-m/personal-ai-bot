@@ -1,4 +1,4 @@
-"""Microsoft sign-in (authorization code with PKCE) and read-only Outlook mail."""
+"""Read-only Outlook mail, connected with OAuth (authorization code with PKCE)."""
 
 import asyncio
 import base64
@@ -12,16 +12,14 @@ import httpx
 from langchain_core.tools import BaseTool, tool
 
 from assistant.config import Settings
-from assistant.domain.entities.identity import Login
 from assistant.domain.errors import DomainError
 from assistant.infrastructure.security.token_store import TokenStore
 from assistant.infrastructure.sources.gmail import header_lines
 
 GRAPH = "https://graph.microsoft.com/v1.0"
-LOGIN_SCOPES = "openid profile User.Read"
 MAIL_SCOPES = "offline_access User.Read Mail.Read"
 MAX_THREAD_CHARS = 12000
-# These accept accounts from any organisation, so an address from them proves too little.
+# These accept accounts from any organisation, not only the company's.
 SHARED_TENANTS = {"", "common", "organizations", "consumers"}
 
 
@@ -103,33 +101,8 @@ class MicrosoftClient:
             raise DomainError(f"Microsoft Graph refused the request ({response.status_code}).")
         return response.json()
 
-    def account(self, access_token: str) -> Login:
-        """The sign-in name in it is one that only the company's administrator can set."""
-        me = self.get(access_token, "/me")
-        return Login("microsoft", me["id"], me["userPrincipalName"].lower())
-
-
-class MicrosoftLogin:
-    """App sign-in with a company Microsoft account. Asks for no mail."""
-
-    def __init__(self, client: MicrosoftClient) -> None:
-        self._client = client
-        self._pending: dict[str, str] = {}
-
-    def start(self, email: str = "") -> tuple[str, str]:
-        hint = {"login_hint": email} if email else {"prompt": "select_account"}
-        url, state, verifier = self._client.authorization_url(LOGIN_SCOPES, **hint)
-        self._pending[state] = verifier
-        return url, state
-
-    def pending(self, state: str) -> bool:
-        return state in self._pending
-
-    def finish(self, state: str, code: str) -> Login:
-        verifier = self._pending.pop(state, None)
-        if verifier is None:
-            raise DomainError("Unknown or expired sign-in attempt. Start again.")
-        return self._client.account(self._client.exchange(code, verifier)["access_token"])
+    def address(self, access_token: str) -> str:
+        return self.get(access_token, "/me")["userPrincipalName"].lower()
 
 
 class Outlook:
@@ -173,7 +146,7 @@ class Outlook:
         body = self._client.exchange(code, verifier)
         if "mail.read" not in body.get("scope", "").lower() or not body.get("refresh_token"):
             raise DomainError("Permission to read mail was not given. Try again and allow it.")
-        self._save(body, self._client.account(body["access_token"]).email)
+        self._save(body, self._client.address(body["access_token"]))
 
     def disconnect(self) -> None:
         self._tokens.delete("outlook")

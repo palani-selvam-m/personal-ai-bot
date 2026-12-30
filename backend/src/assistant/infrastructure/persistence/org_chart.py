@@ -47,6 +47,9 @@ class PostgresOrgChart:
     async def chart(self) -> Chart:
         return _chart(await self.people())
 
+    async def employees(self) -> dict[str, str]:
+        return {p.employee_id: p.id for p in await self.people() if p.active}
+
     async def place(self, by: str, user_id: str, role: str, reports_to: str = "") -> None:
         async with self._database.system_connection() as db:
             people, chart = await self._locked(db)

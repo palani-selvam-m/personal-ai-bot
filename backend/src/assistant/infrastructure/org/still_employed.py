@@ -33,21 +33,19 @@ class StillEmployed:
         self._locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._away: dict[str, float] = {}  # when it can be tried again
 
-    async def __call__(self, user: Identity, now: bool = False) -> Identity:
-        """`now`: on signing in. While the ERP is away, whoever was confirmed stays confirmed."""
-        if not self._due(user, now):
+    async def __call__(self, user: Identity) -> Identity:
+        """While the ERP is away, whoever was confirmed stays confirmed."""
+        if not self._due(user):
             return user
         async with self._locks[user.id]:
-            user = await asyncio.to_thread(self._store.identity, user.id, now) or user
-            if not self._due(user, now):  # done while this one waited
+            user = await asyncio.to_thread(self._store.identity, user.id) or user
+            if not self._due(user):  # done while this one waited
                 return user
             return await self._check(user)
 
-    def _due(self, user: Identity, now: bool) -> bool:
+    def _due(self, user: Identity) -> bool:
         if not user.ready:
             return False
-        if now:
-            return True
         fresh = user.checked_at and datetime.now(UTC) - user.checked_at < EVERY
         return not fresh and self._away.get(user.id, 0) < time.monotonic()
 
@@ -65,7 +63,7 @@ class StillEmployed:
             active = True
         else:
             if employee and employee.active and employee.id == user.employee_id:
-                return await asyncio.to_thread(self._store.confirm, user.id, employee, None)
+                return await asyncio.to_thread(self._store.confirm, user.id, employee)
             # Another employee's account says nothing about this one.
             active = bool(employee) and employee.id != user.employee_id
         await asyncio.to_thread(self._store.end, user.id, active=active)

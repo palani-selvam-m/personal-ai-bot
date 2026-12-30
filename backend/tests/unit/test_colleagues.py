@@ -498,9 +498,9 @@ def test_the_check_of_an_answer_knows_whose_work_it_is_about(monkeypatch):
 def test_a_message_of_the_owner_costs_one_call_unless_it_asks_to_look(monkeypatch, sources):
     looked = []
 
-    async def look_up(what):
-        looked.append(what)
-        return BotAnswer("It came on Sunday.", failed=["gmail"])
+    async def look_up(what, where):
+        looked.append((what, where))
+        return BotAnswer("It came on Sunday.", failed=["gmail"], looked=["gmail"])
 
     def go_on(*replies):
         model = Models(*replies)
@@ -517,10 +517,40 @@ def test_a_message_of_the_owner_costs_one_call_unless_it_asks_to_look(monkeypatc
     asks = {"say": "I look.", "draft": "", "look_up": "the welcome mail"}
     told, sent = go_on(asks, {"say": "Found.", "draft": "On Sunday.", "look_up": "more"})
     if sources:
-        assert looked == ["the welcome mail"] and "It came on Sunday." in sent[1][1]["content"]
+        assert looked == [("the welcome mail", {"gmail"})]
+        assert "It came on Sunday." in sent[1][1]["content"]
         assert (told.draft, told.failed) == ("On Sunday.", ["gmail"])
     else:
         assert looked == [] and len(sent) == 1
+
+
+def test_the_owner_is_shown_what_was_found_and_only_where_they_said(monkeypatch):
+    looked = []
+
+    def go_on(where, say, answer):
+        async def look_up(what, places):
+            looked.append(places)
+            return answer
+
+        asks = {"say": "Let me check Teams.", "draft": "", "look_up": "28 Dec", "where": where}
+        model = Models(asks, {"say": say, "draft": "I left early."})
+        monkeypatch.setattr(talk, "chat_model", lambda _: model)
+        lines = [Line("owner", "Look in Teams on 28 December")]
+        sources = {"erp", "teams"}
+        told = asyncio.run(talk.go_on(None, "Eli", "Kim", "Why?", lines, "", sources, look_up))
+        assert "never say that you will look" in model.sent[0][0]["content"]
+        return told
+
+    found = BotAnswer("Eli wrote: leaving at 4.", looked=["teams"])
+    told = go_on(["Teams"], "I took it into the answer.", found)
+    assert told.say == (
+        "I looked in Teams chats:\nEli wrote: leaving at 4.\n\nI took it into the answer."
+    )
+    assert told.draft == "I left early."
+    # A place it does not have counts as none, and what was not read is not called looked at.
+    told = go_on(["the wiki"], "What do you know?", BotAnswer("Let me check Teams.", looked=[]))
+    assert told.say == "I could not look anything up this time.\n\nWhat do you know?"
+    assert looked == [{"teams"}, {"erp", "teams"}]
 
 
 def test_only_a_source_that_never_worked_counts_as_failed():

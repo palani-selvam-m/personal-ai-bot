@@ -8,7 +8,7 @@ from assistant.infrastructure.security.connection_config import ConnectionConfig
 
 
 def google_flow(settings: Settings, config: ConnectionConfig, scopes: list[str]) -> Flow:
-    """One Google OAuth client serves every user and both kinds of sign-in."""
+    """One Google OAuth client serves every user."""
     client_id, client_secret = config.google()
     if not (client_id and client_secret):
         raise DomainError("Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env.")

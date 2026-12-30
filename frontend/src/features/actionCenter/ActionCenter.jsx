@@ -8,6 +8,7 @@ import Tabs from "../../shared/components/Tabs.jsx";
 import ActionCard, { ActionLine } from "../actions/ActionCard.jsx";
 import JobCard from "../jobs/JobCard.jsx";
 import Exchange from "../requests/Exchange.jsx";
+import Notice from "../requests/Notice.jsx";
 import Question from "../requests/Question.jsx";
 import { CHOICES, NAMES, OUTCOMES } from "../requests/names.js";
 import { useOnce } from "../../shared/utils/useOnce.js";
@@ -161,7 +162,9 @@ export default function ActionCenter({ go, actions, version, onAction, jobs, req
         )}
 
         {shows("questions") && data?.configured && <Alerts />}
-        {shows("questions") && pending.map((r) => <Question key={r.id} item={r} run={run} />)}
+        {shows("questions") && pending.map((r) => r.notice
+          ? <Notice key={r.id} item={r} run={run} />
+          : <Question key={r.id} item={r} run={run} />)}
         {shows("actions") && cards.map(({ chat, ids }) => (
           <ActionCard key={ids[0]} ids={ids} version={version} onChange={onAction} extra={toChat(chat)} />
         ))}

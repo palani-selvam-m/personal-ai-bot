@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { apiPost } from "../../shared/api/client.js";
 import Button from "../../shared/components/Button.jsx";
+import NoticeCard from "./NoticeCard.jsx";
 import Timing, { spokenTiming, startTiming, toSend } from "./Timing.jsx";
 import TimelineLink from "../requests/TimelineLink.jsx";
 import "../actions/approval.css";
@@ -21,6 +22,7 @@ export const HEADINGS = {
   poll: "Check regularly",
   colleague: "Ask a colleague",
   chain: "Ask someone's team",
+  notice: "Tell people",
 };
 export const REPORTS = {
   new: "Only when there is something new",
@@ -130,12 +132,32 @@ export function JobDetails({ job }) {
       </dl>
     );
   }
+  if (job.kind === "notice")
+    return (
+      <dl>
+        <Field name="Message">
+          <q>{d.message}</q>
+        </Field>
+        <Field name="To">
+          {d.people.map((p) => (
+            <div key={p.user_id}>{p.person} <span className="muted">{p.about.join("; ")}</span></div>
+          ))}
+        </Field>
+        {d.others.length > 0 && (
+          <Field name="Not told">
+            {d.others.map((p, i) => <div key={i}>{p.person} <span className="muted">{p.why_not}</span></div>)}
+          </Field>
+        )}
+        {between(job) && <Field name="Sent">{d.direct ? "Directly" : `Through ${between(job)}`}</Field>}
+        <Field name="Give up">{when(d.deadline)}</Field>
+      </dl>
+    );
   if (job.kind === "chain")
     return (
       <dl>
         <Field name="About">
           {d.people.map((p) => (
-            <span key={p.user_id}>{p.person} <span className="muted">works for {p.through.at(-1)}</span></span>
+            <span key={p.user_id}>{p.person} {p.through.length > 0 && <span className="muted">works for {p.through.at(-1)}</span>}</span>
           ))}
         </Field>
         <Field name="Question">
@@ -147,7 +169,7 @@ export function JobDetails({ job }) {
           </Field>
         )}
         {job.status !== "waiting" && (
-          <Field name="Asked">{d.direct ? "Directly" : `Through ${between(job)}`}</Field>
+          <Field name="Asked">{d.direct || !between(job) ? "Directly" : `Through ${between(job)}`}</Field>
         )}
         <Field name="Give up">{when(d.deadline)}</Field>
       </dl>
@@ -165,7 +187,12 @@ export function JobDetails({ job }) {
 }
 
 // Work the assistant prepared. Nothing is sent or started until the button is pressed.
-export default function JobCard({ job, onChange, extra }) {
+export default function JobCard(props) {
+  const { kind, status } = props.job;
+  return kind === "notice" && status === "waiting" ? <NoticeCard {...props} /> : <Card {...props} />;
+}
+
+function Card({ job, onChange, extra }) {
   const [unticked, setUnticked] = useState(() => new Set());
   const [busy, setBusy] = useState(""); // "confirm" or "dismiss" while that is being done
   const [error, setError] = useState("");
@@ -175,9 +202,10 @@ export default function JobCard({ job, onChange, extra }) {
   const people = job.kind === "ask" ? job.details.people : [];
   const chosen = people.filter((p) => !unticked.has(p.chat_id));
   const chain = job.kind === "chain";
+  const through = chain ? between(job) : ""; // nobody, if they are only many
   const only = chain && job.details.people.length === 1 ? job.details.people[0].person : "";
   const confirmLabel =
-    { poll: "Start", chain: `Ask through ${chain && between(job)}`, ask: `Confirm and send to ${chosen.length}`, colleague: `Ask ${job.details.person}` }[
+    { poll: "Start", chain: through ? `Ask through ${through}` : `Ask ${chain && job.details.people.length} people`, ask: `Confirm and send to ${chosen.length}`, colleague: `Ask ${job.details.person}` }[
       job.kind
     ] ?? "Confirm";
 
@@ -244,14 +272,16 @@ export default function JobCard({ job, onChange, extra }) {
       {waiting && (
         <footer>
           <span className="muted">
-            {chain && `${between(job)} can see the question and the answer. If you ask directly, they only learn that you did.`}
+            {chain && (through
+              ? `${through} can see the question and the answer. If you ask directly, they only learn that you did.`
+              : "These are many people. Each of their assistants looks for an answer.")}
             {!chain && (FOOTNOTES[job.kind] ??
               "This sends nothing to anyone. It works while this app is running.")}
           </span>
           <Button disabled={busy} busy={busy === "dismiss"} onClick={() => decide("dismiss", {})}>
             Dismiss
           </Button>
-          {chain && (
+          {chain && job.details.people.every((p) => p.through.length > 0) && (
             <Button disabled={busy} busy={busy === "direct"} onClick={() => start({ direct: true })}>
               Ask {only || "them"} directly
             </Button>

@@ -20,7 +20,7 @@ from assistant.container import build_container
 from assistant.domain.entities.identity import Identity
 from assistant.domain.errors import Busy, DomainError
 from assistant.domain.policies.access import (
-    MAX_PEOPLE,
+    MAX_FOUND,
     MAX_TALK,
     Outcome,
     Relation,
@@ -330,7 +330,7 @@ def test_at_most_five_people_are_asked(tmp_path):
     asked = company.ask(KARTHIK, "How is the Banner going?")
     ways = [job.details for job in asked.jobs if hasattr(job.details, "people")]
     further = [p for way in ways for p in way.people]
-    assert len(company.bots.who) + len(further) == MAX_PEOPLE
+    assert len(company.bots.who) + len(further) == MAX_FOUND
     assert "Only 5 people were asked" in asked.warnings[0]
 
 

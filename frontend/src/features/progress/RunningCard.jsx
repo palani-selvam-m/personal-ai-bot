@@ -8,7 +8,7 @@ import { spokenTiming } from "../jobs/Timing.jsx";
 
 const GOT_IT = ["sent", "unknown"]; // they may have read it, so they may reply
 const LOST = { ask: "No more reminders are sent. ", colleague: "Your question is taken back. ",
-  chain: "Your question is taken back from everyone. " };
+  chain: "Your question is taken back from everyone. ", notice: "Your message is taken back from everyone who has not answered. " };
 
 function soon(time) {
   const at = new Date(time);
@@ -60,6 +60,14 @@ function What({ job }) {
         <p className="quoted">“{d.question}”</p>
       </>
     );
+  if (job.kind === "notice")
+    return (
+      <>
+        <h3>{job.progress || "Being sent"}</h3>
+        <p className="quoted">“{d.message}”</p>
+        <p className="muted">To {d.people.map((p) => p.person).join(", ")}</p>
+      </>
+    );
   if (job.kind === "chain")
     return (
       <>
@@ -88,7 +96,7 @@ function What({ job }) {
   );
 }
 
-const forPeople = (job) => ["colleague", "chain"].includes(job.kind);
+const forPeople = (job) => ["colleague", "chain", "notice"].includes(job.kind);
 
 function times(job) {
   const d = job.details;
@@ -104,7 +112,7 @@ function times(job) {
   if (d.only_at_end) return [`Looks once: ${soon(d.until)}`];
   return [
     forPeople(job)
-      ? job.decided_at && `Asked: ${soon(job.decided_at)}`
+      ? job.decided_at && `${job.kind === "notice" ? "Sent" : "Asked"}: ${soon(job.decided_at)}`
       : job.checked_at && `Checked: ${soon(job.checked_at)}`,
     !forPeople(job) && next && `Next check: ${next}`,
     `Gives up: ${when(d.until ?? d.deadline)}`,
@@ -141,7 +149,7 @@ export default function RunningCard({ job, onChange, onOpenChat }) {
       <Timeline steps={job.steps} asker />
       {job.result && (
         <div className="latest">
-          <strong>{job.kind === "chain" ? "Known so far" : "Last result"} {job.unseen && <span className="badge attention">New</span>}</strong>
+          <strong>{["chain", "notice"].includes(job.kind) ? "Known so far" : "Last result"} {job.unseen && <span className="badge attention">New</span>}</strong>
           <p className="steps">{job.result.replaceAll("**", "")}</p>
         </div>
       )}

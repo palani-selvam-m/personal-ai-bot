@@ -1,5 +1,5 @@
 // The floating assistant asks for a sign-in by opening /desktop in the browser. Kept in this tab,
-// because the user may have to sign in with Google and the ERP first.
+// because the user may have to sign in with the ERP first.
 const KEY = "tl-agent:desktop";
 const WITHIN = 15 * 60 * 1000; // milliseconds
 

@@ -1,6 +1,7 @@
 """The app at a public address, as Cloudflare passes requests on."""
 
 import asyncio
+from urllib.parse import urlencode
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,6 +10,7 @@ from assistant.config import Settings
 from assistant.container import build_container
 from assistant.domain.entities.answer import Progress
 from assistant.infrastructure.security.desktop_links import challenge_of
+from assistant.infrastructure.sources.erp_oauth import ErpOAuth
 from assistant.interfaces.http.app import create_app
 from assistant.interfaces.http.routes import ask
 
@@ -115,9 +117,14 @@ def test_the_door_between_assistants_stays_closed(make):
     assert make(email="asha@example.com").post("/a2a/", json={}).status_code == 403
 
 
-def test_sign_in_returns_to_the_public_address(make):
-    start = make().get("/api/auth/google/start", follow_redirects=False)
-    assert "agent.example.com%2Fapi%2Fconnections%2Fgmail%2Fcallback" in start.headers["location"]
+def test_sign_in_returns_to_the_public_address(make, monkeypatch):
+    def start(oauth, url):
+        return f"{url}?{urlencode({'state': 's', 'redirect_uri': oauth._redirect_uri})}"
+
+    monkeypatch.setattr(ErpOAuth, "start", start)
+    browser = make(erp_mcp_url="https://erp.example/mcp")
+    start = browser.get("/api/connections/erp/start", follow_redirects=False)
+    assert "agent.example.com%2Fapi%2Fconnections%2Ferp%2Fcallback" in start.headers["location"]
     assert "Secure" in start.headers["set-cookie"]
 
 

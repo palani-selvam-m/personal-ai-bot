@@ -32,6 +32,7 @@ from assistant.domain.entities.job import (
     Colleague,
     Job,
     JobMessage,
+    Notice,
     Person,
     Poll,
     Schedule,
@@ -100,7 +101,9 @@ class RunJobs:
         tracer: tracing.Tracer | None = None,
         pass_on: Callable[[Job], Awaitable[Standing]] | None = None,
         news: NewsPort | None = None,
+        notify: Callable[[Job], Awaitable[list[Standing]]] | None = None,
     ) -> None:
+        self._notify = notify  # puts a message before several people, and says how it stands
         self._news = news  # tells what of a regular check the user does not know yet
         self._pass_on = pass_on  # sends a question along the team chart, and says how it stands
         self._store = store
@@ -138,7 +141,12 @@ class RunJobs:
     async def answered(self, is_it: Callable[[str], bool], now: datetime) -> None:
         """A colleague has decided: looks at the job that waits for it now, not in a minute."""
         for job in await self._store.running():
-            if isinstance(job.details, Colleague | Chain) and is_it(job.id):
+            told = job.details
+            if isinstance(told, Notice):
+                theirs = any(is_it(told.key(job.id, person)) for person in told.people)
+            else:
+                theirs = isinstance(told, Colleague | Chain) and is_it(job.id)
+            if theirs:
                 await self.step(job.id, now)
 
     async def _step(self, job: Job, now: datetime) -> datetime | None:
@@ -150,6 +158,8 @@ class RunJobs:
             return await self._await_colleague(job, job.details, now)
         if isinstance(job.details, Chain) and self._pass_on:
             return await self._await_chain(job, job.details, now)
+        if isinstance(job.details, Notice) and self._notify:
+            return await self._await_notice(job, job.details, now)
         return None
 
     async def run_schedule(self, job_id: str, now: datetime) -> None:
@@ -341,6 +351,40 @@ class RunJobs:
             logging.getLogger("assistant").warning("A question was not cleared: %s", error)
         return None
 
+    # Waiting for everyone who was told something
+
+    async def _await_notice(self, job: Job, notice: Notice, now: datetime) -> datetime | None:
+        try:
+            standings = await self._notify(job)
+        except Exception as error:
+            if now >= notice.deadline + KEEP_TRYING:
+                await self._finish(job, "failed", f"The answers could not be read. {_text(error)}")
+                return None
+            await self._store.note(job.id, f"{spoken_time(now)}: problem. {_text(error)}")
+            return now + CHECK_COLLEAGUE
+        steps = sorted((s for standing in standings for s in standing.steps), key=lambda s: s.at)
+        if steps != job.steps:
+            await self._store.show(job.id, steps)
+        over = [s for s in standings if s.done]
+        text = "\n".join(f"- {s.text}" for s in sorted(over, key=lambda s: not s.answered))
+        if len(over) < len(standings) and now < notice.deadline + KEEP_TRYING:
+            answered = sum(s.answered for s in over)
+            await self._store.note(job.id, f"{answered} of {len(standings)} answered")
+            if text and text != job.result:
+                await self._store.ran(job.id, text)
+            return now + CHECK_COLLEAGUE
+        if len(over) < len(standings):
+            text += f"\n- {len(standings) - len(over)} more gave no answer in time"
+        through = dict.fromkeys(name for person in notice.people for name in person.through)
+        if through and not notice.direct:
+            text += f"\n\nIt went through {', '.join(through)}, who can see it too."
+        await self._finish(job, "done" if any(s.answered for s in over) else "failed", text)
+        try:
+            await self._withdraw(job)
+        except Exception as error:
+            logging.getLogger("assistant").warning("A message was not cleared: %s", error)
+        return None
+
     # Asking people
 
     async def _follow_up(self, job: Job, ask: Ask, now: datetime) -> datetime | None:
@@ -489,7 +533,7 @@ class RunJobs:
             return
         text = f"**Follow-up: {job.title}**\n\n{result}"
         said = SavedMessage("assistant", text)
-        if isinstance(job.details, Chain):
+        if isinstance(job.details, Chain | Notice):
             said = replace(said, sources=[Source("timeline", "Timeline", job.id)])
         elif answer:
             said = replace(

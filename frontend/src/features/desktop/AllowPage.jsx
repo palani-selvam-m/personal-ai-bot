@@ -4,7 +4,7 @@ import BrandBar from "../../shared/components/BrandBar.jsx";
 import Button from "../../shared/components/Button.jsx";
 import Initials from "../../shared/components/Initials.jsx";
 import { RobotFace } from "../../shared/components/Robot.jsx";
-import { agentName } from "../../shared/utils/agentName.js";
+import { APP_NAME } from "../../shared/utils/appName.js";
 import { forgetLink } from "./link.js";
 import "./desktop.css";
 
@@ -32,7 +32,7 @@ export default function AllowPage({ me, link, look, onSignOut }) {
 
   return (
     <div className="app">
-      <BrandBar name={agentName(me.role)} company={me.company} {...look} />
+      <BrandBar name={APP_NAME} company={me.company} {...look} />
       <main className="setup allow">
         <div className="card">
           <span className="speaker"><RobotFace alive /></span>

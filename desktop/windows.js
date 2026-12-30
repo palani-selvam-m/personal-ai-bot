@@ -25,7 +25,7 @@ export class Windows {
       scale: SIZES[settings.get("size")] ?? 1,
       offline: false,
       signedIn: null,
-      agent: "Work Agent",
+      agent: "Autobot",
       theme: null,
       waiting: 0,
       busy: false,

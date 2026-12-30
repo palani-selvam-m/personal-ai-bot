@@ -9,15 +9,13 @@ from langchain_core.messages import AIMessage
 
 from assistant.config import Settings
 from assistant.container import build_container
-from assistant.domain.entities.identity import Employee, Login
 from assistant.domain.errors import DomainError
 from assistant.infrastructure.agent.nodes import specialist, supervise
 from assistant.infrastructure.security.token_store import TokenStore
-from assistant.infrastructure.sources.microsoft import MicrosoftClient, MicrosoftLogin, Outlook
+from assistant.infrastructure.sources.microsoft import MicrosoftClient, Outlook
 from assistant.interfaces.http.app import create_app
 
 MS = {"ms_tenant_id": "tenant-1", "ms_client_id": "id", "ms_client_secret": "secret"}
-ACCOUNT = Login("microsoft", "m-1", "tl@company.com")
 MAIL = {
     "conversationId": "c'1",
     "subject": "Invoice",
@@ -48,20 +46,12 @@ def state_of(url):
     return parse_qs(urlsplit(url).query)["state"][0]
 
 
-def test_sign_in_returns_the_company_address(tmp_path):
-    seen = []
-    login = MicrosoftLogin(fake_microsoft(seen))
-    url, state = login.start("tl@company.com")
-    assert urlsplit(url).path == "/tenant-1/oauth2/v2.0/authorize"
-    assert "Mail.Read" not in parse_qs(urlsplit(url).query)["scope"][0]
-    assert login.finish(state, "code") == ACCOUNT
-
-
 @pytest.mark.parametrize("tenant", ["", "common", "Organizations"])
-def test_a_shared_tenant_is_refused(tenant):
+def test_a_shared_tenant_is_refused(tmp_path, tenant):
     values = {**MS, "ms_tenant_id": tenant}
     with pytest.raises(DomainError):
-        MicrosoftLogin(MicrosoftClient(Settings(_env_file=None, **values))).start()
+        client = MicrosoftClient(Settings(_env_file=None, **values))
+        Outlook(client, TokenStore(tmp_path)).authorization_url()
 
 
 def test_outlook_connects_searches_and_reads(tmp_path):
@@ -78,26 +68,11 @@ def test_outlook_connects_searches_and_reads(tmp_path):
     assert all(r.method == "GET" for r in seen if r.url.host == "graph.microsoft.com")
 
 
-def test_microsoft_sign_in_route_creates_a_session(tmp_path, monkeypatch, vault):
-    vault.signed_in(vault.join("tl@company.com"), ACCOUNT)
+def test_outlook_is_one_of_the_connections(tmp_path, vault):
     settings = Settings(_env_file=None, data_dir=tmp_path, onboarding_enabled=True, **MS)
     container = build_container(settings)
     client = TestClient(create_app(container), base_url="http://localhost", client=("127.0.0.1", 1))
-
-    async def read(mcp):
-        return Employee("E-tl@company.com", "tl@company.com", "TL", True)
-
-    container.still_employed._read = read
-    start = client.get("/api/auth/microsoft/start", follow_redirects=False)
-    monkeypatch.setattr(container.microsoft_login, "finish", lambda *_: ACCOUNT)
-
-    client.get(
-        "/api/connections/outlook/callback",
-        params={"state": state_of(start.headers["location"]), "code": "c"},
-        follow_redirects=False,
-    )
-
-    assert client.get("/api/auth/me").json()["email"] == "tl@company.com"
+    client.cookies.set("tl_session", container.sessions.create(vault.join("tl@company.com")))
     names = [item["name"] for item in client.get("/api/connections").json()["items"]]
     assert names == ["gmail", "outlook", "erp", "teams"]
 

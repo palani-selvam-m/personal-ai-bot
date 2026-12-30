@@ -9,19 +9,16 @@ from googleapiclient.http import HttpMockSequence
 
 from assistant.config import Settings
 from assistant.container import build_container
-from assistant.domain.entities.identity import Login
 from assistant.domain.errors import DomainError
 from assistant.infrastructure.sources import gmail as gmail_module
 from assistant.interfaces.http.app import create_app
 
 SIGNED_OUT = {
     "enabled": True,
-    "microsoft": False,
     "step": "sign_in",
     "email": None,
     "name": "",
     "employee_id": "",
-    "logins": [],
     "setup_done": False,
     "may_edit_chart": False,
     "may_see_activity": False,
@@ -57,29 +54,28 @@ def test_sign_in_is_required(tmp_path, method, path):
     assert client.get("/api/auth/me").json() == SIGNED_OUT
 
 
-def test_sign_in_cannot_be_finished_in_another_browser(tmp_path, monkeypatch):
-    container, client = make(tmp_path)
-    _, state = container.login.start()
-    attacker = Login("google", "g", "attacker@example.com")
-    monkeypatch.setattr(container.login, "finish", lambda *_: attacker)
+@pytest.mark.parametrize("provider", ["google", "microsoft"])
+def test_only_the_erp_signs_people_in(tmp_path, provider):
+    _, client = make(tmp_path)
+    assert client.get(f"/api/auth/{provider}/start", follow_redirects=False).status_code == 404
 
-    response = client.get(
-        "/api/connections/gmail/callback",
-        params={"state": state, "code": "c"},
+
+@pytest.mark.parametrize("mail", ["gmail", "outlook"])
+def test_connecting_mail_signs_nobody_in(tmp_path, mail):
+    _, client = make(tmp_path)
+    back = client.get(
+        f"/api/connections/{mail}/callback",
+        params={"state": "s", "code": "c"},
         follow_redirects=False,
     )
-
-    assert "error=" in response.headers["location"]
+    assert "error=" in back.headers["location"]
     assert client.get("/api/auth/me").json() == SIGNED_OUT
 
 
-def test_the_typed_email_is_only_a_hint_to_google(tmp_path):
+def test_signing_in_without_an_erp_address_says_so(tmp_path):
     _, client = make(tmp_path)
-    start = client.get(
-        "/api/auth/google/start", params={"email": "tl@example.com"}, follow_redirects=False
-    )
-    assert parse_qs(urlsplit(start.headers["location"]).query)["login_hint"] == ["tl@example.com"]
-    assert client.get("/api/auth/me").json()["email"] is None
+    back = client.get("/api/connections/erp/start", follow_redirects=False)
+    assert "ERP+address+is+missing" in back.headers["location"]
 
 
 def test_connecting_gmail_records_the_account_chosen_at_google(tmp_path, monkeypatch):
@@ -151,7 +147,6 @@ def test_onboarding_is_off_by_default(tmp_path, monkeypatch):
 def test_without_onboarding_there_is_no_sign_in(tmp_path):
     _, client = make(tmp_path, onboarding_enabled=False)
     assert client.get("/api/auth/me").json() == ONBOARDING_OFF
-    assert client.get("/api/auth/google/start").status_code == 404
     assert client.get("/api/connections").status_code == 200
     start = client.get("/api/connections/gmail/start", follow_redirects=False)
     assert "login_hint" not in start.headers["location"]

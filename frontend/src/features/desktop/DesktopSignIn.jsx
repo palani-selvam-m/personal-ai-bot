@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { apiPost } from "../../shared/api/client.js";
 import Button from "../../shared/components/Button.jsx";
+import { APP_NAME } from "../../shared/utils/appName.js";
 import Loader from "../../shared/components/Loader.jsx";
 import Robot from "../../shared/components/Robot.jsx";
 import { desktop } from "../../shared/utils/desktop.js";
@@ -11,7 +12,7 @@ import "./desktop.css";
 const text = (bytes) =>
   btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
 
-// Google refuses to sign people in inside other programs, so it happens in the browser. Only
+// Signing in to the ERP happens in the browser, so no password is typed into this program. Only
 // this window knows the secret, so what comes back is of no use to any other program.
 async function signIn() {
   const secret = text(crypto.getRandomValues(new Uint8Array(32)));
@@ -41,7 +42,7 @@ export default function DesktopSignIn() {
 
   return (
     <div className="app">
-      <SmallBar name="Work Agent" />
+      <SmallBar name={APP_NAME} />
       <main className="setup desktop-sign-in">
         <Robot says={["Hi! 👋", "Nice to meet you!"]} />
         <h1>Let’s get you signed in</h1>

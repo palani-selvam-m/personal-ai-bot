@@ -23,7 +23,7 @@ export default function ErpCard({ me, status, email, tools, signedIn, savedUrl, 
   );
 
   async function signOut() {
-    const again = me.employee_id ? "\n\nThe ERP confirms who you are, so you have to confirm again." : "";
+    const again = me.employee_id ? "\n\nIt is also how you sign in here, so you will have to sign in again." : "";
     if (window.confirm(`Sign out of the ERP?${again}`)) await run(() => apiPost("/connections/erp/signout", {}));
   }
 
@@ -44,7 +44,7 @@ export default function ErpCard({ me, status, email, tools, signedIn, savedUrl, 
               </Button>
             )}
             {!broken && me.employee_id && (
-              <Button className="link" onClick={() => openTab(ERP_START)}>Re-confirm identity</Button>
+              <Button className="link" onClick={() => openTab(ERP_START)}>Reconnect</Button>
             )}
             {signedIn && <Button className="link danger" onClick={signOut}>Sign out</Button>}
           </div>

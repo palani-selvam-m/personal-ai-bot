@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 
 from assistant.application.use_cases.ask_people import PeopleQuestion
 from assistant.domain.entities.answer import Answer, Message
-from assistant.domain.entities.job import Ask, Job, JobMessage, Person, Poll, Watch
+from assistant.domain.entities.job import Ask, Job, JobMessage, Notice, Person, Poll, Watch
 from assistant.domain.entities.memory import Memory
 from assistant.domain.policies.jobs import next_sending_time, upcoming
 from evals.data import NOW, TASKS, overdue, task
@@ -460,6 +460,26 @@ CASES = [
         "reject-one-task",
         "Reject Ravi's Orion API paging task, he has to redo it.",
         (suggests(("reject", task("Orion API paging"), None)), NOT_CLAIMED),
+    ),
+    Case(
+        "tell-whoever-is-overdue",
+        "Check whose tasks in my team are overdue and notify them to update the ERP today.",
+        (
+            ("prepares one card", lambda a: [type(j.details) for j in a.jobs] == [Notice]),
+            (
+                "with their records",
+                lambda a: any(p.about for j in a.jobs for p in j.details.people),
+            ),
+        ),
+        people={"Ravi": "Nothing.", "Meena": "Nothing."},
+        asks=(("asks nobody a question", lambda asked: not asked),),
+    ),
+    Case(
+        "communicate-means-their-assistant",
+        "Communicate with Ravi and find out if he told the client about the delay.",
+        (says("told"),),
+        people={"Ravi": "Ravi told the client on Monday."},
+        asks=(("asks Ravi", lambda asked: any("Ravi" in q.names[0] for q in asked)),),
     ),
     Case(
         "asking-is-not-approving",

@@ -1,9 +1,9 @@
 import { createServer } from "node:http";
 
-const WAIT = 15 * 60 * 1000; // milliseconds: signing in to Google and the ERP takes a while
+const WAIT = 15 * 60 * 1000; // milliseconds: signing in to the ERP takes a while
 const CODE = /^[A-Za-z0-9_-]{20,100}$/;
 
-const page = (text) => `<!doctype html><html lang="en"><meta charset="utf-8"><title>Work Agent</title>
+const page = (text) => `<!doctype html><html lang="en"><meta charset="utf-8"><title>Autobot</title>
 <body style="font:17px system-ui,sans-serif;display:grid;place-items:center;height:90vh;text-align:center;color:#181311;background:#faf8f6">
 <p>${text}</p></body></html>`;
 

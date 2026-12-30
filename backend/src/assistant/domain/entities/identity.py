@@ -6,15 +6,6 @@ LOCAL_USER = "00000000-0000-0000-0000-000000000001"
 
 
 @dataclass(frozen=True)
-class Login:
-    """An account that Google or Microsoft vouches for. It opens an identity, but is not one."""
-
-    provider: str
-    subject: str  # the provider's own ID of the account, which stays when the address changes
-    email: str
-
-
-@dataclass(frozen=True)
 class Employee:
     """Who the ERP says is signed in to it."""
 

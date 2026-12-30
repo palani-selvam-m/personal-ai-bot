@@ -1,92 +1,33 @@
 import Button from "../../shared/components/Button.jsx";
-import { leaveTo, useOnce } from "../../shared/utils/useOnce.js";
-import { useState } from "react";
+import { leaveTo } from "../../shared/utils/useOnce.js";
 import Connections from "../connections/Connections.jsx";
 import { ERP_START } from "../connections/ErpCard.jsx";
 import { useConnections } from "../connections/useConnections.js";
 import BrandBar from "../../shared/components/BrandBar.jsx";
-import {
-  CheckIcon,
-  GoogleLogo,
-  MicrosoftLogo,
-} from "../../shared/components/Icons.jsx";
+import { CheckIcon } from "../../shared/components/Icons.jsx";
 import Initials from "../../shared/components/Initials.jsx";
 import { RobotFace } from "../../shared/components/Robot.jsx";
-import { agentName } from "../../shared/utils/agentName.js";
+import { APP_NAME } from "../../shared/utils/appName.js";
 import "./setup.css";
 
-const LOGIN_START = "/api/auth";
+const STEPS = ["Sign in", "Connect"];
 
-const STEPS = ["Sign in", "Confirm ERP", "Connect"];
-
-const PROVIDERS = [
-  { id: "google", name: "Google", about: "Company account or Gmail", Logo: GoogleLogo },
-  { id: "microsoft", name: "Microsoft", about: "Office account", Logo: MicrosoftLogo },
-];
-
-function SignIn({ me }) {
-  const [address, setAddress] = useState("");
-  const [provider, setProvider] = useState("google");
-  // Microsoft is only offered once the app has been registered there.
-  const providers = PROVIDERS.filter((p) => p.id !== "microsoft" || me.microsoft);
-  const chosen = PROVIDERS.find((p) => p.id === provider);
-
-  const [signIn, leaving] = useOnce(() =>
-    leaveTo(`${LOGIN_START}/${provider}/start?email=${encodeURIComponent(address.trim())}`),
-  );
-
+function SignIn() {
   return (
     <>
       <div>
-        <h2>Welcome back</h2>
+        <h2>Welcome</h2>
         <p className="muted">
-          Sign in with your company account or Gmail. This confirms who you are. It does not give
-          access to your mail.
-        </p>
-      </div>
-      <form onSubmit={signIn}>
-        {providers.length > 1 && (
-          <div className="providers" role="radiogroup" aria-label="Account type">
-            {providers.map(({ id, name, about, Logo }) => (
-              <label key={id} className={id === provider ? "chosen" : ""}>
-                <input type="radio" name="provider" value={id} checked={id === provider}
-                  onChange={() => setProvider(id)} />
-                <Logo />
-                <span>
-                  <strong>{name}</strong>
-                  <small>{about}</small>
-                </span>
-              </label>
-            ))}
-          </div>
-        )}
-        <label className="labelled">
-          <span><b>Email address</b> <b className="required">• Required</b></span>
-          <input type="email" value={address} onChange={(e) => setAddress(e.target.value)}
-            placeholder="you@company.com" autoComplete="email" required />
-        </label>
-        <Button className="primary large" busy={leaving}>Continue with {chosen.name} →</Button>
-      </form>
-    </>
-  );
-}
-
-function Confirm() {
-  return (
-    <>
-      <div>
-        <h2>Confirm who you are</h2>
-        <p className="muted">
-          Sign in to the ERP with your own employee account. It confirms that you work here, and
-          everything your assistant learns is kept under your employee ID alone.
+          Sign in with your own ERP account. You enter your password on the ERP’s page, never here.
+          This also connects the ERP to your assistant.
         </p>
       </div>
       <Button className="primary large" onClick={() => leaveTo(ERP_START)}>
-        Confirm with ERP →
+        Sign in with ERP →
       </Button>
       <p className="muted">
         If the ERP shows its home page instead of coming back, open this page again and click once
-        more. Without an ERP account the assistant cannot be used.
+        more. On a shared computer, also sign out of the ERP when you are done.
       </p>
     </>
   );
@@ -98,7 +39,10 @@ function Connect({ me, onDone }) {
     <>
       <div>
         <h2>Connect your accounts</h2>
-        <p className="muted">Connect what you want searched. You can change this later.</p>
+        <p className="muted">
+          The ERP is connected already. Add the mail and chats you want searched. You can change
+          this later.
+        </p>
       </div>
       <Connections me={me} connections={connections} compact />
       <div className="setup-actions">
@@ -109,18 +53,18 @@ function Connect({ me, onDone }) {
 }
 
 export default function Setup({ me, error, look, onSignOut, onDone }) {
-  const current = { sign_in: 1, confirm: 2, ready: 3 }[me.step];
+  const current = { sign_in: 1, ready: 2 }[me.step];
   const company = me.company || "company";
   return (
     <div className="app">
-      <BrandBar name={agentName(me.role)} company={me.company} {...look} />
+      <BrandBar name={APP_NAME} company={me.company} {...look} />
       <main className="setup">
         <div className="setup-card">
           <aside>
             <div className="setup-brand">
               <span className="mark"><RobotFace alive /></span>
               <div>
-                <strong>{agentName(me.role)}</strong>
+                <strong>{APP_NAME}</strong>
                 <small>{me.company ? `${me.company} Work Assistant` : "Your work assistant"}</small>
               </div>
             </div>
@@ -130,7 +74,7 @@ export default function Setup({ me, error, look, onSignOut, onDone }) {
               <li><span>See the exact records behind every answer.</span></li>
               <li><span>Zero silent changes: every action needs your own click.</span></li>
             </ol>
-            <p className="muted">Google or Microsoft sign-in, confirmed by your employee ID</p>
+            <p className="muted">Sign in with your ERP account</p>
           </aside>
           <section>
             <ol className="stepper" aria-label="Setup progress">
@@ -147,14 +91,13 @@ export default function Setup({ me, error, look, onSignOut, onDone }) {
                 <Initials name={me.name || me.email} look="brand" />
                 <span className="who">
                   <strong>{me.name || me.email}</strong>
-                  <small>{me.employee_id ? `Employee ${me.employee_id}` : "Signed in"}</small>
+                  <small>Employee {me.employee_id}</small>
                 </span>
                 <Button className="link danger" onClick={onSignOut}>Sign out</Button>
               </div>
             )}
-            {current === 1 && <SignIn me={me} />}
-            {current === 2 && <Confirm />}
-            {current === 3 && <Connect me={me} onDone={onDone} />}
+            {current === 1 && <SignIn />}
+            {current === 2 && <Connect me={me} onDone={onDone} />}
           </section>
         </div>
       </main>

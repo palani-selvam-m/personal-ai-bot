@@ -79,7 +79,9 @@ LABELS: dict[RequestType, str] = {
 # Who may skip the people in between, with a click of their own. Never upwards.
 MAY_ASK_DIRECTLY = frozenset({"ceo", "spm", "pm"})
 
-MAX_PEOPLE = 5  # asked for one question: each of them costs an answer of its own
+MAX_PEOPLE = 50  # for one message
+MAX_AT_ONCE = 10  # more than these need a click first: each of them can cost an answer
+MAX_FOUND = 5  # chosen by a model, when the user named nobody
 MAX_WORKING = 5  # bots at a time, for questions that are passed on
 MAX_WAITING = 10  # questions from one person that wait for the same owner
 MAX_TEXT = 4000

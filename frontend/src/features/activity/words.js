@@ -15,6 +15,7 @@ const NAMES = {
   "follow_up:ask": "Follow-up: replies in Teams",
   "follow_up:colleague": "Follow-up: colleague's answer",
   "follow_up:chain": "Follow-up: question passed along the team",
+  "follow_up:notice": "Follow-up: message to several people",
   "answer:send": "Reply to a colleague: sent",
   "answer:decline": "Reply to a colleague: declined",
   "approval:confirm": "Approval: confirmed",

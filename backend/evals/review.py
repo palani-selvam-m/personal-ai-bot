@@ -57,9 +57,9 @@ CHECKS: list[tuple[str, str, str, bool, Callable[[Checked], bool]]] = [
 async def told(words: str, draft: str = "", found: str = "") -> tuple[Told, list[str]]:
     looked: list[str] = []
 
-    async def look_up(what: str) -> BotAnswer:
+    async def look_up(what: str, where: set[str]) -> BotAnswer:
         looked.append(what)
-        return BotAnswer(found)
+        return BotAnswer(found, looked=sorted(where))
 
     lines = [Line("assistant", "Tell me what you know, or where to look."), Line("owner", words)]
     made = await talk.go_on(

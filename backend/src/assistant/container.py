@@ -24,7 +24,7 @@ from assistant.application.use_cases.orchestrator import Orchestrator, request_i
 from assistant.application.use_cases.run_chain import RunChain
 from assistant.application.use_cases.run_jobs import RunEveryonesJobs, RunJobs
 from assistant.config import Settings
-from assistant.domain.entities.identity import SINGLE_USER, Identity, Login
+from assistant.domain.entities.identity import SINGLE_USER, Identity
 from assistant.domain.errors import DomainError
 from assistant.infrastructure.a2a.client import A2ANetwork
 from assistant.infrastructure.a2a.passes import Passes
@@ -62,9 +62,8 @@ from assistant.infrastructure.security.token_store import TokenStore
 from assistant.infrastructure.sources.erp_actions import ErpActionRunner, ErpRecords
 from assistant.infrastructure.sources.erp_oauth import ErpOAuth
 from assistant.infrastructure.sources.gmail import Gmail
-from assistant.infrastructure.sources.google_login import GoogleLogin
 from assistant.infrastructure.sources.mcp import McpSources, UserMcpSources
-from assistant.infrastructure.sources.microsoft import MicrosoftClient, MicrosoftLogin, Outlook
+from assistant.infrastructure.sources.microsoft import MicrosoftClient, Outlook
 from assistant.infrastructure.sources.teams_auth import TeamsAuth
 from assistant.infrastructure.sources.teams_messages import TeamsMessenger
 
@@ -106,9 +105,7 @@ class Container(Assistant):
     config: ConnectionConfig
     sessions: Sessions
     desktop_links: DesktopLinks
-    login: GoogleLogin
     microsoft: MicrosoftClient
-    microsoft_login: MicrosoftLogin
     erp_sign_in: ErpSignIn
     confirm_identity: ConfirmIdentity
     still_employed: StillEmployed
@@ -160,21 +157,23 @@ class Container(Assistant):
             user = await self.still_employed(user)
         return user
 
-    async def confirm(
-        self, state: str, code: str, login: Login | None, user: Identity | None
-    ) -> Identity:
-        """Finishes an ERP sign-in. It is kept only if it is the right person's."""
+    async def confirm(self, state: str, code: str, user: Identity | None = None) -> Identity:
+        """Finishes an ERP sign-in, which both signs someone in and connects their ERP.
+
+        For a `user` who is signed in already, it is kept only if it is their own account."""
         attempt = await asyncio.to_thread(self.erp_sign_in.finish, state, code)
         try:
             employee = await self.erp_sign_in.employee(attempt)
-            user = await asyncio.to_thread(self.confirm_identity, employee, login, user)
+            known = await asyncio.to_thread(self.confirm_identity, employee, user)
         except Exception:
             await asyncio.to_thread(attempt.oauth.sign_out)
             raise
-        store = user_store(self.settings, self.vault, user.id)
+        store = user_store(self.settings, self.vault, known.id)
         await asyncio.to_thread(self.erp_sign_in.keep, attempt, store)
-        await self._resume_jobs(user.id)
-        return user
+        if user is None:
+            await asyncio.to_thread(self.vault.signed_in, known.id)
+        await self._resume_jobs(known.id)
+        return known
 
     async def _resume_jobs(self, user_id: str) -> None:
         """Those that stopped because the ERP could not confirm their owner."""
@@ -334,6 +333,7 @@ def build_assistant(
             tracer,
             ask_people and ask_people.pass_on,
             TellNews(settings),
+            ask_people and ask_people.notify,
         ),
     )
 
@@ -388,9 +388,7 @@ def build_container(settings: Settings | None = None) -> Container:
         config=config,
         sessions=Sessions(store),
         desktop_links=DesktopLinks(),
-        login=GoogleLogin(settings, config),
         microsoft=microsoft,
-        microsoft_login=MicrosoftLogin(microsoft),
         erp_sign_in=ErpSignIn(settings, UserConnectionConfig(settings, store, store), store),
         confirm_identity=ConfirmIdentity(vault),
         still_employed=StillEmployed(vault, lambda user_id: container.workspace(user_id)),

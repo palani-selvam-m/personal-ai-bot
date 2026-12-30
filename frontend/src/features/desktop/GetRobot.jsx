@@ -58,7 +58,7 @@ export default function GetRobot({ onClose }) {
         “More info”, then “Run anyway”. If your company blocks this, ask your IT.
       </p>
       <p className="muted">
-        It cannot see your screen or other apps. Already installed? Open “Work Agent” in the Start menu.
+        It cannot see your screen or other apps. Already installed? Open “Autobot” in the Start menu.
       </p>
       <div className="end">
         {started && <span className="muted" role="status">Downloading, about 110 MB. Then open the file.</span>}

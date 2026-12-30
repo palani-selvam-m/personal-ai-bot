@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
+import { flushSync } from "react-dom";
 import remarkGfm from "remark-gfm";
-import { apiPost, apiStream } from "../../shared/api/client.js";
+import { apiGet, apiPost, apiStream } from "../../shared/api/client.js";
 import {
   ChartIcon,
   ChatIcon,
@@ -20,6 +21,8 @@ import Robot, { RobotFace } from "../../shared/components/Robot.jsx";
 import { useSpeech } from "../../shared/utils/useSpeech.js";
 import ActionCard from "../actions/ActionCard.jsx";
 import ChatJobs from "../jobs/ChatJobs.jsx";
+import MentionList, { optionId } from "./MentionList.jsx";
+import { fitting, mentionsIn, typedMention } from "./mentions.js";
 import { RobotOffer } from "../desktop/GetRobot.jsx";
 import Learned from "../memory/Learned.jsx";
 import Message, { MARKDOWN } from "./Message.jsx";
@@ -128,6 +131,11 @@ export default function Chat({
   const atEnd = useRef(true);
   const end = useRef(null);
   const input = useRef(null);
+  const [people, setPeople] = useState([]); // who can be mentioned with @
+  const [mention, setMention] = useState(null); // { query, start } while one is being typed
+  const [active, setActive] = useState(0);
+  const picked = useRef(new Map()); // name -> ID, as chosen from the list
+  const offered = mention ? fitting(people, mention.query) : [];
   const typed = useRef(""); // what was in the box before the user began to speak
   const speech = useSpeech((heard) =>
     setQuestion([typed.current, heard].filter(Boolean).join(" ").slice(0, LONGEST)),
@@ -136,6 +144,11 @@ export default function Chat({
 
   useEffect(() => () => running.current?.abort(), []);
   useEffect(() => onBusy(busy), [busy, onBusy]);
+
+  // Read again on each return to the page: someone may have joined or moved on the team chart.
+  useEffect(() => {
+    if (shown) apiGet("/requests/people").then(setPeople).catch(() => {}); // then without a list
+  }, [shown]);
 
   // Never listen on a page where the user can't see it.
   const { cancel } = speech;
@@ -179,6 +192,7 @@ export default function Chat({
       .map(({ role, content }) => ({ role, content }));
     setMessages([...before, { role: "user", content: text }]);
     setQuestion("");
+    setMention(null);
     setLive({ steps: [], text: "" });
     atEnd.current = true;
     const run = new AbortController();
@@ -194,7 +208,7 @@ export default function Chat({
       setLive((now) => ({ ...now, text: written }));
     }
     try {
-      const body = { question: text, history, conversation_id: chat.id };
+      const body = { question: text, history, conversation_id: chat.id, mentions: mentionsIn(text, people, picked.current) };
       const answer = await apiStream("/ask/stream", body, onEvent, run.signal);
       setMessages((all) => [
         ...all,
@@ -269,7 +283,36 @@ export default function Chat({
   // Whoever types takes over, so that nothing heard later overwrites it.
   function type(event) {
     speech.cancel();
-    setQuestion(event.target.value);
+    const { value, selectionStart } = event.target;
+    setQuestion(value);
+    setMention(typedMention(value, selectionStart));
+    setActive(0);
+  }
+
+  function mentionPerson(person) {
+    const before = `${question.slice(0, mention.start)}@${person.name} `;
+    const after = question.slice(mention.start + 1 + mention.query.length).trimStart();
+    picked.current.set(person.name, person.id);
+    // At once, because the cursor can only be placed in the new text.
+    flushSync(() => {
+      setQuestion((before + after).slice(0, LONGEST));
+      setMention(null);
+    });
+    input.current.focus();
+    input.current.setSelectionRange(before.length, before.length);
+  }
+
+  // True if the key was meant for the list of people.
+  function onMentionKey(event) {
+    if (!offered.length || event.nativeEvent.isComposing) return false;
+    if (event.key === "ArrowDown") setActive((i) => (i + 1) % offered.length);
+    else if (event.key === "ArrowUp") setActive((i) => (i - 1 + offered.length) % offered.length);
+    else if (event.key === "Escape") setMention(null);
+    else if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
+      if (offered[active].ready) mentionPerson(offered[active]);
+    } else return false;
+    event.preventDefault();
+    return true;
   }
 
   function submit(event) {
@@ -278,6 +321,7 @@ export default function Chat({
   }
 
   function onKeyDown(event) {
+    if (onMentionKey(event)) return;
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       send(question);
@@ -367,18 +411,33 @@ export default function Chat({
       </div>
       <form className="composer" onSubmit={submit}>
         {speech.problem && <p className="speech-problem" role="alert">{speech.problem}</p>}
+        {offered.length > 0 && (
+          <MentionList people={offered} active={active} onPick={mentionPerson} onActive={setActive} />
+        )}
         <div className="composer-row">
           <textarea
             ref={input}
             value={question}
             onChange={type}
             onKeyDown={onKeyDown}
+            onBlur={() => setMention(null)}
+            onSelect={(e) => {
+              // The cursor may have moved away from the @.
+              const { value, selectionStart } = e.target;
+              setMention((now) => now && typedMention(value, selectionStart));
+            }}
+            aria-autocomplete="list"
+            aria-expanded={offered.length > 0}
+            aria-controls={offered.length ? "mentions" : undefined}
+            aria-activedescendant={offered.length ? optionId(offered[active] ?? offered[0]) : undefined}
             placeholder={
               speech.state === "listening"
                 ? "Listening…"
                 : speaking
                   ? "Allow the microphone to speak…"
-                  : "Ask about your projects, mail, or messages…"
+                  : people.length
+                    ? "Ask about your work, or type @ to reach someone…"
+                    : "Ask about your projects, mail, or messages…"
             }
             aria-label="Your question"
             title="Shift+Enter adds a line"

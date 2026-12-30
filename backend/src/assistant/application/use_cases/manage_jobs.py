@@ -5,8 +5,9 @@ from datetime import datetime
 
 from assistant.application import tracing
 from assistant.application.ports.jobs import JobStorePort, SchedulerPort
-from assistant.domain.entities.job import Ask, Chain, Colleague, Job, Poll
+from assistant.domain.entities.job import Ask, Chain, Colleague, Job, Notice, Poll
 from assistant.domain.errors import DomainError
+from assistant.domain.policies.access import MAX_AT_ONCE
 from assistant.domain.policies.jobs import MAX_RUNNING, check
 
 
@@ -15,6 +16,15 @@ class Timing:
     every: int
     cron: list[str]
     until: datetime | None
+
+
+@dataclass(frozen=True)
+class Telling:
+    """What the user left of a message to several people."""
+
+    people: list[str]  # still ticked, by ID
+    message: str
+    sure: bool = False  # clicked once more, because they are many
 
 
 class ManageJobs:
@@ -40,10 +50,11 @@ class ManageJobs:
         chat_ids: list[str] | None = None,
         direct: bool = False,
         timing: Timing | None = None,
+        telling: Telling | None = None,
     ) -> Job:
         """Starts it. `chat_ids` are the people still ticked, for a job that asks people. `direct`
         skips those in between, for a question that would be passed on. `timing` is what the user
-        changed on the card of a regular check."""
+        changed on the card of a regular check, `telling` what they did on that of a message."""
         self._scheduler.require_ready()
         job = await self._get(job_id)
         if job.status != "waiting":
@@ -51,6 +62,8 @@ class ManageJobs:
         if isinstance(job.details, Ask) and chat_ids is not None:
             people = [p for p in job.details.people if p.chat_id in chat_ids]
             job = replace(job, details=replace(job.details, people=people))
+        if isinstance(job.details, Notice):
+            job = replace(job, details=_told(job.details, telling, direct))
         if isinstance(job.details, Chain):
             job = replace(job, details=replace(job.details, direct=direct))
         if isinstance(job.details, Poll) and timing:
@@ -82,7 +95,7 @@ class ManageJobs:
         if job.status == "running" and await self._store.close(job_id, "cancelled"):
             self._tracer.event("approval", "stop follow-up", cause=job.trace)
             await self._scheduler.cancel(job)
-            if isinstance(job.details, Colleague | Chain) and self._withdraw:
+            if isinstance(job.details, Colleague | Chain | Notice) and self._withdraw:
                 try:
                     await self._withdraw(job)
                 except Exception as error:  # it then ends by itself, and its answer goes nowhere
@@ -94,3 +107,12 @@ class ManageJobs:
         if not found:
             raise DomainError("That follow-up no longer exists.")
         return found[0]
+
+
+def _told(notice: Notice, telling: Telling | None, direct: bool) -> Notice:
+    if telling:
+        people = [p for p in notice.people if p.user_id in telling.people]
+        notice = replace(notice, people=people, message=telling.message.strip())
+    if len(notice.people) > MAX_AT_ONCE and not (telling and telling.sure):
+        raise DomainError(f"This goes to {len(notice.people)} people. Confirm that once more.")
+    return replace(notice, direct=direct)

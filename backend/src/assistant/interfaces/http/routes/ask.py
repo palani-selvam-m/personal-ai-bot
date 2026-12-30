@@ -37,6 +37,7 @@ class HistoryItem(BaseModel):
 class AskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
     history: list[HistoryItem] = []
+    mentions: list[UUID] = Field(default=[], max_length=50)  # picked with @
     conversation_id: UUID | None = None  # chosen by the client; without it the chat is not saved
 
     def arguments(self, request: Request) -> dict:
@@ -52,6 +53,7 @@ class AskRequest(BaseModel):
             "can_act": trusted,
             "can_follow_up": trusted,
             "can_ask_people": trusted,
+            "mentions": [str(m) for m in dict.fromkeys(self.mentions)] if trusted else [],
         }
 
 

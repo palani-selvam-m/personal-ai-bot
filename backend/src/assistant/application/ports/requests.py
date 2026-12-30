@@ -60,6 +60,7 @@ class BotRequest:
     origin: str = ""  # who began it, when `requester` only passed it on
     wanted: str = ""  # the parts that are still open. Empty: all of the question
     talk: list[Line] = field(default_factory=list)
+    notice: bool = False  # a message to confirm or reply to. No assistant works on it
 
 
 @dataclass(frozen=True)
@@ -121,6 +122,9 @@ class Reply:
 class OrgDirectory(Protocol):
     async def chart(self) -> Chart:
         """As it is now. Read it again for every question."""
+
+    async def employees(self) -> dict[str, str]:
+        """The identity behind each Employee ID, of those who have signed in here."""
 
 
 class RequestStore(Protocol):

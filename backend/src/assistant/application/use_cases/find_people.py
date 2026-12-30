@@ -1,6 +1,8 @@
 """Finds whose bots a question is for. It only suggests: the orchestrator decides who may ask."""
 
+import difflib
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from assistant.application.ports.requests import (
@@ -9,13 +11,14 @@ from assistant.application.ports.requests import (
     RequestStore,
     Scorer,
 )
-from assistant.domain.policies.access import MAX_PEOPLE
+from assistant.domain.policies.access import MAX_FOUND, MAX_PEOPLE
 from assistant.domain.policies.team_chart import Chart, Place
 
 THRESHOLD = 0.5
 BATCH = 20  # choices in one request to the scorer
 MAX_SUMMARY = 1500  # characters
 LISTED = 5
+CALLED = ("assistant", "assistants", "agent", "agents", "bot", "autobot")  # not part of a name
 
 
 @dataclass(frozen=True)
@@ -38,20 +41,36 @@ class FindPeople:
         """Whom a question to someone further down goes through."""
         return (await self._org.chart()).between(person, target) or []
 
-    async def __call__(self, person: str, question: str, names: list[str]) -> Found:
+    async def employees(self) -> dict[str, str]:
+        """The identity behind each Employee ID."""
+        return await self._org.employees()
+
+    async def below(self, person: str) -> dict[str, Place]:
+        """Everyone they may have asked or told something, by ID."""
+        return {p.user_id: p for p in (await self._org.chart()).all_below(person)}
+
+    async def __call__(
+        self, person: str, question: str, names: list[str], ids: Sequence[str] = ()
+    ) -> Found:
+        """`ids` are people the user picked, so nobody else can be meant."""
         chart = await self._org.chart()
         names = [n for n in names if n.strip()]
-        if names:
-            return self._named(chart, person, names)
+        if names or ids:
+            return self._named(chart, person, names, ids)
         return await self._scored(chart, person, question)
 
-    def _named(self, chart: Chart, person: str, names: list[str]) -> Found:
-        everyone = _reachable(chart, person)
-        people: dict[str, Place] = {}
+    def _named(self, chart: Chart, person: str, names: list[str], ids: Sequence[str]) -> Found:
+        everyone = chart.all_below(person)
+        people = {p.user_id: p for p in everyone if p.user_id in ids}
+        if len(people) < len(set(ids)):
+            return Found(problem="Someone you mentioned is not below you on the Team Chart.")
         for name in names:
             found = _matching(everyone, name)
             if not found:
-                return Found(problem=f"I found nobody called {name} whose assistant you can ask.")
+                problem = f"I found nobody called {name} whose assistant you can ask."
+                if close := _alike(everyone, name):
+                    problem += f" Do you mean {' or '.join(m.name for m in close[:LISTED])}?"
+                return Found(problem=problem)
             if len(found) > 1:
                 listed = ", ".join(_described(m) for m in found[:LISTED])
                 return Found(problem=f"Several people fit {name}: {listed}. Which one do you mean?")
@@ -64,7 +83,7 @@ class FindPeople:
     async def _scored(self, chart: Chart, person: str, question: str) -> Found:
         if not self._scorer.configured:
             return Found(problem="Tell me the name of the person whose assistant I should ask.")
-        profiles = await self._store.profiles([m.user_id for m in _reachable(chart, person)])
+        profiles = await self._store.profiles([m.user_id for m in chart.all_below(person)])
         chosen: dict[str, tuple[float, Place]] = {}
         level = chart.below(person)
         try:
@@ -92,10 +111,10 @@ class FindPeople:
         if not best:
             return Found(problem="I could not tell whose assistant to ask. Who is it about?")
         warnings = []
-        if len(best) > MAX_PEOPLE:
-            left_out = ", ".join(m.name for m in best[MAX_PEOPLE:][:LISTED])
-            warnings = [f"Only {MAX_PEOPLE} people were asked. Not asked: {left_out}."]
-        return Found(best[:MAX_PEOPLE], warnings=warnings)
+        if len(best) > MAX_FOUND:
+            left_out = ", ".join(m.name for m in best[MAX_FOUND:][:LISTED])
+            warnings = [f"Only {MAX_FOUND} people were asked. Not asked: {left_out}."]
+        return Found(best[:MAX_FOUND], warnings=warnings)
 
     async def _fitting(
         self, question: str, choices: dict[str, tuple[Place, str]]
@@ -117,21 +136,9 @@ class FindPeople:
         return found
 
 
-def _reachable(chart: Chart, person: str) -> list[Place]:
-    """Everyone below, through every level."""
-    found: dict[str, Place] = {}
-    todo = chart.below(person)
-    while todo:
-        member = todo.pop(0)
-        if member.user_id not in found:
-            found[member.user_id] = member
-            todo += chart.below(member.user_id)
-    return list(found.values())
-
-
 def _branch(chart: Chart, member: Place, profiles: dict[str, Profile]) -> str:
     """Covers their team too, or those further down would never be found."""
-    parts = [_summary(m, profiles) for m in [member, *_reachable(chart, member.user_id)]]
+    parts = [_summary(m, profiles) for m in [member, *chart.all_below(member.user_id)]]
     return " | ".join(dict.fromkeys(parts))[:MAX_SUMMARY]
 
 
@@ -145,12 +152,29 @@ def _described(member: Place) -> str:
     return f"{member.name} ({member.described_as})"
 
 
+def _words(name: str) -> list[str]:
+    return re.findall(r"\w+", re.sub(r"['’`]s\b", "", name.lower()))
+
+
+def _name_alone(name: str) -> list[str]:
+    """“Ravi's Assitant” is Ravi: what somebody calls the assistant is not a name."""
+    return [w for w in _words(name) if not difflib.get_close_matches(w, CALLED, 1, 0.85)]
+
+
 def _matching(everyone: list[Place], name: str) -> list[Place]:
-    wanted = re.findall(r"\w+", name.lower())
+    for wanted in (_words(name), _name_alone(name)):
+        whole = [m for m in everyone if _words(m.name) == wanted]
+        parts = [m for m in everyone if wanted and set(wanted) <= set(_words(m.name))]
+        if whole or parts:
+            return whole or parts
+    return []
 
-    def words(member: Place) -> list[str]:
-        return re.findall(r"\w+", member.name.lower())
 
-    whole = [m for m in everyone if words(m) == wanted]
-    parts = [m for m in everyone if wanted and set(wanted) <= set(words(m))]
-    return whole or parts
+def _alike(everyone: list[Place], name: str) -> list[Place]:
+    """Only to ask the user, never to choose: a similar name can be somebody else's."""
+    wanted = _name_alone(name)
+    return [
+        m
+        for m in everyone
+        if wanted and all(difflib.get_close_matches(w, _words(m.name), 1, 0.75) for w in wanted)
+    ]

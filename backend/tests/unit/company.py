@@ -61,6 +61,9 @@ class Org:
     async def chart(self):
         return self.now
 
+    async def employees(self):
+        return {f"E-{email}": user_id for email, user_id in ID.items()}
+
 
 def now():
     return datetime.now(UTC)
@@ -117,7 +120,7 @@ class Store:
             request_id, requester, owner, topics, question, "drafting",
             created_at=now(), expires_at=leg.expires_at if leg else now() + OWNER_TIME,
             trace=tracing.origin(), leg=leg.id if leg else "", origin=origin, wanted=wanted,
-            draft=draft,
+            draft=draft, notice=bool(leg and leg.notice),
         )  # fmt: skip
         self.requests[request_id] = made
         return made, True

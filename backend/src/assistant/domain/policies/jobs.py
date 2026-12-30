@@ -10,12 +10,14 @@ from assistant.domain.entities.job import (
     Chain,
     Colleague,
     Details,
+    Notice,
     Poll,
     Schedule,
     Watch,
     Weekday,
 )
 from assistant.domain.errors import DomainError
+from assistant.domain.policies import access
 from assistant.domain.policies.cron import Cron
 
 MAX_PEOPLE = 10
@@ -74,10 +76,24 @@ def check(details: Details, now: datetime) -> None:
             _check_schedule(details)
         case Poll():
             _check_poll(details, now)
+        case Notice():
+            _check_notice(details, now)
         case Colleague() | Chain():
             _check_end(details.deadline, now)
             if not details.question.strip():
                 raise DomainError("The question is empty.")
+
+
+def _check_notice(notice: Notice, now: datetime) -> None:
+    if not notice.people:
+        raise DomainError("Nobody is chosen.")
+    if len(notice.people) > access.MAX_PEOPLE:
+        raise DomainError(f"At most {access.MAX_PEOPLE} people can be told at once.")
+    if not notice.message.strip():
+        raise DomainError("The message is empty.")
+    if len(notice.message) > MAX_TEXT:
+        raise DomainError(f"The message can have at most {MAX_TEXT} characters.")
+    _check_end(notice.deadline, now)
 
 
 def _check_ask(ask: Ask, now: datetime) -> None:

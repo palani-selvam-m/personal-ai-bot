@@ -98,7 +98,12 @@ SPECIALISTS = {
             "Check every available source that could hold the answer.\n"
             "- All of these are the user's own accounts. You cannot open anyone else's mailbox or "
             "chats. So if you find nothing, that is only so for the user's own: say that, and "
-            "never that somebody else did or did not get something.",
+            "never that somebody else did or did not get something.\n"
+            "- The Teams search finds only messages that hold every word of it, so use one or two "
+            "words people would really write, and never a date. For what was written on a certain "
+            "day, list the chats, then read those that fit with `since` and `before` set to the "
+            "start and end of that day. Do the same if a search finds nothing and a day or a "
+            "person is known. Only then say that you found nothing.",
             sources=("teams", "gmail", "outlook"),
         ),
     )

@@ -18,11 +18,11 @@ await build({
   publish: "never",
   config: {
     appId: "work.agent.desktop",
-    productName: "Work Agent",
+    productName: "Autobot",
     files: ["*.js", "*.cjs", "*.html", "icon.png", "address.json", "!*.test.js", "!build.js"],
     electronLanguages: ["en-US"],
     win: { icon: "icon.png" },
     // For this user only, so no administrator is needed. It starts by itself when it is done.
-    nsis: { oneClick: true, perMachine: false, runAfterFinish: true, artifactName: "Work-Agent-Setup.exe" },
+    nsis: { oneClick: true, perMachine: false, runAfterFinish: true, artifactName: "Autobot-Setup.exe" },
   },
 });

@@ -3,9 +3,10 @@ from dataclasses import replace
 
 from langgraph.config import get_stream_writer
 
-from assistant.application.use_cases.ask_people import AskPeople, PeopleQuestion
+from assistant.application.use_cases.ask_people import NOBODY, AskPeople, PeopleQuestion
 from assistant.config import Settings
 from assistant.domain.entities.answer import Progress, Source
+from assistant.domain.errors import DomainError
 from assistant.infrastructure.agent import pass_on
 from assistant.infrastructure.agent.state import AgentState, Finding, findings_text
 
@@ -26,17 +27,24 @@ class ColleaguesNode:
         if later := state.get("ask_later"):
             send(Progress("Checking what is still missing"))
             questions = [await self._missing(item, state["findings"]) for item in later]
+        if tell := state.get("tell"):
+            told = await self._prepare(tell)
+            if not questions:
+                return {"ask_later": [], **told}
+        else:
+            told = {"findings": [], "jobs": []}
         try:
             asked = await self._ask_people(questions, lambda text: send(Progress(text)))
         except Exception as error:
             warning = f"Other people's assistants could not be asked: {error}"
-            return {"ask_later": [], "warnings": [warning]}
+            return {"ask_later": [], **told, "warnings": [warning]}
         return {
             "ask_later": [],
             "findings": [
-                {"specialist": s.who, "task": s.question, "text": s.text} for s in asked.said
+                *told["findings"],
+                *({"specialist": s.who, "task": s.question, "text": s.text} for s in asked.said),
             ],
-            "jobs": asked.jobs,
+            "jobs": [*told["jobs"], *asked.jobs],
             "sources": [
                 Source(COLLEAGUE, f"Asked {s.who}'s assistant", s.question)
                 for s in asked.said
@@ -44,6 +52,19 @@ class ColleaguesNode:
             ],
             "warnings": asked.warnings,
         }
+
+    async def _prepare(self, tell: list) -> AgentState:
+        """A card with a message for people the user named. Nothing is sent."""
+        findings, jobs = [], []
+        for message, people in tell:
+            try:
+                prepared = await self._ask_people.prepare(message, people)
+                text = prepared.text
+                jobs += [prepared.job] if prepared.job else []
+            except DomainError as error:
+                text = f"Nothing was prepared. {error}"
+            findings.append({"specialist": NOBODY, "task": f"tell them: {message}", "text": text})
+        return {"findings": findings, "jobs": jobs}
 
     async def _missing(self, item: PeopleQuestion, findings: list[Finding]) -> PeopleQuestion:
         """Only what the user's own sources left open, and what is meant for this person anyway.

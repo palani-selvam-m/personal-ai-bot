@@ -6,7 +6,7 @@ import { openTab } from "../shared/utils/openTab.js";
 
 // The user at the bottom of the rail: who they are, and what belongs to them.
 export default function ProfileMenu({ me, name, go, onRobot, onSignOut }) {
-  const { email, employee_id: employeeId, logins = [], role } = me;
+  const { email, employee_id: employeeId, role } = me;
   const [open, setOpen] = useState(false);
   const box = useRef(null);
   const shown = name || email || "You";
@@ -52,12 +52,11 @@ export default function ProfileMenu({ me, name, go, onRobot, onSignOut }) {
               {employeeId && <code>{employeeId}</code>}
             </div>
             {email && <small>{email}</small>}
-            {logins.length > 0 && <small>Signs in with {logins.join(", ")}</small>}
           </div>
           <button onClick={choose(() => go("connections"))}>Manage Connected Sources</button>
           <button onClick={choose(() => go("memory"))}>Memory &amp; Custom Rules</button>
           {employeeId && (
-            <button onClick={choose(() => openTab(ERP_START))}>Re-verify ERP Identity</button>
+            <button onClick={choose(() => openTab(ERP_START))}>Reconnect ERP</button>
           )}
           {onRobot && <button onClick={choose(onRobot)}>Get the Desktop Robot</button>}
           {/* Without sign-in there is nothing to sign out of. */}

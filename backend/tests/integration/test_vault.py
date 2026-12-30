@@ -6,7 +6,6 @@ import time
 
 import pytest
 
-from assistant.domain.entities.identity import Login
 from assistant.domain.errors import DomainError
 from assistant.infrastructure.persistence import vault as vault_module
 from assistant.infrastructure.persistence.move_files import move_files, remove_moved
@@ -119,7 +118,7 @@ def test_old_files_move_once(tmp_path):
             mine.save("gmail", {"token": "newer"})
             moved = await move_files(database, store, tmp_path, "")
             assert moved == [f"{OLD}: erp_token", "the app: erp"]
-            assert vault.from_before(Login("google", "1", OLD)).id == user
+            assert vault.from_before(OLD).id == user
             assert mine.load("erp_token", fresh=True) == {"token": "erp_token"}
             assert mine.load("gmail") == {"token": "newer"}
             assert store.load("erp") == {"url": "https://erp.example"}

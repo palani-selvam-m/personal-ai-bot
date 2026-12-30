@@ -43,7 +43,7 @@ export function useJobs(agent, onResult) {
     return () => clearInterval(timer);
   }, [refresh]);
 
-  const awaited = data.items.some((j) => ["colleague", "chain"].includes(j.kind) && j.status === "running");
+  const awaited = data.items.some((j) => ["colleague", "chain", "notice"].includes(j.kind) && j.status === "running");
   useEffect(() => {
     if (!awaited) return undefined;
     const look = () => document.visibilityState === "visible" && refresh();

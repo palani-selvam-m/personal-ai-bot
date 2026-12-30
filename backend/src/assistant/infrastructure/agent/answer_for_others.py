@@ -51,9 +51,13 @@ not read is no sign that there is none: say that you cannot see it.
 The question: {question}"""
 
 LOOK = """Look this up for {owner}, whose assistant you are and who is the user in your
-instructions. Tell what you found, with where it is from. Do not offer to do anything.
+instructions. Tell what you found, with where it is from. If you found nothing, say what you looked
+for and where. Do not offer to do anything, and never say that you will look:
+this is your only turn.
 
-{what}"""
+{what}
+
+{owner} put it like this: {words}"""
 
 RECORDS = ("Task", "Project")
 # When someone is away, never why, and not what they have left.
@@ -289,9 +293,10 @@ class Bots:
         draft: str,
         sources: set[str],
     ) -> Told:
-        async def look_up(what: str) -> BotAnswer:
-            text = LOOK.format(owner=name, what=what)
-            return await self._read(owner, text, sources)
+        async def look_up(what: str, where: set[str]) -> BotAnswer:
+            # Only the places the owner named, so that nothing after this can leave them out.
+            text = LOOK.format(owner=name, what=what, words=talk[-1].text)
+            return await self._read(owner, text, where & sources)
 
         return await talking.go_on(
             self._settings, name, asker, question, talk, draft, sources, look_up

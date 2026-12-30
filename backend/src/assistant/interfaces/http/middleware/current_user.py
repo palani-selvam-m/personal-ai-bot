@@ -1,32 +1,22 @@
-from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, Response
 
 from assistant.config import Settings
 from assistant.container import Workspace
-from assistant.domain.entities.identity import Identity, Login
-from assistant.infrastructure.security.sessions import CONFIRM_WITHIN, MAX_AGE_SECONDS
+from assistant.domain.entities.identity import Identity
+from assistant.infrastructure.security.sessions import MAX_AGE_SECONDS
 
 SESSION_COOKIE = "tl_session"
-LOGIN_COOKIE = "tl_login"  # signed in with Google or Microsoft, not yet confirmed by the ERP
 STATE_COOKIE = "tl_login_state"
 
 
-@dataclass(frozen=True)
-class Visitor:
-    """Who a request comes from, by its cookies alone. At most one of these is set."""
-
-    user: Identity | None = None
-    login: Login | None = None
-
-
-async def visitor(request: Request) -> Visitor:
+async def signed_in_user(request: Request) -> Identity | None:
+    """Who a request comes from, by its cookie alone. Nobody, once the ERP has to say it again."""
     container = request.app.state.container
-    if login := container.sessions.login(request.cookies.get(LOGIN_COOKIE, "")):
-        return Visitor(login=login)
     user_id = container.sessions.user(request.cookies.get(SESSION_COOKIE, ""))
-    return Visitor(user=await container.person(user_id) if user_id else None)
+    user = await container.person(user_id) if user_id else None
+    return user if user and user.ready else None
 
 
 def start_session(response: Response, request: Request, user_id: str) -> None:
@@ -37,14 +27,6 @@ def start_session(response: Response, request: Request, user_id: str) -> None:
         request.app.state.container.sessions.create(user_id),
         MAX_AGE_SECONDS,
     )
-    response.delete_cookie(LOGIN_COOKIE)
-
-
-def start_confirming(response: Response, request: Request, login: Login) -> None:
-    """Whoever was signed in before is signed out: this may be somebody else."""
-    cookie = request.app.state.container.sessions.create_login(login)
-    _set(response, request, LOGIN_COOKIE, cookie, CONFIRM_WITHIN)
-    response.delete_cookie(SESSION_COOKIE)
 
 
 def tie_to_browser(response: Response, request: Request, state: str) -> None:
@@ -62,11 +44,9 @@ async def current_workspace(request: Request) -> Workspace:
     container = request.app.state.container
     if not container.settings.onboarding_enabled:
         return await container.single_user()
-    user = (await visitor(request)).user
+    user = await signed_in_user(request)
     if not user:
         raise HTTPException(401, "Sign in first.")
-    if not user.ready:
-        raise HTTPException(401, "Confirm with the ERP who you are first.")
     return container.workspace(user.id)
 
 

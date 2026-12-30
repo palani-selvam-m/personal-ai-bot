@@ -9,7 +9,7 @@ import Overview from "./Overview.jsx";
 import { KINDS, STATUS } from "./words.js";
 import "./activity.css";
 
-// What the app did, for how long and at what cost. Only for administrators; the server decides.
+// What the app did, for how long and at what cost. The server decides who may open it.
 export default function Activity() {
   const [tab, setTab] = useState("overview");
   const [days, setDays] = useState(7);

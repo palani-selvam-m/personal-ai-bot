@@ -1,4 +1,4 @@
-"""What the app did, for how long and at what cost. Only for people named in ADMIN_EMAILS."""
+"""What the app did, for how long and at what cost. Only for the people in ADMIN_EMAILS."""
 
 from typing import Annotated, Literal
 from uuid import UUID
@@ -14,7 +14,7 @@ from assistant.interfaces.http.middleware.current_user import CurrentUser, may_s
 def require_administrator(request: Request, user: CurrentUser) -> None:
     container = request.app.state.container
     if not may_see_activity(container.settings, user.identity):
-        raise HTTPException(403, "Only the people named in ADMIN_EMAILS can see the activity.")
+        raise HTTPException(403, "Only the people in ADMIN_EMAILS can see the activity.")
     if not container.traces.configured:
         raise HTTPException(404, "The activity needs a database.")
 

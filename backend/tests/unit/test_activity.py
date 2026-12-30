@@ -517,9 +517,9 @@ class Listing(PretendTraces):
 
 @pytest.mark.parametrize(
     ("admins", "user", "status"),
-    [("*", RAJ, 403), ("", RAJ, 403), (f"*, {RAJ}", RAJ, 200), (RAJ, RAJ, 200), (RAJ, ELI, 403)],
+    [("*", RAJ, 200), ("", RAJ, 403), (f"*, {RAJ}", ELI, 200), (RAJ, RAJ, 200), (RAJ, ELI, 403)],
 )
-def test_only_named_people_see_the_activity(tmp_path, vault, admins, user, status):
+def test_only_listed_people_see_the_activity(tmp_path, vault, admins, user, status):
     settings = Settings(
         _env_file=None, data_dir=tmp_path, onboarding_enabled=True, admin_emails=admins
     )

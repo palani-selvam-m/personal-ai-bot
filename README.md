@@ -273,7 +273,8 @@ first that your company allows this data to be reached from the internet.
    ADMIN_EMAILS=the ERP emails of those who may change the team chart
    ```
    `ADMIN_EMAILS=*` lets everyone who is signed in change it, also to put themselves above others and so
-   see their work. Only for a try-out.
+   see their work. The same people can open Monitoring & Metrics, which shows how much everyone uses the
+   assistant, but never what they ask. Only for a try-out.
 4. In Google Cloud, add this redirect URI to the client, next to the old one:
    `https://agent.example.com/api/connections/gmail/callback`. For Microsoft, the same with `outlook`.
 5. Build the pages and start the app, without `--reload`. `npm run dev` is not needed.

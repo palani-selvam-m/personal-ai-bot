@@ -4,7 +4,7 @@ from dataclasses import asdict
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from assistant.domain.policies.team_chart import ROLES
@@ -59,3 +59,13 @@ async def place(user_id: UUID, body: NewPlace, org: Org, user: CurrentUser) -> N
 @router.delete("/chart/{user_id}", status_code=204)
 async def remove(user_id: UUID, org: Org, user: CurrentUser) -> None:
     await org.remove(user.identity.id, str(user_id))
+
+
+@router.get("/photos/{employee_id}")
+async def photo(employee_id: str, user: CurrentUser) -> Response:
+    found = await user.mcp.team_photo(employee_id) if "erp" in user.mcp.configured else None
+    if not found:
+        raise HTTPException(404)
+    content, kind = found
+    headers = {"Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff"}
+    return Response(content, media_type=kind, headers=headers)

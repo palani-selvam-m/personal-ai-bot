@@ -41,6 +41,7 @@ class AgentState(TypedDict, total=False):
 
     messages: list[dict[str, str]]  # history, with the current question last
     role: str  # the user's, on the team chart; empty when not known
+    note: str  # added to the instructions when the question is not the user's own
     connected: list[str]
     chosen: list[str]
     can_teach: bool  # whether this user may change what is remembered
@@ -52,6 +53,7 @@ class AgentState(TypedDict, total=False):
     people: list[PeopleQuestion]  # what the user's own message asks of them, to ask now
     ask_later: list[PeopleQuestion]  # the same, once the user's own sources were searched
     mentioned: list[Place]  # picked by the user with @, and checked against the team chart
+    unclear: str  # what to ask the user before a colleague's assistant can be asked
     contact: str  # what the people found in the ERP are to be told, from the user's own message
     tell: list[tuple[str, list[Contact]]]  # the same for people the user named
     memories: list[Memory]  # what the user taught that could matter here
@@ -77,6 +79,7 @@ class SpecialistInput(TypedDict):
 
     messages: list[dict[str, str]]
     role: str
+    note: str
     connected: list[str]
     chosen: list[str]
     memories: list[Memory]

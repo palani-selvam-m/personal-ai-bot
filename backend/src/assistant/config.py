@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     installer: Path = ROOT_DIR / "desktop/dist/Autobot-Setup.exe"
     company_name: str = ""  # shown at the top of the page
     data_dir: Path = BACKEND_DIR / "data"
-    # Google sign-in, the setup page and per-user connections. Off: one user, no login.
+    # Sign-in with the ERP, the setup page and per-user connections. Off: one user, no login.
     onboarding_enabled: bool = False
     # Who may open the team chart: ERP emails, comma separated. Empty: everyone who is signed in.
     admin_emails: str = ""

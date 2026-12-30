@@ -89,6 +89,14 @@
 .mentions li[aria-disabled="true"] { cursor: default; opacity: 0.65; }
 .composer:focus-within { border-color: var(--brand-500); box-shadow: 0 0 0 3px var(--brand-50), 0 6px 20px rgb(0 0 0 / 7%); }
 .composer-row { display: flex; align-items: flex-end; gap: 0.75rem; padding: 0.75rem 1rem; }
+/* The names are coloured by the same text behind the box, so both must be set exactly alike. */
+.typing { position: relative; flex: 1; min-width: 0; display: flex; }
+.behind { position: absolute; inset: 0 auto 0 0; overflow: hidden; pointer-events: none; padding: 0.4rem 0;
+  font: inherit; font-size: 1rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: break-word; }
+.typing.coloured textarea { position: relative; color: transparent; caret-color: var(--text-primary); }
+.mention { background: var(--brand-50); color: var(--brand-text); border-radius: 4px;
+  box-shadow: 0 0 0 2px var(--brand-50); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.message.user .mention { background: rgb(0 0 0 / 24%); color: #fff; box-shadow: 0 0 0 2px rgb(0 0 0 / 24%); font-weight: 600; }
 .composer textarea { flex: 1; min-width: 0; resize: none; border: 0; background: none; padding: 0.4rem 0; font-size: 1rem;
   line-height: 1.5; max-height: 180px; }
 .composer textarea:focus { box-shadow: none; }

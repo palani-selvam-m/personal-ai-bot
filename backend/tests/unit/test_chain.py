@@ -153,6 +153,44 @@ def test_i_cannot_see_it_is_no_answer_and_ends_with_the_person_who_knows(firm):
     asyncio.run(test())
 
 
+def test_the_owner_sees_what_was_found_even_if_it_answers_nothing(firm):
+    """As it happened: everything was on "Always share", and the card only said "Can you help"."""
+
+    async def test():
+        firm.store.choices[ID[ELI]] = EVERYTHING
+        firm.bots.gaps = {KUMARESAN: "- all", ELI: "- all"}
+        firm.bots.empty = {KUMARESAN, ELI}
+        result = await firm.passed(ELI)
+        (request,) = await firm.store.waiting(ID[ELI])
+        assert request.draft == "" and request.topics == [RequestType.QUESTION]
+        (opening,) = request.talk
+        assert opening.text.startswith("I looked in your ERP and Teams and mail. I found nothing")
+        assert "What I saw:\neli@x.com says: fine." in opening.text
+        assert "eli@x.com" not in result.text  # that stays with the owner
+        assert [a[0] for a in firm.bots.asked] == [KUMARESAN, ELI]  # not searched twice
+        # After a restart that is no longer known, so the assistant looks once more.
+        firm.store.requests[request.id] = replace(request, status="drafting", talk=[])
+        await firm.container.orchestrator.resume()
+        await firm.settle()
+        assert firm.bots.asked[-1][3] == {"erp", "teams", "gmail"} and len(firm.bots.asked) == 3
+        assert "What I saw:" in firm.store.requests[request.id].talk[0].text
+
+    asyncio.run(test())
+
+
+def test_an_assistant_that_failed_says_so_and_does_not_try_again_by_itself(firm):
+    async def test():
+        firm.store.choices[ID[ELI]] = EVERYTHING
+        firm.bots.gaps = {KUMARESAN: "- all"}
+        firm.bots.fails = {ELI: [ConnectionError("away")]}
+        await firm.passed(ELI)
+        (request,) = await firm.store.waiting(ID[ELI])
+        assert "I could not finish looking. Press “Look again”" in request.talk[0].text
+        assert len(firm.bots.asked) == 2
+
+    asyncio.run(test())
+
+
 @pytest.mark.parametrize("connected", [set(), {"erp"}])
 def test_where_nobody_is_below_the_user_is_asked_even_without_a_source(firm, connected):
     async def test():

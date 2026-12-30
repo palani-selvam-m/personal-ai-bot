@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { desktop } from "../../shared/utils/desktop.js";
 import { apiPost } from "../../shared/api/client.js";
 import Button from "../../shared/components/Button.jsx";
 import NoticeCard from "./NoticeCard.jsx";
@@ -227,6 +228,9 @@ function Card({ job, onChange, extra }) {
     setError("");
     try {
       await apiPost(`/jobs/${job.id}/${path}`, data);
+      // Watches and repeats send nobody anything.
+      if (path === "confirm" && ["ask", "colleague", "chain"].includes(job.kind))
+        desktop?.report({ mood: "sent" });
     } catch (e) {
       setError(e.message);
     } finally {

@@ -5,8 +5,8 @@ import {
   ChatIcon,
   ClipboardIcon,
   ClockIcon,
-  LinkIcon,
   MemoryIcon,
+  PlugIcon,
   PlusIcon,
   ShieldIcon,
 } from "../shared/components/Icons.jsx";
@@ -28,7 +28,7 @@ export default function Rail({ me, name, page, go, counts, history, onRobot, onS
       ), "sub"],
     ["memory", "Memory & Rules", MemoryIcon,
       memories > 0 && <span className="tail">{memories}</span>],
-    ["connections", "Connections", LinkIcon,
+    ["connections", "Connections", PlugIcon,
       sources && (
         <span className={`tail${live ? " live" : ""}`} aria-label={`${live} of ${sources.length} connected`}>
           <span className={`dot${live ? "" : " off"}`} /> {live}/{sources.length}

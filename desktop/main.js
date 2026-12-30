@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { app, globalShortcut, ipcMain, Menu, nativeImage, session, Tray } from "electron";
+import { app, globalShortcut, ipcMain, Menu, nativeImage, session, shell, Tray } from "electron";
 import { openSettings } from "./settings.js";
 import { askInBrowser } from "./signIn.js";
 import { Windows } from "./windows.js";
@@ -151,6 +151,7 @@ function start() {
     onChange: ({ agent, waiting }) => tray.setToolTip(waiting ? `${agent} (${waiting} waiting)` : agent),
   });
   windows.chat.setIcon(icon);
+  if (!app.isPackaged) ownIcon(windows.chat);
   tray.setToolTip("Autobot");
   tray.on("click", () => {
     if (windows.settings.get("shown")) windows.toggle();
@@ -160,6 +161,17 @@ function start() {
   listen(address);
   windows.robot.once("ready-to-show", () => windows.setShown(windows.settings.get("shown")));
   globalShortcut.register(SHORTCUT, () => windows.toggle()); // taken by another app: no shortcut
+}
+
+// Run from its folder, Windows would show the icon of the program that runs it, Electron's. The
+// installed app has its own already.
+function ownIcon(window) {
+  if (process.platform !== "win32") return;
+  const icon = path.join(HERE, "icon.ico");
+  window.setAppDetails({ appId: "work.agent.desktop", appIconPath: icon, appIconIndex: 0 });
+  // The shortcut Windows made in the Start menu counts for more. It is only changed, never made.
+  const shortcut = path.join(app.getPath("appData"), "Microsoft/Windows/Start Menu/Programs/Electron.lnk");
+  shell.writeShortcutLink(shortcut, "update", { target: process.execPath, icon, iconIndex: 0 });
 }
 
 // The folder of the first name, or everyone would have to sign in again.

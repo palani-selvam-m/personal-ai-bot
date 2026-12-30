@@ -1,5 +1,11 @@
-.team { display: grid; grid-template-columns: minmax(250px, 325px) minmax(0, 1fr); gap: 1.4rem; align-items: start; }
-.not-placed { display: flex; flex-direction: column; gap: 0.6rem; padding: 1rem; }
+.team { display: flex; flex-direction: column; gap: 1.1rem; }
+.not-placed { display: flex; flex-flow: row wrap; gap: 0.6rem; padding: 1rem; }
+.not-placed > header, .not-placed > p { width: 100%; margin: 0; }
+.not-placed .person { width: auto; min-width: 230px; }
+.not-placed { gap: 0.4rem; padding: 0.7rem 0.85rem; }
+.not-placed > p { font-size: 0.75rem; }
+.not-placed .person { min-width: 190px; min-height: 0; padding: 0.35rem 0.6rem; border-radius: 10px; font-size: 0.8rem; }
+.not-placed .person-name { font-size: 0.8rem; line-height: 1.25; }
 .not-placed > header { display: flex; align-items: center; justify-content: space-between; padding: 0.15rem 0 0.3rem; }
 .not-placed > header h2 { color: var(--text-secondary); }
 .person { display: flex; align-items: center; gap: 0.8rem; width: 100%; min-height: 62px; padding: 0.65rem 0.85rem; text-align: left;
@@ -15,19 +21,63 @@
 .you { margin-left: 0.5rem; padding: 0.1rem 0.4rem; border-radius: 5px; background: var(--brand-600); color: #fff;
   font-size: 0.68rem; vertical-align: 1px; }
 .select { color: var(--brand-text); font-size: 0.82rem; white-space: nowrap; }
-.chart, .chart ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.75rem; }
-.chart ul { margin: 0.75rem 0 0 1rem; padding-left: 2.1rem; border-left: 2px solid var(--border-strong); }
-.chart ul ul { padding-left: 1.6rem; border-color: var(--border-subtle); }
+/* The chart, top down: a line drops from each person to a bar over their team. Cards are small,
+   because a whole company has to fit. */
+.tree { min-width: 0; }
+.chart-tools { display: flex; justify-content: flex-end; gap: 1rem; font-size: 0.8rem; }
+.chart-scroll { overflow-x: auto; padding: 0.5rem 0; }
+.chart, .chart ul { list-style: none; margin: 0; padding: 0; display: flex; justify-content: center; align-items: flex-start; }
+.chart { width: max-content; margin: 0 auto; gap: 1rem; }
+.chart li { position: relative; display: flex; flex-direction: column; align-items: center; }
+.chart ul { position: relative; align-self: stretch; padding-top: 12px; }
+.chart ul > li { padding: 12px 5px 0; }
+.chart ul::before, .chart ul > li::before, .chart ul > li::after { content: ""; position: absolute; top: 0; }
+.chart ul::before, .chart ul > li::after { left: calc(50% - 1px); height: 12px; border-left: 2px solid var(--border-strong); }
+.chart ul > li::before { left: 0; right: 0; border-top: 2px solid var(--border-strong); }
+.chart ul > li:first-child::before { left: calc(50% - 1px); }
+.chart ul > li:last-child::before { right: calc(50% - 1px); }
+.chart ul > li:only-child::before { display: none; }
+
+.chart .person { position: relative; flex-flow: row wrap; gap: 0.25rem 0.5rem; width: 158px; min-height: 0;
+  padding: 0.4rem 0.5rem; border-radius: 10px; box-shadow: var(--shadow); }
+.chart .person .initials { width: 26px; height: 26px; border-radius: 8px; font-size: 0.68rem; }
+.chart .person-name { flex: 1; font-size: 0.8rem; line-height: 1.25; gap: 0; }
+/* One line each; the whole text shows when pointing at the card. */
+.chart .person-name > span, .chart .person-name small { max-width: 100%; overflow: hidden; white-space: nowrap;
+  text-overflow: ellipsis; }
+.chart .person-name small { font-size: 0.68rem; }
+.chart .person select { width: 100%; min-height: 24px; height: 24px; padding: 0 0.35rem; font-size: 0.72rem;
+  border-radius: 6px; }
+.chart .you { margin-left: 0.3rem; font-size: 0.6rem; }
+/* Removing is rare, so its button shows only on the card being used. */
+.chart .person .tool-btn { position: absolute; top: -8px; right: -8px; width: 24px; height: 24px; padding: 0;
+  border: 1px solid var(--border-strong); border-radius: 99px; background: var(--bg-card); }
+@media (hover: hover) { .chart .person:not(:hover, :focus-within) .tool-btn { opacity: 0; } }
+
+/* How many report to someone; a click opens or closes them. It sits on the line down. */
+.team-toggle { position: relative; margin-top: 8px; min-height: 24px; padding: 0 0.55rem; border-radius: 99px;
+  font-size: 0.7rem; }
+.team-toggle::before { content: ""; position: absolute; bottom: 100%; left: calc(50% - 1px); height: 9px;
+  border-left: 2px solid var(--border-strong); }
+
+/* A column of people, joined by one line on their left that starts under the person above. */
+.chart ul.stack { flex-direction: column; flex-wrap: nowrap; gap: 0; align-items: center; align-self: center; }
+.chart ul.stack::before { left: 0; right: calc(50% - 1px); height: 12px; border-left: 2px solid var(--border-strong);
+  border-top: 2px solid var(--border-strong); }
+.chart ul.stack > li { padding: 0 0 6px 16px; }
+.chart ul.stack > li:first-child { padding-top: 0; }
+.chart ul.stack > li::before { display: block; left: 0; right: auto; top: 0; bottom: 0; border-top: 0;
+  border-left: 2px solid var(--border-strong); }
+.chart ul.stack > li:last-child::before { bottom: auto; height: 21px; }
+.chart ul.stack > li::after { left: 0; top: 20px; width: 16px; height: 0; border-left: 0;
+  border-top: 2px solid var(--border-strong); }
+.chart .stack .person { flex-wrap: nowrap; width: 232px; }
+.chart .stack .person select { width: 76px; flex: none; }
 .drop-top { width: 100%; margin-top: 0.9rem; padding: 1rem; border: 2px dashed var(--border-strong); border-radius: 14px;
   background: none; color: var(--text-secondary); font-weight: 450; }
 .chart:empty + .drop-top { margin-top: 0; padding: 2.5rem 1rem; }
 .picking { align-items: center; justify-content: space-between; }
-@media (max-width: 900px) { .team { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 560px) {
   .tree { padding: 0.75rem; }
-  .chart ul { margin-left: 0.35rem; padding-left: 0.6rem; }
-  .chart ul ul { padding-left: 0.5rem; }
-  .chart .person { flex-wrap: wrap; gap: 0.5rem; padding: 0.6rem; }
-  .chart .person .initials { width: 30px; height: 30px; font-size: 0.72rem; }
-  .chart .person select { flex: 1; }
+  .not-placed .person { width: 100%; }
 }

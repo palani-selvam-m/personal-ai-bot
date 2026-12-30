@@ -18,6 +18,7 @@ import {
 } from "../../shared/components/Icons.jsx";
 import PageLink from "../../shared/components/PageLink.jsx";
 import Robot, { RobotFace } from "../../shared/components/Robot.jsx";
+import { desktop } from "../../shared/utils/desktop.js";
 import { useSpeech } from "../../shared/utils/useSpeech.js";
 import ActionCard from "../actions/ActionCard.jsx";
 import ChatJobs from "../jobs/ChatJobs.jsx";
@@ -38,19 +39,22 @@ const SUGGESTIONS = [
   { source: "erp", Icon: ChartIcon, text: "What is the status of my projects?" },
   { source: "teams", Icon: ChatIcon, text: "Which Teams messages need a follow-up from me?" },
   { source: "teams", Icon: TeamIcon, text: "What did my team discuss on Teams today?" },
+  { source: "mail", Icon: MailIcon, text: "What important emails did I get today?" },
+  { source: "erp", Icon: ClipboardIcon, text: "What are my tasks due this week?" },
+  { source: "erp", look: "amber", Icon: TeamIcon, text: "Who in my team is on leave this week?" },
+  { source: "teams", Icon: ReplyIcon, text: "Who is waiting for my reply on Teams?" },
 ];
 
-// Two, from different sources if more than one is connected.
+// Four, taking turns between the connected sources.
 function suggestionsFor(sources) {
   // Outlook is asked about mail in the same words as Gmail.
   const kinds = new Set(
     sources.filter((s) => s.on).map((s) => (/^(erp|teams)$/.test(s.name) ? s.name : "mail")),
   );
   const groups = [...kinds].map((name) => SUGGESTIONS.filter((s) => s.source === name));
-  return [0, 1]
-    .flatMap((i) => groups.map((group) => group[i]))
+  return SUGGESTIONS.flatMap((_, i) => groups.map((group) => group[i]))
     .filter(Boolean)
-    .slice(0, 2);
+    .slice(0, 4);
 }
 
 function greeting() {
@@ -120,6 +124,7 @@ export default function Chat({
   sources,
   rules,
   go,
+  waiting,
 }) {
   const [messages, setMessages] = useState(chat.messages);
   const [question, setQuestion] = useState("");
@@ -145,6 +150,8 @@ export default function Chat({
     setQuestion([typed.current, heard].filter(Boolean).join(" ").slice(0, LONGEST)),
   );
   const speaking = speech.state !== "off";
+  // The floating robot shows what happens here. In a browser there is none.
+  useEffect(() => desktop?.report({ listening: speaking }), [speaking]);
 
   useEffect(() => () => running.current?.abort(), []);
   useEffect(() => onBusy(busy), [busy, onBusy]);
@@ -193,6 +200,13 @@ export default function Chat({
     text = text.trim();
     if (!text || busy) return;
     speech.cancel();
+    // A trick for the robot, not a question. Only where a robot can be seen.
+    if (/^(dance|dance for me|do a dance)[.!]*$/i.test(text) && (desktop || !messages.length)) {
+      setQuestion("");
+      desktop?.report({ mood: "dance" });
+      window.dispatchEvent(new Event("robot-dance"));
+      return;
+    }
     const history = before
       .filter((m) => !m.failed && !m.stopped)
       .slice(-10)
@@ -232,10 +246,12 @@ export default function Chat({
         },
       ]);
       onAnswer();
+      desktop?.report({ mood: "done" });
       if (answer.learned.length) onMemory();
       if (answer.actions.length) onAction();
       if (answer.jobs.length) jobs.refresh();
     } catch (e) {
+      if (!run.signal.aborted) desktop?.report({ mood: "failed" });
       const last = run.signal.aborted
         ? { content: written, stopped: true }
         : { content: e.message, failed: true };
@@ -342,14 +358,14 @@ export default function Chat({
         <div className="column">
           {messages.length === 0 && (
             <div className="welcome">
-              <Robot says={sayings(userName, on)} />
+              <Robot says={sayings(userName, on)}
+                mood={speaking ? "listening" : waiting > 0 ? "waiting" : ""} />
               <h1>
                 {greeting()}
                 {userName && `, ${userName}`}
               </h1>
               <p>
-                Ask once across your ERP, mail and Teams. Every answer shows its source records, and
-                any change waits for your confirmation.
+                Ask once across your ERP, mail and Teams.
               </p>
               {on?.length === 0 && (
                 <p className="notice">
@@ -359,7 +375,7 @@ export default function Chat({
               )}
               <div className="suggestions">
                 {/* Placeholders keep the layout still while connections load. */}
-                {!on && [0, 1].map((i) => <span key={i} className="placeholder" />)}
+                {!on && [0, 1, 2, 3].map((i) => <span key={i} className="placeholder" />)}
                 {suggestionsFor(sources || []).map((s) => (
                   <button key={s.text} onClick={() => send(s.text)} disabled={busy}>
                     <span className={`tile ${s.look || s.source}`}><s.Icon /></span>
@@ -477,12 +493,14 @@ export default function Chat({
           )}
           {/* Separate keys, so a click on Stop can never submit the form. */}
           {busy ? (
-            <button key="stop" type="button" onClick={() => running.current?.abort()}>
-              Stop <StopIcon />
+            <button key="stop" type="button" className="send" onClick={() => running.current?.abort()}
+              aria-label="Stop" title="Stop">
+              <StopIcon />
             </button>
           ) : (
-            <button key="send" className="primary" disabled={!question.trim()}>
-              Send <SendIcon />
+            <button key="send" className="primary send" disabled={!question.trim()}
+              aria-label="Send" title="Send (Enter)">
+              <SendIcon />
             </button>
           )}
         </div>

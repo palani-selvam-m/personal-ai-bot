@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { desktop } from "../../shared/utils/desktop.js";
 import { apiPost } from "../../shared/api/client.js";
 import Button from "../../shared/components/Button.jsx";
 
@@ -42,6 +43,7 @@ export default function NoticeCard({ job, onChange, extra }) {
     setError("");
     try {
       await apiPost(`/jobs/${job.id}/${path}`, data);
+      if (path === "confirm") desktop?.report({ mood: "sent" });
     } catch (e) {
       setError(e.message);
     } finally {

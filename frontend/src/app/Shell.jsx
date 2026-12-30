@@ -139,8 +139,8 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
         <div className="backdrop" onClick={toggleRail} aria-hidden="true" />
         <div className="workspace">
           {!small && (
-            <Header page={page} go={show} open={open} onToggle={toggleRail} sources={sources}
-              rules={rules} waiting={waiting} />
+            <Header page={page} go={show} open={open} onToggle={toggleRail} rules={rules}
+              waiting={waiting} />
           )}
           {error && (
             <p className="notice error banner with-icon" role="alert">
@@ -161,6 +161,7 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
               busyRef={busy}
               onBusy={setAnswering}
               onRobot={onRobot}
+              waiting={waiting}
               userName={name}
               sources={sources}
               rules={rules}

@@ -6,6 +6,9 @@ const HERE = import.meta.dirname;
 const FULL = { width: 1240, height: 820 };
 const SMALLEST = { small: [340, 460], full: [760, 560] };
 const ROBOT = { width: 210, height: 206 }; // the drawing with room for its speech bubble
+// What the chat page may say has just happened.
+const MOODS = ["done", "failed", "sent", "dance"];
+
 export const SIZES = { small: 0.75, medium: 1, large: 1.3 };
 const STILL = 5; // pixels the mouse may move and it is still a click
 const EVERY = 10_000; // milliseconds between looking whether the app can be reached
@@ -30,6 +33,9 @@ export class Windows {
       waiting: 0,
       busy: false,
       note: "",
+      mood: "", // what just happened, and when
+      moodAt: 0,
+      listening: false,
     };
     this.robot = this.#makeRobot();
     this.chat = this.#makeChat();
@@ -184,7 +190,7 @@ export class Windows {
   }
 
   // News from the page in the chat window. Never the content of an answer.
-  report({ agent, theme, waiting, busy, signedIn, note }) {
+  report({ agent, theme, waiting, busy, signedIn, note, mood, listening }) {
     this.reported = true;
     const news = {};
     if (typeof agent === "string") news.agent = agent.slice(0, 60);
@@ -194,8 +200,11 @@ export class Windows {
     // Written to disk now, so that a sudden power cut does not ask for a sign-in again.
     if (signedIn && !this.state.signedIn) this.session.cookies.flushStore().catch(() => {});
     if (typeof busy === "boolean") news.busy = busy;
+    if (typeof listening === "boolean") news.listening = listening;
+    if (MOODS.includes(mood)) Object.assign(news, { mood, moodAt: Date.now() });
+    if (busy && !this.state.busy) news.mood = ""; // a new question: the last one is over
     if (!this.#chatSeen()) {
-      if (this.state.busy && busy === false) news.note = "Your answer is ready";
+      if (this.state.busy && busy === false && this.state.mood !== "failed") news.note = "Your answer is ready";
       if (typeof note === "string") news.note = note.slice(0, 60);
     }
     this.change(news);

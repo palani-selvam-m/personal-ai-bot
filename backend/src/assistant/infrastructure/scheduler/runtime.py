@@ -37,6 +37,8 @@ from assistant.infrastructure.scheduler.workflows import FollowJob, RunSchedule
 QUEUE = "assistant"
 RETRY = 60  # seconds
 UI_ABOVE = 1000  # the port of Temporal's own page, counted from the server's
+UI_PATH = "/api/temporal"  # where routes/temporal.py shows it
+IDENTITY = "assistant"  # otherwise that page shows the name of this computer
 MISSED_BY = timedelta(hours=12)  # a run missed for longer than this is left out
 TEMPORAL_DAYS = {"sun": 0, "mon": 1, "tue": 2, "wed": 3, "thu": 4, "fri": 5, "sat": 6}
 log = logging.getLogger("assistant")
@@ -50,7 +52,7 @@ class Scheduler:
         self._task: asyncio.Task | None = None
         self._client: Client | None = None
         self.problem = "Follow-ups are still starting. Try again in a moment."
-        self._ui = ""  # the address of Temporal's own page, while it runs
+        self.ui = ""  # the address of Temporal's own page, while it runs. Never give it out
 
     def open(self) -> None:
         """Starts in the background, so that the app is usable at once and without it too."""
@@ -67,12 +69,11 @@ class Scheduler:
             raise DomainError(self.problem)
 
     def link(self, job: Job) -> str:
-        """Where Temporal's own page shows the job, or "". That page has no sign-in and can stop
-        anyone's job, so it runs on this computer only: give the link to nobody else."""
-        if not self._ui or job.status != "running":
+        """Where Temporal's own page shows the job, on our address, or ""."""
+        if not self.ui or job.status != "running":
             return ""
         kind = "schedules" if isinstance(job.details, Weekly) else "workflows"
-        return f"{self._ui}/namespaces/default/{kind}/{_id(job)}"
+        return f"{UI_PATH}/namespaces/default/{kind}/{_id(job)}"
 
     async def start(self, job: Job) -> None:
         self.require_ready()
@@ -151,7 +152,7 @@ class Scheduler:
                     await client.service_client.check_health()
         finally:
             self._client = None
-            self._ui = ""
+            self.ui = ""
             if server:
                 try:
                     await server.shutdown()
@@ -160,10 +161,10 @@ class Scheduler:
 
     async def _connect(self) -> tuple[Client, WorkflowEnvironment | None]:
         if self._settings.temporal_address:
-            return await Client.connect(self._settings.temporal_address), None
+            return await Client.connect(self._settings.temporal_address, identity=IDENTITY), None
         port = self._settings.temporal_port
         try:  # one left behind when the app was killed
-            return await Client.connect(f"127.0.0.1:{port}"), None
+            return await Client.connect(f"127.0.0.1:{port}", identity=IDENTITY), None
         except RuntimeError:
             pass
         folder = self._settings.data_dir / "temporal"
@@ -173,13 +174,17 @@ class Scheduler:
         with_ui = _is_free(ui_port)
         server = await WorkflowEnvironment.start_local(
             port=port,
+            identity=IDENTITY,
             ui=with_ui,
             ui_port=ui_port if with_ui else None,
             download_dest_dir=str(folder),
             dev_server_database_filename=str(folder / "temporal.db"),
             dev_server_log_level="error",
+            dev_server_extra_args=["--ui-public-path", UI_PATH, "--ui-disable-news-fetch"]
+            if with_ui
+            else [],
         )
-        self._ui = f"http://localhost:{ui_port}" if with_ui else ""
+        self.ui = f"http://127.0.0.1:{ui_port}" if with_ui else ""
         return server.client, server
 
     async def _resume(self) -> None:

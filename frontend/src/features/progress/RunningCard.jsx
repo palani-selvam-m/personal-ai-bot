@@ -134,7 +134,7 @@ export default function RunningCard({ job, onChange, onOpenChat }) {
         {job.unseen && <Button onClick={() => run(() => seen(job))}>Mark as read</Button>}
         {job.temporal && (
           <a className="button" href={job.temporal} target="_blank" rel="noreferrer"
-            title="Temporal's own page, only on this computer">
+            title="The timer behind it, on Temporal's own page. Only for looking.">
             View in Temporal ↗
           </a>
         )}

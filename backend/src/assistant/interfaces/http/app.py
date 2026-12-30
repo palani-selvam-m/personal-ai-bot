@@ -26,6 +26,7 @@ from assistant.interfaces.http.routes import (
     jobs,
     memories,
     requests,
+    temporal,
 )
 
 
@@ -41,6 +42,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         await container.scheduler.close()
         await container.orchestrator.close()
         await container.network.close()
+        await app.state.temporal.aclose()
         await container.postgres.close()
         await asyncio.to_thread(container.vault.close)
 
@@ -48,6 +50,7 @@ def create_app(container: Container | None = None) -> FastAPI:
     docs = {"openapi_url": None} if hosted else {}  # nobody outside needs the list of addresses
     app = FastAPI(title="TL Agent", lifespan=lifespan, **docs)
     app.state.container = container
+    app.state.temporal = temporal.client()
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[container.settings.frontend_origin],
@@ -76,6 +79,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         ask,
         requests,
         admin,
+        temporal,
     ):
         app.include_router(module.router, prefix="/api")
     if container.settings.onboarding_enabled:  # without sign-in there is nobody else to ask

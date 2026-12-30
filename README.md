@@ -212,8 +212,8 @@ Good to know:
 - Everything runs only while this computer and the app are on. It catches up at the next start; a
   weekly run missed by more than 12 hours is left out.
 - **In Progress** shows everything that is running, what it waits for, when it is checked next and its
-  result. You can stop it there. If you open the app on the computer that runs it, **View in
-  Temporal** opens the timer behind it (it shows only IDs and times).
+  result. You can stop it there. **View in Temporal** opens the timer behind it, only for
+  looking. Everyone who is signed in can see everyone's timers there, but only as IDs and times.
 - Results appear there and in the chat where you asked, with a browser notification
   while the page is open. You can stop a job there at any time.
 - Messages go only to one-to-one chats, at most 10 people, with 2 reminders, for 14 days. Reminders

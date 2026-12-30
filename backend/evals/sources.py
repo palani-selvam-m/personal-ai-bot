@@ -15,6 +15,7 @@ from typing import Any
 
 from langchain_core.tools import BaseTool, StructuredTool
 
+from assistant.application.use_cases.ask_people import Asked, PeopleQuestion, Said
 from assistant.domain.entities.memory import Memory, checked
 from assistant.domain.errors import DomainError
 from evals.data import ALLOWED_DOCTYPES, CHATS, MAILS, NOW, RECORDS, USER
@@ -704,6 +705,28 @@ class FakeMcp:
         if server in self._down:
             raise ConnectionError("connection refused")
         yield erp_tools() if server == "erp" else teams_tools()
+
+
+class FakePeople:
+    """In place of AskPeople: every person's assistant gives a fixed reply."""
+
+    def __init__(self, replies: dict[str, str]) -> None:
+        self._replies = replies
+        self.asked: list[PeopleQuestion] = []
+
+    async def available(self) -> bool:
+        return bool(self._replies)
+
+    async def __call__(self, questions: list[PeopleQuestion], tell: Callable) -> Asked:
+        self.asked += questions
+        return Asked(
+            [
+                Said(name, q.question, reply)
+                for q in questions
+                for name, reply in self._replies.items()
+                if any(name in wanted for wanted in q.names)
+            ]
+        )
 
 
 class FakeMemory:

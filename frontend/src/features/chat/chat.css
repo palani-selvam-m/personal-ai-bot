@@ -44,6 +44,8 @@
 .chip { display: inline-flex; align-items: center; gap: 0.3rem; background: var(--bg-subtle); border-radius: 99px;
   padding: 0.15rem 0.6rem; }
 .chip svg { width: 13px; height: 13px; }
+.asked { display: flex; gap: 0.5rem; margin: 0.7rem 0 0; font-size: 0.82rem; color: var(--text-secondary); overflow-wrap: anywhere; }
+.asked .line-icon { flex: none; width: 15px; height: 15px; margin-top: 0.15rem; }
 
 .sources > summary { display: inline-flex; align-items: center; gap: 0.4rem; list-style: none; padding: 0.3rem 0.75rem;
   border-radius: 99px; border: 1px solid var(--border-strong); background: var(--bg-elevated);
@@ -81,6 +83,7 @@
 .composer textarea { flex: 1; min-width: 0; resize: none; border: 0; background: none; padding: 0.4rem 0; font-size: 1rem;
   line-height: 1.5; max-height: 180px; }
 .composer textarea:focus { box-shadow: none; }
+.composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .composer button { min-height: 37px; }
 .composer .mic { border-color: transparent; background: none; color: var(--text-secondary); }
 .composer .mic:hover { background: var(--bg-subtle); }

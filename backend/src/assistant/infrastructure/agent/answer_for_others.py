@@ -22,7 +22,9 @@ from assistant.infrastructure.sources.mcp import McpSources
 QUESTION = """{asker}, a colleague, asks about the work of {owner}, whose assistant you are. The
 user in your instructions is {owner}. Answer {asker} directly, about {owner} in the third person.
 Only answer the question, and leave out anything private or unrelated that you come across. Do not
-offer to do anything. If you cannot tell from your sources, say so.
+offer to do anything. If the question has several parts, answer each of them. If you cannot tell
+one from your sources, say so for that part. A record you may not read is no sign that there is
+none: say that you cannot see it.
 
 The question: {question}"""
 

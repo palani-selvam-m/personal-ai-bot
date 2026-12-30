@@ -121,6 +121,9 @@ class RequestStore(Protocol):
 
     async def save_draft(self, request_id: str, draft: str, note: str) -> bool: ...
 
+    async def redraft(self, owner: str, request_id: str) -> BotRequest | None:
+        """Drops the draft for a new one. None unless it waits for this owner, not yet drafting."""
+
     async def decide(self, owner: str, request_id: str, status: Status, answer: str) -> bool:
         """True once, and only for the owner of a request that still waits."""
 

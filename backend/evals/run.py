@@ -21,7 +21,7 @@ from assistant.infrastructure.agent.graph import LangGraphAgent
 from assistant.infrastructure.agent.summarise import SummariseReplies
 from assistant.infrastructure.models.jev import JevRouter
 from evals.cases import CASES, Case
-from evals.sources import FakeGmail, FakeMcp, FakeMemory
+from evals.sources import FakeGmail, FakeMcp, FakeMemory, FakePeople
 
 REPORTS = Path(__file__).parents[1] / "exports" / "evals"  # git-ignored
 ALLOWED = (True, True, True)  # to teach, to act and to follow up, like the local user
@@ -30,7 +30,10 @@ ALLOWED = (True, True, True)  # to teach, to act and to follow up, like the loca
 async def run_case(case: Case, settings: Settings, slots: asyncio.Semaphore) -> dict:
     memory = FakeMemory(case.memories)
     sources = FakeGmail(), FakeMcp(case.down), JevRouter("", "")
-    agent = LangGraphAgent(settings, *sources, memory, user_id=memory.USER)
+    people = FakePeople(case.people)
+    agent = LangGraphAgent(
+        settings, *sources, memory, ask_people=people, user_id=memory.USER
+    )
     async with slots:
         started = time.perf_counter()
         with get_usage_metadata_callback() as usage:
@@ -42,12 +45,14 @@ async def run_case(case: Case, settings: Settings, slots: asyncio.Semaphore) -> 
                 if case.replies:
                     answer = Answer(await SummariseReplies(settings)(case.replies))
                 else:
-                    answer = await agent.ask(case.question, history, *ALLOWED)
+                    answer = await agent.ask(case.question, history, *ALLOWED, bool(case.people))
                 known = await memory.all()
                 failed = [label for label, check in case.checks if not check(answer)]
                 failed += [label for label, check in case.remembers if not check(known)]
+                failed += [label for label, check in case.asks if not check(people.asked)]
                 result = {
                     "failed": failed,
+                    "asked": [asdict(q) for q in people.asked],
                     "said": [m.content for m in history],
                     "remembers": [asdict(m) for m in known],
                     "playbook": answer.playbook,

@@ -18,7 +18,7 @@ from assistant.application.ports.requests import (
     RequestStore,
     Responder,
 )
-from assistant.domain.errors import DomainError
+from assistant.domain.errors import Busy, DomainError
 from assistant.domain.policies.access import (
     ANSWER_TIME,
     LABELS,
@@ -158,6 +158,13 @@ class Orchestrator:
 
     # Drafts
 
+    async def redraft(self, owner: str, request_id: str) -> None:
+        """The owner's click on Try again. The question stays theirs to answer meanwhile."""
+        request = await self._store.redraft(owner, request_id)
+        if not request:
+            raise DomainError("That question is not waiting for a new draft.")
+        self._start_draft(request)
+
     async def resume(self) -> None:
         """Prepares the drafts that were being written when the app stopped."""
         if self._store.configured:
@@ -179,14 +186,20 @@ class Orchestrator:
 
     async def _draft(self, request: BotRequest) -> None:
         """Only for the owner's eyes. Without one they can still write the answer themselves."""
+        draft, note = "", ""
         try:
             answer = await self._answer(
                 request.requester, request.owner, request.question, request.topics
             )
             draft, note = answer.text, " ".join(answer.warnings)
-        except Exception as error:
+        except Exception as error:  # never repeated by itself: every attempt costs tokens
             log.warning("No draft: %s", type(error).__name__)
-            draft, note = "", "No draft could be prepared. You can write the answer yourself."
+            why = (
+                "Your assistant's AI is away or at its limit, so there is no draft yet."
+                if isinstance(error, Busy)
+                else "No draft could be prepared."
+            )
+            note = f"{why} Try again, or write the answer yourself."
         try:
             await self._store.save_draft(request.id, draft, note)
         except DomainError as error:
@@ -224,13 +237,7 @@ class Orchestrator:
         people = await self._store.people([requester, owner])
         asker, name = (_name(people.get(person)) for person in (requester, owner))
         async with asyncio.timeout(ANSWER_TIME.total_seconds()):
-            try:
-                return await self._responder.answer(owner, asker, name, question, sources)
-            except (DomainError, TimeoutError):
-                raise
-            except Exception as error:  # most likely a source that could not be reached
-                log.info("Asking a bot once more: %s", type(error).__name__)
-                return await self._responder.answer(owner, asker, name, question, sources)
+            return await self._responder.answer(owner, asker, name, question, sources)
 
     async def _outcomes(self, requester: str, owner: str) -> dict[RequestType, Outcome]:
         if requester == owner:

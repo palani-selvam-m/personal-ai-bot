@@ -11,6 +11,7 @@ import {
   GmailLogo,
   OutlookLogo,
   RecordsIcon,
+  ReplyIcon,
   RetryIcon,
   TeamsLogo,
   ThumbDownIcon,
@@ -62,6 +63,7 @@ function Action({ label, onClick, disabled, pressed, children }) {
 
 // The list is built by the backend from the records the tools returned.
 function Sources({ sources }) {
+  if (!sources.length) return null;
   return (
     <details className="sources">
       <summary>
@@ -90,6 +92,18 @@ function Sources({ sources }) {
       </ul>
     </details>
   );
+}
+
+// Word for word what other people's assistants were asked, so that the user can check it.
+function Asked({ questions }) {
+  return questions.map((q, i) => (
+    <p key={i} className="asked">
+      <ReplyIcon />
+      <span>
+        <strong>{q.title}:</strong> {q.detail}
+      </span>
+    </p>
+  ));
 }
 
 // `children` are the cards that belong to this answer: what was learned, suggested or prepared.
@@ -121,6 +135,8 @@ export default function Message({ message: m, busy, onEdit, onAgain, onRate, nam
     );
   }
 
+  const asked = (m.sources || []).filter((s) => s.kind === "colleague");
+  const records = (m.sources || []).filter((s) => s.kind !== "colleague");
   const unfinished = m.failed || m.stopped; // never saved, so it can be replaced
   return (
     <div className="turn bot">
@@ -137,7 +153,8 @@ export default function Message({ message: m, busy, onEdit, onAgain, onRate, nam
         )}
         {m.stopped && <p className="stopped">You stopped this answer.</p>}
         {children}
-        {m.sources?.length > 0 && <Sources sources={m.sources} />}
+        <Asked questions={asked} />
+        <Sources sources={records} />
         {m.tools?.length > 0 && (
           <div className="chips">
             <span>Checked</span>

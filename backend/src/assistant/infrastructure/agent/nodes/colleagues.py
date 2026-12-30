@@ -1,8 +1,10 @@
 from langgraph.config import get_stream_writer
 
 from assistant.application.use_cases.ask_people import AskPeople
-from assistant.domain.entities.answer import Progress
+from assistant.domain.entities.answer import Progress, Source
 from assistant.infrastructure.agent.state import AgentState
+
+COLLEAGUE = "colleague"
 
 
 class ColleaguesNode:
@@ -22,5 +24,10 @@ class ColleaguesNode:
                 {"specialist": s.who, "task": s.question, "text": s.text} for s in asked.said
             ],
             "jobs": asked.jobs,
+            "sources": [
+                Source(COLLEAGUE, f"Asked {s.who}'s assistant", s.question)
+                for s in asked.said
+                if s.reached
+            ],
             "warnings": asked.warnings,
         }

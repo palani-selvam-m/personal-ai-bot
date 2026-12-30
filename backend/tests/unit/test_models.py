@@ -2,9 +2,11 @@
 
 import asyncio
 
+import openai
 import pytest
 from langchain_core.tools import StructuredTool
 from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_google_genai import chat_models as google
 from langchain_google_genai.chat_models import (
     ChatGoogleGenerativeAIError,
     GoogleRateLimitError,
@@ -14,7 +16,14 @@ from langchain_openai import ChatOpenAI
 from assistant.config import Settings
 from assistant.domain.errors import DomainError
 from assistant.infrastructure.agent.nodes import supervise
-from assistant.infrastructure.models.chat import chat_model, embed, missing_key, problem
+from assistant.infrastructure.models.chat import (
+    MODEL_ERRORS,
+    UNAVAILABLE,
+    chat_model,
+    embed,
+    missing_key,
+    problem,
+)
 from tests.unit.test_agent_graph import ask  # noqa: F401  (a fixture)
 
 GEMINI = {"ai_provider": "gemini", "gemini_api_key": "test"}
@@ -76,3 +85,26 @@ def test_errors_say_what_to_do_and_no_details():
 def test_a_refusal_by_gemini_reaches_the_user_as_a_sentence(ask, error):  # noqa: F811
     with pytest.raises(DomainError, match="Gemini"):
         ask(error)
+
+
+def test_only_an_unavailable_model_counts_as_busy():
+    """What comes from the request itself, such as its length, must not be tried again."""
+    away = (
+        GoogleRateLimitError,
+        google.GoogleConnectionError,
+        google.GoogleTimeoutError,
+        google.GoogleAPIError,
+        openai.RateLimitError,
+        openai.APITimeoutError,
+        openai.InternalServerError,
+    )
+    lasting = (
+        google.GoogleContextOverflowError,
+        google.GoogleInteractionsContextOverflowError,
+        google.GoogleInvalidRequestError,
+        google.GoogleAuthenticationError,
+        openai.BadRequestError,
+        openai.AuthenticationError,
+    )
+    assert all(issubclass(e, UNAVAILABLE) and issubclass(e, MODEL_ERRORS) for e in away)
+    assert all(issubclass(e, MODEL_ERRORS) and not issubclass(e, UNAVAILABLE) for e in lasting)

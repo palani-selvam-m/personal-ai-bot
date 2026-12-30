@@ -49,6 +49,11 @@ class Settings(BaseSettings):
     # Without it: the key in data/secret.key.
     encryption_key: str = ""
 
+    # Langfuse, for charts of the AI calls: only names, times, tokens and cost are sent. Optional.
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+    langfuse_base_url: str = "https://cloud.langfuse.com"  # the EU region
+
     # Follow-ups. Without an address, a small Temporal server is started inside the app.
     timezone: str = "Asia/Kolkata"
     temporal_address: str = ""

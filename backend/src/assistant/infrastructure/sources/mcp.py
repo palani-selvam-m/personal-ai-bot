@@ -11,7 +11,9 @@ from langchain_mcp_adapters.client import MultiServerMCPClient
 from langchain_mcp_adapters.tools import load_mcp_tools
 from mcp import ClientSession
 
+from assistant.application import tracing
 from assistant.config import Settings
+from assistant.infrastructure.observability.langchain import CALLS
 from assistant.infrastructure.security.connection_config import ConnectionConfig
 from assistant.infrastructure.security.token_store import TokenStore
 from assistant.infrastructure.sources.erp_oauth import ErpOAuth
@@ -204,7 +206,9 @@ class McpSources:
         self._connections.add(connection)  # the event loop alone would not keep it alive
         connection.add_done_callback(self._connections.discard)
         try:
-            yield await ready
+            with tracing.step("connection", server):
+                tools = await ready
+            yield tools
         finally:
             finished.set()
 
@@ -220,6 +224,7 @@ class McpSources:
                 tools = [t for t in await load_mcp_tools(session) if wanted(t)]
                 for item in tools:
                     item.handle_tool_error = True
+                    item.callbacks = [CALLS]  # also for those that are used without the agent
                 if not ready.done():
                     ready.set_result(tools)
                 await finished.wait()

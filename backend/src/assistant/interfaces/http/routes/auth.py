@@ -12,6 +12,7 @@ from assistant.interfaces.http.middleware.current_user import (
     SESSION_COOKIE,
     CurrentUser,
     may_edit_chart,
+    may_see_activity,
     start_session,
     tie_to_browser,
     visitor,
@@ -35,12 +36,13 @@ async def me(request: Request, response: Response) -> dict:
         "logins": [],
         "setup_done": False,
         "may_edit_chart": False,
+        "may_see_activity": False,
         "role": "",
         "company": container.settings.company_name,
         "desktop_app": False,
     }
     if not container.settings.onboarding_enabled:
-        return {**nobody, "step": "ready"}
+        return {**nobody, "step": "ready", "may_see_activity": container.traces.configured}
     who = await visitor(request)
     if who.login:
         return {**nobody, "step": "confirm", "email": who.login.email}
@@ -59,6 +61,8 @@ async def me(request: Request, response: Response) -> dict:
         "logins": await asyncio.to_thread(container.vault.logins, user.id),
         "setup_done": user.setup_done,
         "may_edit_chart": may_edit_chart(container.settings, user),
+        "may_see_activity": container.traces.configured
+        and may_see_activity(container.settings, user),
         "desktop_app": container.settings.installer.is_file(),
         "role": ROLES.get(await container.role_of(user.id), ""),
     }
@@ -96,6 +100,9 @@ def finish_setup(request: Request, user: CurrentUser) -> None:
 
 
 @router.post("/logout", status_code=204, dependencies=trusted)
-def logout(response: Response) -> None:
+def logout(request: Request, response: Response) -> None:
+    container = request.app.state.container
+    if user_id := container.sessions.user(request.cookies.get(SESSION_COOKIE, "")):
+        container.tracer.of(user_id).event("sign_out", "app")
     response.delete_cookie(SESSION_COOKIE)
     response.delete_cookie(LOGIN_COOKIE)

@@ -4,6 +4,7 @@ import asyncio
 import json
 import time
 
+from assistant.application.tracing import Tracer
 from assistant.domain.errors import DomainError
 from assistant.infrastructure.errors import explain
 from assistant.infrastructure.sources.mcp import McpSources
@@ -21,8 +22,9 @@ async def _call(session, name: str) -> dict:
 
 
 class TeamsAuth:
-    def __init__(self, mcp: McpSources) -> None:
+    def __init__(self, mcp: McpSources, tracer: Tracer | None = None) -> None:
         self._mcp = mcp
+        self._tracer = tracer or Tracer()
         self._task: asyncio.Task | None = None
         self.login = {"state": "idle", "url": "", "code": "", "detail": ""}
 
@@ -69,10 +71,13 @@ class TeamsAuth:
                 while time.monotonic() < deadline:
                     await asyncio.sleep(POLL_SECONDS)
                     if (await _call(session, "teams_status")).get("signedIn"):
+                        self._tracer.event("connect", "teams")
                         self.login = {"state": "connected", "url": "", "code": "", "detail": ""}
                         return
+                self._tracer.event("connect", "teams", TimeoutError())
                 self._fail("The code expired. Start again.")
         except Exception as error:
+            self._tracer.event("connect", "teams", error)
             self._fail(explain(error))
         finally:
             if not started.done():

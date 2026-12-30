@@ -3,6 +3,7 @@
 from collections.abc import Iterable
 from uuid import UUID
 
+from assistant.application import tracing
 from assistant.application.ports.requests import BotRequest, Exchange, Member, Profile, Status
 from assistant.domain.policies.access import (
     KEEP_ANSWER,
@@ -15,7 +16,8 @@ from assistant.infrastructure.persistence.postgres import Postgres
 from assistant.infrastructure.security.knowledge_keys import KnowledgeKeys
 
 COLUMNS = (
-    "id, requester, owner, topics, question, status, draft, note, answer, created_at, expires_at"
+    "id, requester, owner, topics, question, status, draft, note, answer, created_at, "
+    "expires_at, trace"
 )
 WAITING = "('drafting', 'pending')"
 MAX_LOG = 30
@@ -107,8 +109,8 @@ class PostgresRequests:
     ) -> tuple[BotRequest, bool]:
         async with self._database.system_connection() as db:
             row = await db.fetchrow(
-                "insert into bot_requests (id, requester, owner, topics, question, expires_at) "
-                "values ($1, $2, $3, $4, $5, now() + $6::interval) "
+                "insert into bot_requests (id, requester, owner, topics, question, expires_at, "
+                "trace) values ($1, $2, $3, $4, $5, now() + $6::interval, $7) "
                 f"on conflict do nothing returning {COLUMNS}",
                 UUID(request_id),
                 requester,
@@ -116,6 +118,7 @@ class PostgresRequests:
                 [t.value for t in topics],
                 self._keys.of(owner).seal(question),
                 OWNER_TIME,
+                tracing.origin(),
             )
             if row:
                 return self._request(row), True

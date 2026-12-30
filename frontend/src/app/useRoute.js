@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-const PAGES = ["chat", "actions", "progress", "memory", "connections", "team"];
+const PAGES = ["chat", "actions", "progress", "memory", "connections", "team", "activity"];
 const OLD = { admin: "team" };
 
 function current() {

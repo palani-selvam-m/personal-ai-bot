@@ -8,6 +8,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta, tzinfo
 
+from assistant.application import tracing
 from assistant.application.ports.conversations import ConversationPort
 from assistant.application.ports.jobs import (
     ChatMessage,
@@ -81,6 +82,7 @@ class RunJobs:
         zone: tzinfo,
         ask_owner: Callable[[Job], Awaitable[Reply]] | None = None,
         withdraw: Callable[[Job], Awaitable[None]] | None = None,
+        tracer: tracing.Tracer | None = None,
     ) -> None:
         self._store = store
         self._messenger = messenger
@@ -91,14 +93,24 @@ class RunJobs:
         self._zone = zone
         self._ask_owner = ask_owner  # puts a question to another person, once
         self._withdraw = withdraw
+        self._tracer = tracer or tracing.Tracer()
 
     async def step(self, job_id: str, now: datetime) -> datetime | None:
         """Does what is due. Returns when to look again, or None if the job is over."""
         now = now.astimezone(self._zone)
         job = await self._load(job_id)
-        next_at = await self._step(job, now) if job else None
-        if next_at:
-            await self._store.checked(job_id, now, next_at)
+        if job is None:
+            return None
+        kind = type(job.details).__name__.lower()
+        with self._tracer.trace(
+            "follow_up", kind, cause=job.trace, conversation_id=job.conversation_id,
+            apart=True, quiet=True,
+        ) as running:  # fmt: skip
+            next_at = await self._step(job, now)
+            if next_at:
+                await self._store.checked(job_id, now, next_at)
+            else:
+                running.keep()  # it is over
         return next_at
 
     async def answered(self, is_it: Callable[[str], bool], now: datetime) -> None:
@@ -120,13 +132,20 @@ class RunJobs:
         job = await self._load(job_id)
         if job is None or not isinstance(job.details, Schedule):
             return
-        when = spoken_time(now.astimezone(self._zone))
+        with self._tracer.trace(
+            "weekly", "run", cause=job.trace, conversation_id=job.conversation_id, apart=True
+        ) as running:
+            await self._run_schedule(job, spoken_time(now.astimezone(self._zone)), running)
+
+    async def _run_schedule(self, job: Job, when: str, running: tracing.Running) -> None:
+        job_id = job.id
         try:
             # It may prepare approvals, which then wait for the user. It cannot start other jobs.
             answer = await self._ask(
                 job.details.question, [], job.conversation_id or None, can_act=True
             )
         except Exception as error:
+            running.fail(error)
             await self._store.ran(job_id, f"The run on {when} failed: {_text(error)}")
             return
         await self._store.ran(job_id, answer.text)
@@ -283,7 +302,8 @@ class RunJobs:
                 await self._store.settle_message(job.id, person, step, "failed", note)
                 continue
             try:
-                await chats.send(person.chat_id, text)
+                with tracing.step("message", "teams"):
+                    await chats.send(person.chat_id, text)
                 outcome = "sent", ""
             except Refused as error:
                 outcome = "failed", f"Teams refused: {error}"

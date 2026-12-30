@@ -9,6 +9,7 @@ from functools import partial
 from threading import Lock
 from zoneinfo import ZoneInfo
 
+from assistant.application import tracing
 from assistant.application.ports.actions import ActionStorePort
 from assistant.application.ports.conversations import ConversationPort
 from assistant.application.ports.jobs import JobStorePort
@@ -31,6 +32,8 @@ from assistant.infrastructure.agent.graph import LangGraphAgent
 from assistant.infrastructure.agent.summarise import SummariseReplies
 from assistant.infrastructure.models.chat import embed
 from assistant.infrastructure.models.jev import JevRouter
+from assistant.infrastructure.observability.langfuse import Langfuse
+from assistant.infrastructure.observability.writer import TraceWriter
 from assistant.infrastructure.org.erp_identity import ErpSignIn
 from assistant.infrastructure.org.profiles import Profiles
 from assistant.infrastructure.org.still_employed import StillEmployed
@@ -42,6 +45,7 @@ from assistant.infrastructure.persistence.memories import PostgresMemories
 from assistant.infrastructure.persistence.org_chart import PostgresOrgChart
 from assistant.infrastructure.persistence.postgres import Postgres
 from assistant.infrastructure.persistence.requests import PostgresRequests
+from assistant.infrastructure.persistence.traces import PostgresTraces
 from assistant.infrastructure.persistence.vault import APP, Vault, VaultTokenStore
 from assistant.infrastructure.scheduler.runtime import Scheduler
 from assistant.infrastructure.security.connection_config import (
@@ -120,6 +124,11 @@ class Container(Assistant):
     network: A2ANetwork
     orchestrator: Orchestrator
     feedback: FeedbackLog
+    # What everyone's use of the app looks like, for administrators.
+    traces: PostgresTraces
+    trace_writer: TraceWriter
+    langfuse: Langfuse
+    tracer: tracing.Tracer
     _workspaces: dict[str, Workspace] = field(default_factory=dict)
     _building: Lock = field(default_factory=Lock)
 
@@ -209,12 +218,13 @@ class Container(Assistant):
             outlook,
             ask_people,
             partial(self.role_of, user.id),
+            self.tracer,
         )
         return Workspace(
             identity=user,
             gmail=gmail,
             mcp=mcp,
-            teams=TeamsAuth(mcp),
+            teams=TeamsAuth(mcp, self.tracer.of(user.id)),
             erp_oauth=erp_oauth,
             config=config,
             outlook=outlook,
@@ -280,7 +290,9 @@ def build_assistant(
     outlook: Outlook | None = None,
     ask_people: AskPeople | None = None,
     role: Callable[[], Awaitable[str]] | None = None,
+    tracer: tracing.Tracer | None = None,
 ) -> Assistant:
+    tracer = (tracer or tracing.Tracer()).of(user_id)
     cipher = keys.of(user_id)
     memories = PostgresMemories(postgres, user_id, partial(embed, settings), cipher)
     conversations = PostgresConversations(postgres, user_id, cipher)
@@ -290,16 +302,20 @@ def build_assistant(
     agent = LangGraphAgent(
         settings, gmail, mcp, jev, memories, outlook, ask_people, user_id, role
     )
-    ask_agent = AskAgent(agent, conversations, actions, jobs)
+    ask_agent = AskAgent(agent, conversations, actions, jobs, tracer)
     return Assistant(
         memories=memories,
         conversations=conversations,
         actions=actions,
         jobs=jobs,
         ask_agent=ask_agent,
-        decide_actions=DecideActions(actions, ErpActionRunner(mcp)),
+        decide_actions=DecideActions(actions, ErpActionRunner(mcp), tracer),
         manage_jobs=ManageJobs(
-            jobs, scheduler, lambda: datetime.now(zone), ask_people and ask_people.withdraw
+            jobs,
+            scheduler,
+            lambda: datetime.now(zone),
+            ask_people and ask_people.withdraw,
+            tracer,
         ),
         run_jobs=RunJobs(
             jobs,
@@ -311,6 +327,7 @@ def build_assistant(
             zone,
             ask_people and ask_people.ask_owner,
             ask_people and ask_people.withdraw,
+            tracer,
         ),
     )
 
@@ -338,8 +355,12 @@ def build_container(settings: Settings | None = None) -> Container:
     # The scheduler finds each job's owner in the container, which is made after it.
     everyones = RunEveryonesJobs(registry, lambda owner: container.jobs_of(owner))
     scheduler = Scheduler(settings, registry, everyones)
+    traces = PostgresTraces(postgres)
+    langfuse = Langfuse(settings, store.key)
+    trace_writer = TraceWriter(traces, langfuse)
+    tracer = tracing.Tracer(trace_writer)
     assistant = build_assistant(
-        settings, postgres, scheduler, jev, keys, SINGLE_USER.id, gmail, mcp
+        settings, postgres, scheduler, jev, keys, SINGLE_USER.id, gmail, mcp, tracer=tracer
     )
     container = Container(
         settings=settings,
@@ -360,7 +381,7 @@ def build_container(settings: Settings | None = None) -> Container:
         gmail=gmail,
         erp_oauth=erp_oauth,
         mcp=mcp,
-        teams=TeamsAuth(mcp),
+        teams=TeamsAuth(mcp, tracer.of(SINGLE_USER.id)),
         request_store=request_store,
         feedback=FeedbackLog(settings.data_dir),
         org=org,
@@ -368,8 +389,16 @@ def build_container(settings: Settings | None = None) -> Container:
         passes=passes,
         network=A2ANetwork(passes),
         orchestrator=Orchestrator(
-            org, request_store, bots, lambda asker, request: container.tell_asker(asker, request)
+            org,
+            request_store,
+            bots,
+            lambda asker, request: container.tell_asker(asker, request),
+            tracer,
         ),
+        traces=traces,
+        trace_writer=trace_writer,
+        langfuse=langfuse,
+        tracer=tracer,
         **vars(assistant),
     )
     return container

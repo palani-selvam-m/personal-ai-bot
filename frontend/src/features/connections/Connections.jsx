@@ -152,6 +152,12 @@ export default function Connections({ me, connections, compact = false }) {
           {refresh}
         </div>
         {list}
+        {me.enabled && (
+          <p className="muted">
+            Sign-ins, connections and use of the assistant (times, tokens and cost) are recorded for the
+            administrators, without anything you ask or get back.
+          </p>
+        )}
       </div>
     </main>
   );

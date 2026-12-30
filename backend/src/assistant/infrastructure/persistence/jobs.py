@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import TypeAdapter
 
+from assistant.application import tracing
 from assistant.application.ports.jobs import ChatMessage
 from assistant.domain.entities.job import (
     Ask,
@@ -29,7 +30,7 @@ KINDS = {
 }
 COLUMNS = (
     "id, conversation_id, kind, title, details, status, progress, result, unseen, "
-    "created_at, decided_at, finished_at, checked_at, next_at"
+    "created_at, decided_at, finished_at, checked_at, next_at, trace"
 )
 
 
@@ -55,13 +56,14 @@ class PostgresJobs:
             return [
                 _job(
                     await db.fetchrow(
-                        "insert into jobs (user_id, conversation_id, kind, title, details) "
-                        f"values ($1, $2, $3, $4, $5) returning {COLUMNS}",
+                        "insert into jobs (user_id, conversation_id, kind, title, details, trace) "
+                        f"values ($1, $2, $3, $4, $5, $6) returning {COLUMNS}",
                         self._user_id,
                         UUID(conversation_id) if conversation_id else None,
                         kind_of(job.details),
                         self._cipher.seal(job.title),
                         self._written(job.details),
+                        tracing.origin(),
                     ),
                     self._cipher,
                 )

@@ -3,6 +3,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import datetime
 
+from assistant.application import tracing
 from assistant.application.ports.jobs import JobStorePort, SchedulerPort
 from assistant.domain.entities.job import Ask, Colleague, Job
 from assistant.domain.errors import DomainError
@@ -18,11 +19,13 @@ class ManageJobs:
         scheduler: SchedulerPort,
         now: Callable[[], datetime],
         withdraw: Callable[[Job], Awaitable[None]] | None = None,
+        tracer: tracing.Tracer | None = None,
     ) -> None:
         self._store = store
         self._scheduler = scheduler
         self._now = now
         self._withdraw = withdraw  # takes back a question that waits for another person
+        self._tracer = tracer or tracing.Tracer()
 
     async def confirm(self, job_id: str, chat_ids: list[str] | None = None) -> Job:
         """Starts it. `chat_ids` are the people still ticked, for a job that asks people."""
@@ -36,12 +39,15 @@ class ManageJobs:
         check(job.details, self._now())
         if len(await self._store.running()) >= MAX_RUNNING:
             raise DomainError(f"{MAX_RUNNING} follow-ups are already running. Cancel one first.")
-        if await self._store.claim(job):
-            try:
-                await self._scheduler.start(job)
-            except Exception as error:
-                await self._store.release(job_id)
-                raise DomainError(f"It could not be started. Nothing was done. {error}") from error
+        with self._tracer.trace("approval", "start follow-up", cause=job.trace):
+            if await self._store.claim(job):
+                try:
+                    await self._scheduler.start(job)
+                except Exception as error:
+                    await self._store.release(job_id)
+                    raise DomainError(
+                        f"It could not be started. Nothing was done. {error}"
+                    ) from error
         return await self._get(job_id)
 
     async def dismiss(self, job_id: str) -> Job:
@@ -53,6 +59,7 @@ class ManageJobs:
         job = await self._get(job_id)
         # From here on nothing more is sent, even if the scheduler cannot be told.
         if job.status == "running" and await self._store.close(job_id, "cancelled"):
+            self._tracer.event("approval", "stop follow-up", cause=job.trace)
             await self._scheduler.cancel(job)
             if isinstance(job.details, Colleague) and self._withdraw:
                 try:

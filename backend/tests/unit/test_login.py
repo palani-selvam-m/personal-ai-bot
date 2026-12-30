@@ -24,6 +24,7 @@ SIGNED_OUT = {
     "logins": [],
     "setup_done": False,
     "may_edit_chart": False,
+    "may_see_activity": False,
     "role": "",
     "company": "",
     "desktop_app": False,

@@ -1,5 +1,7 @@
 import httpx
 
+from assistant.application import tracing
+
 URL = "https://api.typesafe.ai/v1/systemone"
 THRESHOLD = 0.3  # low on purpose: a missed source is worse than an extra one
 
@@ -44,10 +46,12 @@ class JevRouter:
                 key: {"type": "noul", "instructions": text} for key, text in questions.items()
             },
         }
-        async with httpx.AsyncClient(transport=self._transport, timeout=10) as client:
-            response = await client.post(
-                URL, json=payload, headers={"Authorization": f"Bearer {self._api_key}"}
-            )
-            response.raise_for_status()
+        with tracing.step("ai", "decide") as made:
+            made.provider, made.model = "typesafe", self._model
+            async with httpx.AsyncClient(transport=self._transport, timeout=10) as client:
+                response = await client.post(
+                    URL, json=payload, headers={"Authorization": f"Bearer {self._api_key}"}
+                )
+                response.raise_for_status()
         answers = response.json()["answers"]
         return {key: float(answers[key]["noul"]) for key in questions}

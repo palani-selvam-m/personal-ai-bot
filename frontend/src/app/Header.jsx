@@ -8,6 +8,7 @@ const TITLES = {
   memory: ["Memory, Rules & Playbooks", "What your assistant keeps in mind"],
   connections: ["Connected Sources", "Accounts and what may be looked up"],
   team: ["Team Reporting Chart", "Who reports to whom"],
+  activity: ["Activity", "Steps, time, tokens and cost"],
 };
 
 function grounded(sources) {

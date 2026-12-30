@@ -21,6 +21,8 @@ dependencies = [
     "langchain-mcp-adapters",
     "asyncpg",
     "temporalio",
+    "opentelemetry-sdk",
+    "opentelemetry-exporter-otlp-proto-http",
     "tzdata",  # Windows has no time zones of its own
     "google-api-python-client",
     "google-auth-oauthlib",

@@ -319,6 +319,12 @@ export const ShrinkIcon = () => (
   </Line>
 );
 
+export const ActivityIcon = () => (
+  <Line>
+    <path d="M3 12h4l3-8 4 16 3-8h4" />
+  </Line>
+);
+
 export const MinusIcon = () => (
   <Line>
     <path d="M6 12h12" />

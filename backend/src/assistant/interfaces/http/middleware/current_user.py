@@ -76,4 +76,13 @@ def may_edit_chart(settings: Settings, user: Identity) -> bool:
     return not listed or "*" in listed or user.email in listed
 
 
+def may_see_activity(settings: Settings, user: Identity) -> bool:
+    """What everyone does is only for people named in ADMIN_EMAILS: "*" and empty name nobody.
+    With sign-in off there is one user, who runs the app."""
+    if not settings.onboarding_enabled:
+        return True
+    listed = {email.strip().lower() for email in settings.admin_emails.split(",")} - {"", "*"}
+    return user.email.lower() in listed
+
+
 CurrentUser = Annotated[Workspace, Depends(current_workspace)]

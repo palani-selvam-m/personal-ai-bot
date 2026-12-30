@@ -7,6 +7,7 @@ import uuid
 from dataclasses import replace
 from datetime import UTC, datetime
 
+from assistant.application import tracing
 from assistant.application.ports.requests import BotAnswer, BotRequest, Member, Profile
 from assistant.domain.policies.access import OWNER_TIME
 from assistant.domain.policies.team_chart import Chart, Place
@@ -103,6 +104,7 @@ class Store:
         made = BotRequest(
             request_id, requester, owner, topics, question, "drafting",
             created_at=now(), expires_at=now() + OWNER_TIME,
+            trace=tracing.origin(),
         )  # fmt: skip
         self.requests[request_id] = made
         return made, True

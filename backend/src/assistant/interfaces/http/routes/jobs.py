@@ -25,7 +25,9 @@ class Seen(BaseModel):
 
 
 def as_dict(job: Job) -> dict:
-    return {**asdict(job), "kind": type(job.details).__name__.lower()}
+    data = {**asdict(job), "kind": type(job.details).__name__.lower()}
+    del data["trace"]  # only for the Activity page
+    return data
 
 
 def _with_next_run(job: Job, now: datetime) -> Job:

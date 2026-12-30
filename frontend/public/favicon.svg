@@ -1,0 +1,18 @@
+<!-- The same face as RobotFace in src/shared/components/Robot.jsx, without the margin around it. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="4.5 4.5 55 55" fill="none">
+  <defs>
+    <linearGradient id="shell" gradientUnits="userSpaceOnUse" x1="10" y1="6" x2="54" y2="58">
+      <stop offset="0%" stop-color="#ff7847" />
+      <stop offset="52%" stop-color="#f23f29" />
+      <stop offset="100%" stop-color="#dc1e44" />
+    </linearGradient>
+  </defs>
+  <path d="M32 5 54 17.5v29L32 59 10 46.5v-29L32 5Z" fill="url(#shell)" />
+  <path d="M32 5 54 17.5l-22 12-22-12L32 5Z" fill="#ff8a5b" fill-opacity="0.35" />
+  <rect x="16" y="25" width="32" height="19" rx="7" fill="#121011" stroke="#ff9e7d" stroke-opacity="0.45" stroke-width="1.5" />
+  <circle cx="25" cy="33.5" r="2.7" fill="#ff7a45" />
+  <circle cx="25.8" cy="32.7" r="0.9" fill="#fff" />
+  <circle cx="39" cy="33.5" r="2.7" fill="#ff7a45" />
+  <circle cx="39.8" cy="32.7" r="0.9" fill="#fff" />
+  <path d="M29 38.2c1.500 1.500 4.500 1.500 6 0" stroke="#ff9e7d" stroke-width="1.8" stroke-linecap="round" />
+</svg>

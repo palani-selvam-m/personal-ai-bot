@@ -3,11 +3,14 @@
 import asyncio
 from dataclasses import replace
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 
 from assistant.application import tracing
+from assistant.application.patience import waiting
 from assistant.application.tracing import Tracer
+from assistant.application.use_cases import orchestrator
 from assistant.application.use_cases.manage_jobs import ManageJobs
 from assistant.application.use_cases.orchestrator import Orchestrator, request_id_of
 from assistant.application.use_cases.run_chain import RunChain
@@ -18,9 +21,9 @@ from assistant.domain.entities.timeline import shown
 from assistant.domain.errors import DomainError
 from assistant.domain.policies.access import MAX_WORKING, RequestType, Sharing
 from assistant.interfaces.http.routes.jobs import as_dict
-from tests.unit.company import ID, KARTHIK, KUMARESAN, MIA, PALANI, RAJ, Legs, now
+from tests.unit.company import DEV, ID, KARTHIK, KUMARESAN, MIA, PALANI, RAJ, Legs, now
 from tests.unit.test_activity import Sink
-from tests.unit.test_jobs import CHAT, START, ZONE, FakeJobs
+from tests.unit.test_jobs import CHAT, START, ZONE, FakeJobs, FakeScheduler
 from tests.unit.test_requests import ELI, ERP, MAIL, QUESTION, TEAMS, Company
 
 OFF = dict.fromkeys((ERP, TEAMS, MAIL), Sharing.OFF)
@@ -283,6 +286,157 @@ def test_an_uncertain_lead_gives_nothing_and_passes_all_of_it_on(firm):
         assert result.text == "eli@x.com says: fine.\n(From Eli Thomas's ERP.)"
         assert firm.bots.asked[1][2].startswith(f"Answer only this:\n- {QUESTION}")
         assert await firm.store.waiting(ID[KUMARESAN]) == []
+
+    asyncio.run(test())
+
+
+class Teams:
+    """A question to whole teams. The people are as `AskPeople` takes them from the chart."""
+
+    def __init__(self, firm, *about, asker=KARTHIK):
+        self.firm, self.about, self.asker = firm, [ID[p] for p in about], asker
+
+    async def look(self):
+        return await self.firm.chain.look(
+            ID[self.asker], "job", QUESTION, self.about, False, self.firm.time_at(3), team=True
+        )
+
+    async def passed(self):
+        await self.look()
+        await self.firm.settle()
+        return await self.look()
+
+
+def test_a_team_is_asked_whole_even_if_the_lead_knows_everything(firm):
+    async def test():
+        result = await Teams(firm, KUMARESAN, ELI, DEV).passed()
+        assert sorted(a[0] for a in firm.bots.asked) == sorted([KUMARESAN, ELI, DEV])  # once each
+        assert all(about == [] for _, about in firm.bots.about)  # each about their own work
+        assert all(own for _, own in firm.bots.reviewed)
+        assert all(q.startswith(QUESTION) and "own part" in q for _, _, q, _ in firm.bots.asked)
+        askers = {who: asker for who, asker, *_ in firm.bots.asked}
+        assert askers[KUMARESAN] == "Karthik V"
+        ((question, said),) = firm.bots.combined  # one report, by the lead's bot
+        assert question == QUESTION
+        assert {n for n, _ in said} == {"Kumaresan S", "Eli Thomas", "Dev Thomas"}
+        assert result.done and result.text == "SUMMARY of 3"
+        assert firm.store.requests == {}
+
+    asyncio.run(test())
+
+
+def test_all_teams_give_one_report_each_with_whose_it_is(firm):
+    async def test():
+        result = await Teams(firm, PALANI, MIA, RAJ, KUMARESAN, ELI, DEV).passed()
+        assert len(firm.bots.asked) == 6 and len(firm.bots.combined) == 2
+        assert result.text == (
+            "**Report of Palani M’s team**\n\nSUMMARY of 3\n\n"
+            "**Report of Kumaresan S’s team**\n\nSUMMARY of 3"
+        )
+
+    asyncio.run(test())
+
+
+def test_the_report_waits_for_a_lead_who_has_to_answer_themselves(firm):
+    async def test():
+        firm.bots.doubts = {KUMARESAN: ["the date"]}
+        teams = Teams(firm, KUMARESAN, ELI, DEV)
+        result = await teams.passed()
+        assert result.waiting_for == ["Kumaresan S"] and firm.bots.combined == []
+        assert "eli@x.com says" in result.text and "kumaresan@x.com" not in result.text
+        (request,) = await firm.store.waiting(ID[KUMARESAN])
+        assert (request.requester, request.origin) == (ID[KARTHIK], "")
+        await firm.settle()
+        firm.wire()  # a restart
+        await firm.answers(KUMARESAN, "On Friday.")
+        result = await teams.look()
+        assert result.done and result.text == "SUMMARY of 3" and len(firm.bots.combined) == 1
+        assert dict(firm.bots.combined[0][1])["Kumaresan S"].startswith("On Friday.")
+
+    asyncio.run(test())
+
+
+def test_whoever_of_a_team_gives_nothing_is_named_and_the_others_still_count(firm):
+    async def test():
+        firm.store.choices[ID[KUMARESAN]] = firm.store.choices[ID[ELI]] = OFF
+        result = await Teams(firm, KUMARESAN, ELI, DEV).passed()
+        assert result.done and result.text.startswith("dev@x.com says: fine.")
+        assert "- Kumaresan S: does not share this" in result.text
+        assert "- Eli Thomas: does not share this" in result.text
+
+    asyncio.run(test())
+
+
+def test_someone_only_in_between_is_not_asked_themselves(firm):
+    async def test():
+        boss = MIA  # becomes the one above Karthik
+        firm.org.put(boss, "ceo")
+        firm.org.put(KARTHIK, "pm", boss)
+        result = await Teams(firm, KUMARESAN, ELI, DEV, asker=boss).passed()
+        assert KARTHIK not in firm.bots.who and len(firm.bots.asked) == 3
+        assert result.done and result.text == "SUMMARY of 3"
+
+    asyncio.run(test())
+
+
+def test_what_a_lead_sees_of_a_question_to_their_team(firm):
+    async def test():
+        result = await Teams(firm, KUMARESAN, ELI, DEV).passed()
+        assert told(result.steps) == [
+            "you passed Kumaresan",
+            "Kumaresan looked task_status all", "Kumaresan returned Kumaresan",  # for the report
+            "Kumaresan passed Eli", "Eli looked task_status all", "Eli returned Kumaresan",
+            "Kumaresan passed Dev", "Dev looked task_status all", "Dev returned Kumaresan",
+            "Kumaresan summed you",
+        ]  # fmt: skip
+        assert [s.depth for s in result.steps] == [0, 1, 1, 1, 2, 2, 1, 2, 2, 1]
+        kept = [e for (who, _), e in firm.store.exchanges.items() if who == ID[KUMARESAN]]
+        (whole,) = [e for e in kept if e.note.startswith("Asked about")]
+        assert whole.note == "Asked about Eli Thomas, Dev Thomas."
+
+    asyncio.run(test())
+
+
+def test_waiting_for_a_turn_at_the_ai_is_not_being_slow(firm, monkeypatch):
+    """As it happened: four assistants shared the free plan, and all were stopped at 2 minutes."""
+
+    async def test():
+        monkeypatch.setattr(orchestrator, "ANSWER_TIME", timedelta(seconds=0.2))
+
+        async def turn():
+            with waiting():
+                await asyncio.sleep(0.4)
+
+        async def slow():
+            await asyncio.sleep(0.4)
+
+        firm.bots.fails = {ELI: [turn], KUMARESAN: [turn], DEV: [slow]}
+        result = await Teams(firm, KUMARESAN, ELI, DEV).passed()
+        assert result.waiting_for == ["Dev Thomas"]  # who really was too slow
+        assert "eli@x.com says" in result.text and "kumaresan@x.com says" in result.text
+
+    asyncio.run(test())
+
+
+def test_the_teams_are_told_one_after_the_other(firm):
+    async def test():
+        result = await Teams(firm, KUMARESAN, ELI, DEV, PALANI, MIA, RAJ).passed()
+        names = [s.name for s in result.steps if s.depth]
+        first = {"Kumaresan S", "Eli Thomas", "Dev Thomas"}
+        half = len(names) // 2
+        assert set(names[:half]) == first and not set(names[half:]) & first
+
+    asyncio.run(test())
+
+
+def test_the_page_cannot_skip_the_lead_of_a_team(firm, tmp_path):
+    async def test():
+        jobs = FakeJobs(SimpleNamespace(now=now))
+        people = [Target("Kumaresan S", ID[KUMARESAN], []), Target("Eli", ID[ELI], ["Kumaresan S"])]
+        way = Way(QUESTION, people, firm.time_at(3), team=True)
+        (job,) = await jobs.add([Job("Ask", way)], CHAT)
+        manage = ManageJobs(jobs, FakeScheduler(), now)
+        assert not (await manage.confirm(job.id, direct=True)).details.direct
 
     asyncio.run(test())
 

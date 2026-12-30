@@ -6,6 +6,9 @@ what was found, and nothing goes back before they press Send. On the way back no
 anything: only the bot right below the asker writes one summary. Every step is a row, so this goes
 on after a restart. Whether one bot may ask another is not decided here but at its door, by the
 orchestrator.
+
+A question to a whole team goes to everyone in it. The lead's step then answers nothing itself: it
+has one step below it for each member and, if they are meant too, one for the lead's own part.
 """
 
 import asyncio
@@ -29,7 +32,14 @@ from assistant.application.use_cases.orchestrator import request_id_of
 from assistant.domain.entities.leg import Leg
 from assistant.domain.entities.timeline import Step, timeline
 from assistant.domain.errors import DomainError, NotAllowed
-from assistant.domain.policies.access import LABELS, MAX_WORKING, RequestType, worded
+from assistant.domain.policies.access import (
+    LABELS,
+    MAX_WORKING,
+    RequestType,
+    for_each,
+    worded,
+)
+from assistant.domain.policies.team_chart import Chart
 
 MAX_ATTEMPTS = 2  # at one step, when the app stopped halfway: each costs tokens
 REASONS = {
@@ -66,6 +76,7 @@ class RunChain:
         tell_asker: Callable[[str, str], Awaitable[None]] | None = None,
         tracer: tracing.Tracer | None = None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        working: int = MAX_WORKING,
     ) -> None:
         self._org = org
         self._store = store
@@ -76,7 +87,7 @@ class RunChain:
         self._tracer = tracer or tracing.Tracer()
         self._now = now
         # Held only while a bot works, never while it waits for others: they need a place too.
-        self._places = asyncio.Semaphore(MAX_WORKING)
+        self._places = asyncio.Semaphore(working)
         self._running: dict[str, asyncio.Task] = {}
         self._again: set[str] = set()
         self._telling: set[asyncio.Task] = set()
@@ -93,6 +104,7 @@ class RunChain:
         until: datetime,
         wanted: str = "",
         notice: bool = False,
+        team: bool = False,
     ) -> Standing:
         """Sends the question on its way the first time, and then says how it stands."""
         root = request_id_of(asker, key)
@@ -101,7 +113,8 @@ class RunChain:
             if direct:
                 await self._check_direct(asker, about)
             first = Leg(root, root, "", asker, asker, question, until, about, direct,
-                        wanted=wanted, trace=tracing.origin(), notice=notice)  # fmt: skip
+                        wanted=wanted, trace=tracing.origin(), notice=notice,
+                        team=team)  # fmt: skip
             await self._legs.begin(first)
             tree = [first]
         if tree[0].open:
@@ -212,12 +225,15 @@ class RunChain:
 
     async def _pass(self, leg: Leg, children: list[Leg]) -> Leg:
         for child in children:
-            leg = await self._noted(leg, "passed", child.owner, text=child.wanted)
+            if child.owner != leg.owner:  # the lead's own part goes to nobody else
+                leg = await self._noted(leg, "passed", child.owner, text=child.wanted)
         return await self._save(replace(leg, status="passed"), children)
 
     async def _further(self, leg: Leg, wanted: str = "") -> list[Leg]:
         """The next steps towards the people it is about, by the chart as it is now."""
         chart = await self._org.chart()
+        if leg.team:
+            return self._to_all(leg, chart)
         through: dict[str, list[str]] = {}
         children = []
         for person in leg.about:
@@ -229,6 +245,26 @@ class RunChain:
             else:
                 through.setdefault(step.user_id, []).append(person)
         return children + [self._next(leg, s, people, wanted) for s, people in through.items()]
+
+    def _to_all(self, leg: Leg, chart: Chart) -> list[Leg]:
+        """One step for each person right below, and for the lead's own part if that is meant."""
+        steps: dict[str, list[str]] = {}
+        children = []
+        for person in leg.about:
+            if person == leg.owner:
+                own = self._next(leg, person, [])
+                # Whoever asked the lead asks for this too, or their bot would be asking itself.
+                own = replace(own, requester=leg.requester, question=for_each(leg.question))
+                children.append(own)
+            elif step := chart.first_step(leg.owner, person):
+                steps.setdefault(step.user_id, []).append(person)
+        for step, people in steps.items():
+            if people == [step]:
+                alone = self._next(leg, step, [])
+                children.append(replace(alone, question=for_each(leg.question)))
+            else:
+                children.append(replace(self._next(leg, step, people), team=True))
+        return children
 
     @staticmethod
     def _next(leg: Leg, owner: str, about: list[str], wanted: str = "") -> Leg:
@@ -250,6 +286,8 @@ class RunChain:
     async def _ask(self, leg: Leg) -> Leg:
         if not leg.trail:  # otherwise the app stopped halfway, and this is the second attempt
             leg = await self._noted(leg, "received", leg.requester)
+        if leg.team:  # costs no answer: everyone it is for has a step of their own
+            return await self._pass(leg, await self._further(leg))
         reply = await self._reply(leg)
         said = reply.state == "answered" and reply.text
         text = self._from(await self._name(leg.owner), reply) if said else ""
@@ -342,7 +380,8 @@ class RunChain:
         leg = await self._save(replace(leg, status=status))
         if leg.about and not leg.is_root:  # whoever passes something on can read what came back
             said = _said(leg, await self._legs.tree(leg.root))
-            names = ", ".join([await self._name(person) for person in leg.about])
+            others = [person for person in leg.about if person != leg.owner]
+            names = ", ".join([await self._name(person) for person in others])
             root = await self._legs.get(leg.root)
             await self._store.save_exchange(
                 leg.owner,
@@ -384,7 +423,7 @@ class RunChain:
         last = leg.trail[-1].kind if leg.trail else ""
         if leg.is_root or last == "sent":
             return leg
-        if any(line.kind == "passed" for line in leg.trail):
+        if leg.team or any(line.kind == "passed" for line in leg.trail):
             said = _said(leg, await self._legs.tree(leg.root))
             if not said:
                 return await self._noted(leg, "failed", note="Nobody could answer it.")
@@ -446,9 +485,13 @@ class RunChain:
             lines += await self._unanswered(tree)
             return Standing(True, "\n".join(lines), bool(said), steps=timeline(root, tree))
         parts = []
-        for top in [leg for leg in tree if leg.is_top]:
+        tops = [leg for leg in tree if leg.is_top]
+        for top in tops:
             below = _said(top, tree)
             if text := top.summary or await self._listed(below):
+                if root.team and len(tops) > 1:
+                    name = await self._name(top.owner)
+                    text = f"**{f'Report of {name}’s team' if top.team else name}**\n\n{text}"
                 parts.append(text)
         if missing := await self._unanswered(tree):
             parts.append("**No answer from**\n" + "\n".join(f"- {line}" for line in missing))

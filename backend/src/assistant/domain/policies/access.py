@@ -83,11 +83,13 @@ MAX_PEOPLE = 50  # for one message
 MAX_AT_ONCE = 10  # more than these need a click first: each of them can cost an answer
 MAX_FOUND = 5  # chosen by a model, when the user named nobody
 MAX_WORKING = 5  # bots at a time, for questions that are passed on
+MAX_WORKING_FREE = 2  # on the free AI plan, which more would only keep waiting
 MAX_WAITING = 10  # questions from one person that wait for the same owner
 MAX_TEXT = 4000
 MAX_TALK = 10  # messages of an owner to their assistant about one question: each costs an answer
 QUESTION_TIME = timedelta(minutes=5)  # for everyone asked together
 ANSWER_TIME = timedelta(minutes=2)  # for one person's bot
+MOST_TIME = timedelta(minutes=20)  # for either, with the wait for a turn at the AI
 OWNER_TIME = timedelta(days=3)  # to decide on a question that waits
 KEEP_EXCHANGE = timedelta(days=30)  # what was asked and said, for the owner to read, like chats
 KEEP_ANSWER = timedelta(days=7)  # for the asker's bot to pick it up
@@ -108,6 +110,19 @@ def worded(question: str, wanted: str) -> str:
         f"Answer only this:\n{wanted}\n\n"
         f"It is part of the following question. Do not answer the rest of it.\n{question}"
     )
+
+
+FOR_EACH = (
+    "\n\n(This went to everyone in a team. Only the own part of the person asked is wanted here: "
+    "the others are asked themselves.)"
+)
+
+
+def for_each(question: str) -> str:
+    """What one person of a team is asked. Without this, the work of the others would count as
+    missing from their answer."""
+    text = question + FOR_EACH
+    return text if len(text) <= MAX_TEXT else question
 
 
 def decide(relation: Relation | None, request: RequestType, sharing: Sharing | None) -> Outcome:

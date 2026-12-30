@@ -24,7 +24,7 @@ def tree():
     until = datetime.now(UTC) + timedelta(days=3)
     first = Leg(root, root, "", A, A, f"{SECRET}?", until, [B], trace="t" * 32)
     child = Leg(str(uuid4()), root, root, A, B, f"{SECRET}?", until, wanted=f"- {SECRET}",
-                notice=True)  # fmt: skip
+                notice=True, team=True)  # fmt: skip
     return first, child
 
 

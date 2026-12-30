@@ -69,6 +69,8 @@ class ColleaguesNode:
     async def _missing(self, item: PeopleQuestion, findings: list[Finding]) -> PeopleQuestion:
         """Only what the user's own sources left open, and what is meant for this person anyway.
         If they told nothing, or that cannot be judged, all of it."""
+        if item.team:  # what the user can see is no reason to leave out what each of them says
+            return item
         found = findings_text(findings)
         try:
             checked = await pass_on.review(self._settings, item.question, found, own=False)

@@ -40,6 +40,10 @@ const FOOTNOTES = {
 // Those between the user and the people asked, each once.
 export const between = (job) => [...new Set(job.details.people.flatMap((p) => p.through))].join(", ");
 
+// Everyone of a team question, under the person right below the asker.
+const teams = (people) =>
+  Object.entries(Object.groupBy(people, (p) => p.through[0] ?? p.person));
+
 export const when = (time) =>
   new Date(time).toLocaleString(undefined, {
     weekday: "short",
@@ -156,8 +160,11 @@ export function JobDetails({ job }) {
   if (job.kind === "chain")
     return (
       <dl>
-        <Field name="About">
-          {d.people.map((p) => (
+        <Field name={d.team ? "Who is asked" : "About"}>
+          {d.team && teams(d.people).map(([lead, people]) => (
+            <div key={lead}>{lead} <span className="muted">{people.filter((p) => p.person !== lead).map((p) => p.person).join(", ")}</span></div>
+          ))}
+          {!d.team && d.people.map((p) => (
             <span key={p.user_id}>{p.person} {p.through.length > 0 && <span className="muted">works for {p.through.at(-1)}</span>}</span>
           ))}
         </Field>
@@ -169,7 +176,7 @@ export function JobDetails({ job }) {
             {d.wanted.split("\n").map((part) => <div key={part}>{part.replace(/^- /, "")}</div>)}
           </Field>
         )}
-        {job.status !== "waiting" && (
+        {job.status !== "waiting" && !d.team && (
           <Field name="Asked">{d.direct || !between(job) ? "Directly" : `Through ${between(job)}`}</Field>
         )}
         <Field name="Give up">{when(d.deadline)}</Field>
@@ -204,9 +211,10 @@ function Card({ job, onChange, extra }) {
   const chosen = people.filter((p) => !unticked.has(p.chat_id));
   const chain = job.kind === "chain";
   const through = chain ? between(job) : ""; // nobody, if they are only many
+  const team = chain && job.details.team;
   const only = chain && job.details.people.length === 1 ? job.details.people[0].person : "";
   const confirmLabel =
-    { poll: "Start", chain: through ? `Ask through ${through}` : `Ask ${chain && job.details.people.length} people`, ask: `Confirm and send to ${chosen.length}`, colleague: `Ask ${job.details.person}` }[
+    { poll: "Start", chain: team ? job.title : through ? `Ask through ${through}` : `Ask ${chain && job.details.people.length} people`, ask: `Confirm and send to ${chosen.length}`, colleague: `Ask ${job.details.person}` }[
       job.kind
     ] ?? "Confirm";
 
@@ -242,7 +250,7 @@ function Card({ job, onChange, extra }) {
   return (
     <section className="approval job" aria-label={HEADINGS[job.kind]}>
       <header>
-        <strong className="caps">{chain && waiting ? "Choose who is asked" : HEADINGS[job.kind]}</strong>
+        <strong className="caps">{team && waiting ? "Ask the whole team" : chain && waiting ? "Choose who is asked" : HEADINGS[job.kind]}</strong>
         {waiting ? (
           <span className="badge attention">Not started yet</span>
         ) : (
@@ -276,7 +284,8 @@ function Card({ job, onChange, extra }) {
       {waiting && (
         <footer>
           <span className="muted">
-            {chain && (through
+            {team && "Each is asked for their own part. Their lead’s assistant then writes one report, and whoever has to answer in person gets a card."}
+            {chain && !team && (through
               ? `${through} can see the question and the answer. If you ask directly, they only learn that you did.`
               : "These are many people. Each of their assistants looks for an answer.")}
             {!chain && (FOOTNOTES[job.kind] ??
@@ -285,7 +294,7 @@ function Card({ job, onChange, extra }) {
           <Button disabled={busy} busy={busy === "dismiss"} onClick={() => decide("dismiss", {})}>
             Dismiss
           </Button>
-          {chain && job.details.people.every((p) => p.through.length > 0) && (
+          {chain && !team && job.details.people.every((p) => p.through.length > 0) && (
             <Button disabled={busy} busy={busy === "direct"} onClick={() => start({ direct: true })}>
               Ask {only || "them"} directly
             </Button>

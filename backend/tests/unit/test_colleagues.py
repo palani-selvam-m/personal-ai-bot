@@ -51,6 +51,9 @@ class PretendPeople:
         self.offered = available
         self.said, self.jobs, self.asked = said, list(jobs), []
 
+    async def leads(self):
+        return ["Kumaresan S"]
+
     async def available(self):
         return self.offered
 
@@ -745,3 +748,61 @@ def test_projects_come_from_the_erp_only_while_it_is_shared():
         assert set(store.bots) == {ID[ELI]}
 
     asyncio.run(test())
+
+
+@pytest.mark.parametrize(
+    ("whos", "written", "names", "team"),
+    [
+        (["them_and_their_team"], ["Kumaresan"], ["Kumaresan"], True),
+        (["only_them"], ["Kumaresan"], ["Kumaresan"], False),
+        (["whoever_knows"], [], [], False),
+        (["all_my_teams"], ["Kumaresan"], [], True),  # the user named nobody, the model did
+        (["all_my_teams"] * 2, ["Kumaresan"], [], True),  # one card for all, not one each
+    ],
+)
+def test_who_is_meant_goes_with_the_question_and_leads_are_known(
+    agent, whos, written, names, team
+):
+    questions = [{"questions": ["Working on?"], "names": written, "who": who} for who in whos]
+    asked = Plan(assignments=[], needs_followup=False, people=questions)
+    people = PretendPeople(ELI_SAID)
+    asyncio.run(agent(people, asked).ask("Kumaresans report", [], can_ask_people=True))
+    ((item,),) = people.asked
+    assert (item.names, item.team) == (names, team)
+    assert "nobody else does: Kumaresan S\n" in agent.supervisor.sent[0][0]["content"]
+
+
+@pytest.mark.parametrize(
+    ("message", "history", "names"),
+    [
+        ("I need a report from my teams", [], []),
+        ("Get me Kumarasan's report", [], ["Kumaresan"]),  # as good as written
+        ("Ask him for a report", [Message("assistant", "Kumaresan leads it.")], ["Kumaresan"]),
+    ],
+)
+def test_a_lead_the_user_never_named_is_not_the_only_one_asked(agent, message, history, names):
+    question = {"questions": ["Working on?"], "names": ["Kumaresan"], "who": "them_and_their_team"}
+    asked = Plan(assignments=[], needs_followup=False, people=[question])
+    people = PretendPeople(ELI_SAID)
+    asyncio.run(agent(people, asked).ask(message, history, can_ask_people=True))
+    ((item,),) = people.asked
+    assert (item.names, item.team) == (names, True)
+
+
+@pytest.mark.parametrize("specialists", [(), ("task",)])
+def test_a_team_gets_the_message_as_written_and_not_the_parts_of_one_person(agent, specialists):
+    """As it happened: later in a chat, all four were sent what was wanted from the first one."""
+    questions = ["What did Kumaresan work on?", "What is delayed for Kumaresan?"]
+    question = {"questions": questions, "names": [], "who": "all_my_teams"}
+    asked = plan(*specialists).model_copy(
+        update={"people": Plan(assignments=[], needs_followup=False, people=[question]).people}
+    )
+    people = PretendPeople(ELI_SAID)
+    history = [Message("user", "Hello"), Message("assistant", "Hi.")]
+    asyncio.run(agent(people, asked).ask("A report, please", history, can_ask_people=True))
+    assert people.asked == [[PeopleQuestion("A report, please", team=True)]]
+
+
+def test_the_model_always_has_to_say_whether_the_team_is_meant():
+    schema = plan_schema(["task"], can_ask_people=True).model_json_schema()
+    assert "who" in schema["$defs"]["PlannedAsking"]["required"]

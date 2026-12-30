@@ -31,7 +31,7 @@ ALLOWED = (True, True, True)  # to teach, to act and to follow up, like the loca
 async def run_case(case: Case, settings: Settings, slots: asyncio.Semaphore) -> dict:
     memory = FakeMemory(case.memories)
     sources = FakeGmail(), FakeMcp(case.down), JevRouter("", "")
-    people = FakePeople(case.people)
+    people = FakePeople(case.people, case.leads)
     agent = LangGraphAgent(
         settings, *sources, memory, ask_people=people, user_id=memory.USER,
         own=OwnMcp(FakeOwnData()),

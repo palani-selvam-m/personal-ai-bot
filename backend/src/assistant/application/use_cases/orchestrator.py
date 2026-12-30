@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4, uuid5
 
 from assistant.application import tracing
+from assistant.application.patience import patient
 from assistant.application.ports.requests import (
     BotAnswer,
     BotRequest,
@@ -34,6 +35,7 @@ from assistant.domain.policies.access import (
     MAX_TALK,
     MAX_TEXT,
     MAX_WAITING,
+    MOST_TIME,
     SOURCES,
     Outcome,
     RequestType,
@@ -475,7 +477,7 @@ class Orchestrator:
         connected = await self._responder.connected(request.owner)
         shared, _ = await self._shareable(request)
         asker, name = await self._names(request.origin or request.requester, request.owner)
-        async with asyncio.timeout(ANSWER_TIME.total_seconds()):
+        async with patient(ANSWER_TIME, MOST_TIME):
             told = await self._responder.talk(
                 request.owner,
                 asker,
@@ -583,7 +585,7 @@ class Orchestrator:
         if not sources:
             raise DomainError("No source is connected.")
         asker, name, *others = await self._names(requester, owner, *about)
-        async with asyncio.timeout(ANSWER_TIME.total_seconds()):
+        async with patient(ANSWER_TIME, MOST_TIME):
             answer = await self._responder.answer(owner, asker, name, question, sources, others)
         # Never named or counted: a source that it was not given.
         return replace(answer, looked=[s for s in answer.looked if s in sources])

@@ -102,6 +102,7 @@ class Chain:
     deadline: datetime
     direct: bool = False
     wanted: str = ""  # the parts that the asker's own sources left open. Empty: all of it
+    team: bool = False  # everyone of a team, each for themselves, with one report by each lead
 
 
 @dataclass(frozen=True)

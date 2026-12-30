@@ -26,6 +26,7 @@ from assistant.application.use_cases.run_jobs import RunEveryonesJobs, RunJobs
 from assistant.config import Settings
 from assistant.domain.entities.identity import SINGLE_USER, Identity
 from assistant.domain.errors import DomainError
+from assistant.domain.policies.access import MAX_WORKING, MAX_WORKING_FREE
 from assistant.infrastructure.a2a.client import A2ANetwork
 from assistant.infrastructure.a2a.passes import Passes
 from assistant.infrastructure.agent.answer_for_others import Bots
@@ -412,6 +413,7 @@ def build_container(settings: Settings | None = None) -> Container:
         bots,
         lambda asker, root: container.tell_asker(asker, root),
         tracer,
+        working=MAX_WORKING_FREE if settings.ai_provider == "gemini" else MAX_WORKING,
     )
     container = Container(
         settings=settings,

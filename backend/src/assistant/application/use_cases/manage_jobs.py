@@ -65,7 +65,8 @@ class ManageJobs:
         if isinstance(job.details, Notice):
             job = replace(job, details=_told(job.details, telling, direct))
         if isinstance(job.details, Chain):
-            job = replace(job, details=replace(job.details, direct=direct))
+            straight = direct and not job.details.team  # a team is asked through its lead
+            job = replace(job, details=replace(job.details, direct=straight))
         if isinstance(job.details, Poll) and timing:
             same = timing.cron == job.details.cron
             words = job.details.timing if same else ", ".join(timing.cron)

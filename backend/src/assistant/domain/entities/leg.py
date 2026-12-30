@@ -33,6 +33,7 @@ class Leg:
     trace: str = ""
     trail: list[Step] = field(default_factory=list)  # what this bot did with it
     notice: bool = False  # a message to confirm: no bot answers it, only its user
+    team: bool = False  # a lead's: asks all of `about`, the lead too if they are in it
 
     @property
     def open(self) -> bool:

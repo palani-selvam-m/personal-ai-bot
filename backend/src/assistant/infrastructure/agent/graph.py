@@ -185,6 +185,8 @@ class LangGraphAgent:
         state |= {"can_act": can_act, "can_follow_up": can_follow_up}
         ask_people = self._ask_people if can_ask_people else None
         state["can_ask_people"] = bool(ask_people and await ask_people.available())
+        if state["can_ask_people"]:
+            state["leads"] = await ask_people.leads()
         if mentions and state["can_ask_people"]:
             state["mentioned"] = await ask_people.mentioned(mentions)
         try:

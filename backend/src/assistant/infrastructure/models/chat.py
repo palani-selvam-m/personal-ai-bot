@@ -12,6 +12,7 @@ from langchain_google_genai.chat_models import GoogleGenerativeAIError, GoogleRa
 from openai import APIConnectionError, APIError, InternalServerError, RateLimitError
 
 from assistant.application import tracing
+from assistant.application.patience import waiting
 from assistant.config import Settings
 from assistant.infrastructure.models import openai
 
@@ -20,7 +21,8 @@ class Paced(InMemoryRateLimiter):
     async def aacquire(self, *, blocking: bool = True) -> bool:
         began = time.perf_counter()
         try:
-            return await super().aacquire(blocking=blocking)
+            with waiting():
+                return await super().aacquire(blocking=blocking)
         finally:
             tracing.waited(time.perf_counter() - began)
 

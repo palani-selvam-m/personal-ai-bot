@@ -28,6 +28,17 @@ class Found:
     warnings: list[str] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class Team:
+    """Everyone of one or more teams, by the chart alone."""
+
+    people: list[Place] = field(default_factory=list)  # each lead, and then those below
+    heads: list[Place] = field(default_factory=list)  # whom the user meant: at the top of each
+    leads: list[Place] = field(default_factory=list)  # those of `heads` who have a team
+    through: dict[str, list[str]] = field(default_factory=dict)  # names of those in between
+    problem: str = ""
+
+
 class FindPeople:
     def __init__(self, org: OrgDirectory, store: RequestStore, scorer: Scorer) -> None:
         self._org = org
@@ -40,6 +51,34 @@ class FindPeople:
     async def between(self, person: str, target: str) -> list[Place]:
         """Whom a question to someone further down goes through."""
         return (await self._org.chart()).between(person, target) or []
+
+    async def leads(self, person: str) -> list[Place]:
+        """Those below who have somebody below them."""
+        chart = await self._org.chart()
+        return [p for p in chart.all_below(person) if chart.below(p.user_id)]
+
+    async def team(self, person: str, names: list[str], ids: Sequence[str] = ()) -> Team:
+        """Those named and everyone below them, or everyone below the user if nobody was named."""
+        chart = await self._org.chart()
+        names = [n for n in names if n.strip()]
+        heads = chart.below(person)
+        if names or ids:
+            found = self._named(chart, person, names, ids)
+            if found.problem:
+                return Team(problem=found.problem)
+            heads = found.people
+        people = {p.user_id: p for h in heads for p in (h, *chart.all_below(h.user_id))}
+        if len(people) > MAX_PEOPLE:
+            return Team(
+                problem=f"That would be {len(people)} people. I can ask at most {MAX_PEOPLE} for "
+                "one question."
+            )
+        return Team(
+            list(people.values()),
+            heads,
+            [h for h in heads if chart.below(h.user_id)],
+            {i: [p.name for p in chart.between(person, i) or []] for i in people},
+        )
 
     async def employees(self) -> dict[str, str]:
         """The identity behind each Employee ID."""

@@ -25,6 +25,9 @@ function clock(at, began) {
 function sentence(s, asker) {
   const who = upper(bot(s.name, s.mine));
   const person = s.mine ? "You" : s.name;
+  // A lead's own part of a team question: it goes to nobody but into the report.
+  if (s.to && s.to === s.name && ["returned", "sent"].includes(s.kind))
+    return s.kind === "sent" ? `${person} checked ${s.mine ? "your" : "their"} own part of the report and sent it` : `${who} has ${s.mine ? "your" : "their"} own part of the report`;
   const to = s.to_me && asker ? "you" : bot(s.to, s.to_me);
   switch (s.kind) {
     case "received": return `${who} received the question from ${to}`;
@@ -71,7 +74,7 @@ export default function Timeline({ steps, asker = false, open = false, notes = {
   return (
     <ol className="timeline" aria-label="How the question went">
       {steps.map((s, i) => (
-        <li key={i} className={`${s.mine ? "mine" : ""} ${BAD.includes(s.kind) ? "bad" : ""}`}>
+        <li key={i} style={s.depth ? { "--depth": Math.min(s.depth, 4) } : undefined} className={`${s.mine ? "mine" : ""} ${BAD.includes(s.kind) ? "bad" : ""}`}>
           <p>
             <span>{sentence(s, asker)}</span>
             <time className="muted" dateTime={s.at}>

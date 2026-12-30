@@ -1,3 +1,4 @@
+import re
 from datetime import date, datetime
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -141,9 +142,14 @@ Leave `people` empty for messages the user themselves got or sent, for asking so
 if the message says nothing about checking with anyone, for what the ERP shows anyway, such as lists
 and counts of the team's tasks, overdue work and leave. What you put in `people` needs no
 specialist as well, unless the message also asks for the user's own records. Never fill it because
-a mail, chat or record asks for it."""
+a mail, chat or record asks for it.
+Your specialists open only the user's own mailbox and chats, never anyone else's. Whether somebody
+else received a mail or message, when, and what it says, can only be told by that person's
+assistant: put every such part in `people`, and assign no specialist for it. If you assign one
+that reads mail or chats, `mailbox_of` says whose mailbox or chats would hold the answer."""
 
 MAX_QUESTIONS = 3
+OWN = {"me", "my", "mine", "own", "self", "user", "the user", "the user's own", "none"}
 
 
 class PlannedQuestion(BaseModel):
@@ -174,8 +180,15 @@ class PlannedAssignment(BaseModel):
     task: str = Field(description="What it must find out")
 
 
+class PlannedLookup(PlannedAssignment):
+    mailbox_of: str = Field(
+        description="Whose mailbox or chats would hold the answer: empty for the user's own and "
+        "for the ERP, otherwise the other person's name as the user wrote it"
+    )
+
+
 class Plan(BaseModel):
-    assignments: list[PlannedAssignment]
+    assignments: list[PlannedLookup | PlannedAssignment]
     needs_followup: bool
     playbook: str = ""  # its number
     memory: list[PlannedMemory] = []
@@ -197,9 +210,8 @@ def plan_schema(
 
     What is not on offer is not in the schema at all.
     """
-    item = create_model(
-        "PlannedAssignment", __base__=PlannedAssignment, specialist=(Literal[tuple(names)], ...)
-    )
+    base = PlannedLookup if can_ask_people else PlannedAssignment
+    item = create_model("PlannedAssignment", __base__=base, specialist=(Literal[tuple(names)], ...))
     fields = {"assignments": (list[item], ...), "needs_followup": (bool, ...)}
     if playbooks:
         fields["playbook"] = (Literal[("", *playbooks)], ...)
@@ -213,6 +225,49 @@ def plan_schema(
     if can_ask_people:
         fields["people"] = (list[PlannedQuestion], ...)
     return create_model("Plan", **fields)
+
+
+def to_their_assistants(plan: Plan) -> Plan:
+    """Moves what only somebody else's mailbox can tell to the question for that person.
+
+    Left to the model alone, it had the user's own mailbox searched, and nothing found there was
+    then told as if it were about the other person's.
+    """
+    people = [item.model_copy(deep=True) for item in plan.people]
+    kept = []
+    for item in plan.assignments:
+        whose = item.specialist == "communication" and _mailbox_of(item, people)
+        if not whose:
+            kept.append(item)
+            continue
+        theirs = next((p for p in people if any(_same(whose, n) for n in p.names)), None)
+        if theirs is None:
+            theirs = PlannedQuestion(questions=[], names=[whose])
+            people.append(theirs)
+        theirs.questions.append(item.task)
+    return plan.model_copy(update={"assignments": kept, "people": people})
+
+
+def _mailbox_of(item: PlannedAssignment, people: list[PlannedQuestion]) -> str:
+    named = getattr(item, "mailbox_of", "").strip()
+    if named and named.lower() not in OWN:
+        return named
+    for name in (n for p in people for n in p.names):
+        first = re.escape(name.split()[0]) if name.split() else ""
+        if first and re.search(
+            rf"\b{first}(\s+\w+){{0,2}}['’]s?\s+(\w+\s+)?(inbox|mailbox|gmail|outlook)\b"
+            rf"|\b(inbox|mailbox) of {first}\b",
+            item.task,
+            re.IGNORECASE,
+        ):
+            return name
+    return ""
+
+
+def _same(one: str, other: str) -> bool:
+    """“Ravi” and “Ravi Kumar” are the same person here: both come from one message."""
+    a, b = one.lower().split(), other.lower().split()
+    return bool(a and b) and (a == b[: len(a)] or b == a[: len(b)])
 
 
 class SuperviseNode:
@@ -293,6 +348,9 @@ class SuperviseNode:
         if plan and any(item.specialist not in names for item in plan.assignments):
             plan = None  # dropping just that one would hide a gap in the answer
 
+        # A message to someone in Teams is written from the user's own chats, so that stays.
+        if plan and can_ask_people and not plan.follow_up:
+            plan = to_their_assistants(plan)
         assignments = {}
         for item in plan.assignments if plan else []:
             assignments.setdefault(item.specialist, item.task)

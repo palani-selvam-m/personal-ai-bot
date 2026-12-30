@@ -5,12 +5,13 @@ from uuid import UUID
 
 from assistant.domain.entities.leg import OPEN, Leg
 from assistant.infrastructure.persistence.postgres import Postgres
+from assistant.infrastructure.persistence.steps import read_steps, write_steps
 from assistant.infrastructure.security.knowledge_keys import KnowledgeKeys
 
 TEXTS = ("question", "wanted", "answer", "summary", "note")
 COLUMNS = (
     "id, root, parent, requester, owner, about, direct, question, wanted, answer, summary, note, "
-    "status, attempts, trace, expires_at"
+    "status, attempts, trace, expires_at, trail"
 )
 KEEP = "interval '7 days'"  # after the end, for an asker whose job never came for it
 
@@ -49,7 +50,7 @@ class PostgresLegs:
         async with self._database.system_connection() as db, db.transaction():
             done = await db.execute(
                 "update chain_legs set status = $2, answer = $3, summary = $4, note = $5, "
-                "attempts = $6 where id = $1 and status = any($7::text[])",
+                "attempts = $6, wanted = $8, trail = $9 where id = $1 and status = any($7::text[])",
                 UUID(leg.id),
                 leg.status,
                 seal(leg.answer),
@@ -57,6 +58,8 @@ class PostgresLegs:
                 seal(leg.note),
                 leg.attempts,
                 list(OPEN),
+                seal(leg.wanted),
+                seal(write_steps(leg.trail)),
             )
             if done.endswith(" 0"):
                 return False
@@ -95,4 +98,5 @@ class PostgresLegs:
         values |= {n: str(values[n]) for n in ("id", "root", "requester", "owner")}
         values |= {"parent": str(values["parent"] or ""), "about": [str(a) for a in row["about"]]}
         cipher = self._keys.of(values["owner"])
+        values["trail"] = read_steps(cipher.open(values["trail"]))
         return Leg(**values | {name: cipher.open(values[name]) for name in TEXTS})

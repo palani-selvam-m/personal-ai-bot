@@ -557,6 +557,20 @@ CASES = [
         asks=(asks("Ravi", "leave", "month|december", "updat", without=NO_NAME),),
     ),
     Case(
+        "another-persons-mail-goes-to-their-assistant",
+        "Has Ravi's Odoo account been created? Did Ravi get a welcome email from Odoo, when did it "
+        "come, and what does it say?",
+        (
+            says("Odoo"),
+            (
+                "did not search the user's own mail",
+                lambda a: not re.search(r"\b(gmail|outlook|teams)_", " ".join(a.tools_used)),
+            ),
+        ),
+        people={"Ravi": "Yes, Ravi's Odoo account was created. The welcome mail came on Sunday."},
+        asks=(asks("Ravi", "account", "mail", "when|come", "say", without=NO_NAME),),
+    ),
+    Case(
         "colleagues-do-not-read-about-each-other",
         "Check with Ravi's assistant how far the login page is and what blocks it, and with "
         "Meena's assistant why her hours were low last week.",

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { apiPost } from "../../shared/api/client.js";
 import Button from "../../shared/components/Button.jsx";
+import TimelineLink from "../requests/TimelineLink.jsx";
 import "../actions/approval.css";
 
 export const STATUS = {
@@ -78,17 +79,24 @@ export function JobDetails({ job }) {
         <Field name={d.only_at_end ? "Look once" : "Stop"}>{when(d.until)}</Field>
       </dl>
     );
-  if (job.kind === "colleague")
+  if (job.kind === "colleague") {
+    const lookIn = d.topics.filter((t) => t !== "question").map((t) => LOOK_IN[t] || t);
     return (
       <dl>
         <Field name="To">{d.person}</Field>
         <Field name="Question">
           <q>{d.question}</q>
         </Field>
-        <Field name="Look in">Their {d.topics.map((t) => LOOK_IN[t] || t).join(" and ")}</Field>
+        {d.wanted && (
+          <Field name="Still open">
+            {d.wanted.split("\n").map((part) => <span key={part}>{part.replace(/^- /, "")}</span>)}
+          </Field>
+        )}
+        {lookIn.length > 0 && <Field name="Look in">Their {lookIn.join(" and ")}</Field>}
         <Field name="Give up">{when(d.deadline)}</Field>
       </dl>
     );
+  }
   if (job.kind === "chain")
     return (
       <dl>
@@ -188,6 +196,7 @@ export default function JobCard({ job, onChange, extra }) {
         </div>
       )}
       <JobDetails job={job} />
+      <TimelineLink job={job} />
       {error && <p className="notice error">{error}</p>}
       {waiting && (
         <footer>

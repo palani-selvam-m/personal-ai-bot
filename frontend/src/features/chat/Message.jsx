@@ -19,6 +19,7 @@ import {
 } from "../../shared/components/Icons.jsx";
 import { RobotFace } from "../../shared/components/Robot.jsx";
 import Initials from "../../shared/components/Initials.jsx";
+import TimelineLink from "../requests/TimelineLink.jsx";
 
 const LOGOS = { gmail: GmailLogo, outlook: OutlookLogo, erp: ErpLogo, teams: TeamsLogo };
 
@@ -136,7 +137,8 @@ export default function Message({ message: m, busy, onEdit, onAgain, onRate, nam
   }
 
   const asked = (m.sources || []).filter((s) => s.kind === "colleague");
-  const records = (m.sources || []).filter((s) => s.kind !== "colleague");
+  const way = (m.sources || []).find((s) => s.kind === "timeline");
+  const records = (m.sources || []).filter((s) => !["colleague", "timeline"].includes(s.kind));
   const unfinished = m.failed || m.stopped; // never saved, so it can be replaced
   return (
     <div className="turn bot">
@@ -152,6 +154,7 @@ export default function Message({ message: m, busy, onEdit, onAgain, onRate, nam
           </Markdown>
         )}
         {m.stopped && <p className="stopped">You stopped this answer.</p>}
+        {way && <TimelineLink id={way.detail} />}
         {children}
         <Asked questions={asked} />
         <Sources sources={records} />

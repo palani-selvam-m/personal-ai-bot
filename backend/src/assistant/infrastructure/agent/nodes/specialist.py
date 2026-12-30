@@ -92,7 +92,9 @@ class SpecialistNode:
             tools, available, warnings = await self._open_tools(connections, sources)
             try:
                 found = await self._run(specialist, state, tools, available) if tools else {}
-                return {**found, "warnings": warnings}
+                unread = [s for s in sources if s not in available]
+                failed = [*unread, *found.get("failed", [])]
+                return {**found, "warnings": warnings, "failed": failed}
             except MODEL_ERRORS:
                 raise
             except GraphRecursionError:
@@ -102,7 +104,7 @@ class SpecialistNode:
                 )
             except Exception as error:
                 warnings.append(f"The {specialist.name} specialist could not finish: {error}")
-            return {"warnings": warnings}
+            return {"warnings": warnings, "failed": sources}
 
     async def _run(
         self,
@@ -168,6 +170,7 @@ class SpecialistNode:
             "suggested": suggested,
             "jobs": jobs,
             "sources": sources.collect(reply["messages"], getattr(self._mcp, "erp_url", "")),
+            "failed": sources.failed(reply["messages"]),
             "tools_used": preloaded
             + [
                 call["name"]

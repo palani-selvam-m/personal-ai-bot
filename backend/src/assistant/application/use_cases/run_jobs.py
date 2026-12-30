@@ -22,7 +22,7 @@ from assistant.application.ports.jobs import (
 )
 from assistant.application.ports.requests import Reply
 from assistant.application.use_cases.run_chain import Standing
-from assistant.domain.entities.answer import Answer
+from assistant.domain.entities.answer import Answer, Source
 from assistant.domain.entities.conversation import SavedMessage
 from assistant.domain.entities.job import (
     Ask,
@@ -232,6 +232,8 @@ class RunJobs:
                 return None
             await self._store.note(job.id, f"{spoken_time(now)}: problem. {_text(error)}")
             return now + CHECK_COLLEAGUE
+        if standing.steps != job.steps:
+            await self._store.show(job.id, standing.steps)
         if not standing.done:
             if now >= way.deadline + KEEP_TRYING:
                 await self._finish(job, "failed", standing.text or "Nobody answered in time.")
@@ -394,9 +396,10 @@ class RunJobs:
         if not job.conversation_id:
             return
         text = f"**Follow-up: {job.title}**\n\n{result}"
+        way = [Source("timeline", "Timeline", job.id)] if isinstance(job.details, Chain) else []
         try:
             await self._conversations.append(
-                job.conversation_id, [SavedMessage("assistant", text)]
+                job.conversation_id, [SavedMessage("assistant", text, sources=way)]
             )
         except DomainError as error:  # it is still shown under Follow-ups
             logging.getLogger("assistant").warning("A result is not in its chat: %s", error)

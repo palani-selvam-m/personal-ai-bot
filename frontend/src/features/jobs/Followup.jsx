@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { apiPost } from "../../shared/api/client.js";
 import Button from "../../shared/components/Button.jsx";
+import TimelineLink from "../requests/TimelineLink.jsx";
 import { HEADINGS, JobDetails, STATUS, when } from "./JobCard.jsx";
 
 const MESSAGE = {
@@ -67,6 +68,7 @@ export default function Followup({ job, onChange, onOpenChat }) {
       {job.unseen && result}
       {error && <p className="notice error">{error}</p>}
       <div className="end">
+        <TimelineLink job={job} />
         {job.unseen && <Button className="link" onClick={markRead}>Mark as read</Button>}
         {job.conversation_id && job.result && (
           <Button className="link brand" onClick={() => onOpenChat(job.conversation_id)}>

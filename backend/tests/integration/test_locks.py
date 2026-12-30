@@ -15,6 +15,7 @@ from assistant.domain.entities.conversation import SavedMessage
 from assistant.domain.entities.identity import LOCAL_USER, Employee, Login
 from assistant.domain.entities.job import Job, Person, Schedule
 from assistant.domain.entities.memory import Memory
+from assistant.domain.entities.timeline import Step
 from assistant.domain.errors import DomainError
 from assistant.domain.policies.access import RequestType
 from assistant.infrastructure.persistence.actions import PostgresActions
@@ -61,7 +62,12 @@ async def fill(database, name):
     await jobs.claim_message(job.id, Person("X", "19:x"), 0, f"{SECRET} message", NOW)
     await jobs.note(job.id, f"{SECRET} progress")
     await jobs.ran(job.id, f"{SECRET} result")
-    told = Exchange(str(uuid.uuid4()), ID["eli"], f"{SECRET}?", f"{SECRET}.", f"{SECRET} note")
+    way = [Step(NOW, "returned", ID["eli"], SECRET, text=f"{SECRET} step")]
+    await jobs.show(job.id, way)
+    assert (await jobs.get([job.id]))[0].steps == way
+    told = Exchange(
+        str(uuid.uuid4()), ID["eli"], f"{SECRET}?", f"{SECRET}.", f"{SECRET} note", steps=way
+    )
     await PostgresRequests(database, KEYS).save_exchange(ID[name], told)
     return {"memory": fact, "chat": chat, "action": action, "job": job}
 

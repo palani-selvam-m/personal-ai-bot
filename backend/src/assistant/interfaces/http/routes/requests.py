@@ -5,6 +5,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from assistant.application.ports.requests import Member
+from assistant.application.use_cases.orchestrator import left
+from assistant.domain.entities.timeline import shown
 from assistant.domain.policies.access import MAX_TEXT, SHARING_DEFAULTS, RequestType, Sharing
 from assistant.domain.policies.team_chart import ROLES, Chart
 from assistant.interfaces.http.middleware.access import require_trusted
@@ -30,6 +32,11 @@ class Choice(BaseModel):
 class Decision(BaseModel):
     send: bool
     text: str = Field(default="", max_length=2 * MAX_TEXT)
+
+
+class Message(BaseModel):
+    text: str = Field(max_length=MAX_TEXT)
+    draft: str = Field(default="", max_length=2 * MAX_TEXT)  # as the owner has it before them
 
 
 def _refresh_profile(request: Request, user: CurrentUser, now: bool = False) -> None:
@@ -99,6 +106,9 @@ async def overview(request: Request, user: CurrentUser) -> dict:
                 "status": r.status,
                 "draft": r.draft,
                 "note": r.note,
+                "wanted": r.wanted,
+                "talk": [{"by": line.by, "text": line.text} for line in r.talk],
+                "left": left(r),
                 "created_at": r.created_at,
                 "expires_at": r.expires_at,
             }
@@ -125,7 +135,12 @@ async def exchange(exchange_id: UUID, request: Request, user: CurrentUser) -> di
     found = await store.exchange(user.identity.id, str(exchange_id))
     if found is None:
         raise HTTPException(404, "This conversation is no longer kept.")
-    return {"question": found.question, "answer": found.answer, "note": found.note}
+    return {
+        "question": found.question,
+        "answer": found.answer,
+        "note": found.note,
+        "steps": shown(found.steps),
+    }
 
 
 @router.put("/sharing", status_code=204)
@@ -145,6 +160,14 @@ async def save_sharing(body: Choice, request: Request, user: CurrentUser) -> Non
 async def redraft(request_id: UUID, request: Request, user: CurrentUser) -> None:
     """Has my assistant prepare the draft again. Nothing is sent."""
     await request.app.state.container.orchestrator.redraft(user.identity.id, str(request_id))
+
+
+@router.post("/{request_id}/talk", status_code=204)
+async def talk(request_id: UUID, body: Message, request: Request, user: CurrentUser) -> None:
+    """Tells my assistant what I know about it, or where to look. Nothing is sent."""
+    await request.app.state.container.orchestrator.talk(
+        user.identity.id, str(request_id), body.text, body.draft
+    )
 
 
 @router.post("/{request_id}", status_code=204)

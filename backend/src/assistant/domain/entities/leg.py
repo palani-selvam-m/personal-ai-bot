@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
 
+from assistant.domain.entities.timeline import Step
+
 LegStatus = Literal[
     "new", "passed", "waiting", "done", "declined", "refused", "not_connected", "failed",
     "expired", "withdrawn",
@@ -29,6 +31,7 @@ class Leg:
     status: LegStatus = "new"
     attempts: int = 0
     trace: str = ""
+    trail: list[Step] = field(default_factory=list)  # what this bot did with it
 
     @property
     def open(self) -> bool:

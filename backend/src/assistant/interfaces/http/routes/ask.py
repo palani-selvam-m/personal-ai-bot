@@ -62,6 +62,7 @@ class Feedback(BaseModel):
 
 def as_dict(answer: Answer) -> dict:
     data = {**asdict(answer), "jobs": [jobs.as_dict(job) for job in answer.jobs]}
+    del data["failed"]  # the warnings say it to the user
     if not data["sources"]:
         del data["sources"]  # nothing was fetched, so there is nothing to list
     return data

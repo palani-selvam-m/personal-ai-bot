@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 
 from assistant.domain.entities.job import Job, Schedule
+from assistant.domain.entities.timeline import shown
 from assistant.domain.policies.jobs import MAX_IN_ANSWER, MAX_PEOPLE, next_run
 from assistant.interfaces.http.middleware.access import require_trusted
 from assistant.interfaces.http.middleware.current_user import CurrentUser
@@ -26,7 +27,7 @@ class Seen(BaseModel):
 
 
 def as_dict(job: Job) -> dict:
-    data = {**asdict(job), "kind": type(job.details).__name__.lower()}
+    data = {**asdict(job), "kind": type(job.details).__name__.lower(), "steps": shown(job.steps)}
     del data["trace"]  # only for the Monitoring & Metrics page
     return data
 

@@ -44,21 +44,26 @@ def card(bot_id: str, address: str) -> a2a.AgentCard:
     return made
 
 
-def question(text: str, key: str, topics: list[RequestType] | None = None) -> a2a.Message:
+def question(
+    text: str, key: str, topics: list[RequestType] | None = None, wanted: str = ""
+) -> a2a.Message:
     message = a2a.Message(message_id=key, role=a2a.ROLE_USER, parts=[a2a.Part(text=text)])
     if topics is not None:
         message.metadata.update({"ask_owner": [t.value for t in topics]})
+    if wanted:
+        message.metadata.update({"wanted": wanted})
     return message
 
 
-def read_question(message: a2a.Message) -> tuple[str, list[RequestType] | None]:
-    """The text, and what the owner is asked to decide on, if this is for them."""
+def read_question(message: a2a.Message) -> tuple[str, str, list[RequestType] | None]:
+    """The text, the parts of it that are wanted, and what the owner decides on, if it is theirs."""
     text = "\n".join(p.text for p in message.parts if p.text)
-    given = MessageToDict(message.metadata).get("ask_owner")
+    extra = MessageToDict(message.metadata)
+    wanted, given = str(extra.get("wanted") or ""), extra.get("ask_owner")
     if given is None:
-        return text, None
+        return text, wanted, None
     known = {t.value for t in RequestType}
-    return text, [RequestType(t) for t in given if t in known]
+    return text, wanted, [RequestType(t) for t in given if t in known]
 
 
 def as_task(reply: Reply, task_id: str) -> a2a.Task:
@@ -74,6 +79,8 @@ def as_task(reply: Reply, task_id: str) -> a2a.Task:
             "topics": [t.value for t in reply.topics],
             "can_ask": [t.value for t in reply.can_ask],
             "warnings": reply.warnings,
+            "open": reply.open,
+            "looked": [t.value for t in reply.looked],
         }
     )
     return task
@@ -88,4 +95,6 @@ def as_reply(task: a2a.Task) -> Reply:
         can_ask=[RequestType(t) for t in extra.get("can_ask", [])],
         warnings=[str(w) for w in extra.get("warnings", [])],
         request_id=task.id,
+        open=[str(part) for part in extra.get("open", [])],
+        looked=[RequestType(t) for t in extra.get("looked", [])],
     )

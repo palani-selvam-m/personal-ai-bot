@@ -8,7 +8,15 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 from assistant.application import tracing
-from assistant.application.ports.requests import BotAnswer, BotRequest, Member, Profile
+from assistant.application.ports.requests import (
+    BotAnswer,
+    BotRequest,
+    Checked,
+    Line,
+    Member,
+    Profile,
+    Told,
+)
 from assistant.domain.policies.access import OWNER_TIME
 from assistant.domain.policies.team_chart import Chart, Place
 
@@ -99,13 +107,15 @@ class Store:
     async def save_sharing(self, owner, request, choice):
         self.choices.setdefault(owner, {})[request] = choice
 
-    async def create(self, request_id, requester, owner, topics, question, leg=None, origin=""):
+    async def create(
+        self, request_id, requester, owner, topics, question, leg=None, origin="", wanted=""
+    ):
         if request_id in self.requests:
             return self.requests[request_id], False
         made = BotRequest(
             request_id, requester, owner, topics, question, "drafting",
             created_at=now(), expires_at=leg.expires_at if leg else now() + OWNER_TIME,
-            trace=tracing.origin(), leg=leg.id if leg else "", origin=origin,
+            trace=tracing.origin(), leg=leg.id if leg else "", origin=origin, wanted=wanted,
         )  # fmt: skip
         self.requests[request_id] = made
         return made, True
@@ -127,8 +137,18 @@ class Store:
         self.requests[request_id] = replace(found, **values)
         return True
 
-    async def save_draft(self, request_id, draft, note):
-        return self.change(request_id, ("drafting",), status="pending", draft=draft, note=note)
+    async def save_draft(self, request_id, draft, note, say=""):
+        found = self.requests.get(request_id)
+        talk = [*found.talk, *([Line("assistant", say)] if say else [])] if found else []
+        return self.change(
+            request_id, ("drafting",), status="pending", draft=draft, note=note, talk=talk
+        )
+
+    async def tell(self, owner, request_id, talk, draft):
+        found = self.requests.get(request_id)
+        values = {"status": "drafting", "talk": talk, "draft": draft, "note": ""}
+        if found and found.owner == owner and self.change(request_id, ("pending",), **values):
+            return self.requests[request_id]
 
     async def redraft(self, owner, request_id):
         found = self.requests.get(request_id)
@@ -143,7 +163,7 @@ class Store:
             return False
         return self.change(
             request_id, ("drafting", "pending"),
-            status=status, answer=answer, question="", draft="", note="",
+            status=status, answer=answer, question="", draft="", note="", wanted="", talk=[],
         )  # fmt: skip
 
     async def withdraw(self, requester, request_id):
@@ -152,11 +172,16 @@ class Store:
             waits = found.status in ("drafting", "pending")
             status = "withdrawn" if waits else found.status
             self.change(
-                request_id, (found.status,), status=status, question="", draft="", answer=""
+                request_id, (found.status,), status=status, question="", draft="", answer="",
+                wanted="", talk=[],
             )
 
     async def save_exchange(self, owner, exchange):
         self.exchanges[owner, exchange.id] = exchange
+
+    async def save_steps(self, owner, exchange_ids, steps):
+        for key in ((owner, i) for i in exchange_ids if (owner, i) in self.exchanges):
+            self.exchanges[key] = replace(self.exchanges[key], steps=steps)
 
     async def exchange(self, owner, exchange_id):
         return self.exchanges.get((owner, exchange_id))
@@ -209,6 +234,9 @@ class PretendBots:
         self.asked, self.fails, self.about = [], {}, []
         self.checked, self.combined, self.no_summary = [], [], False
         self.gaps = {}  # whose answer leaves what open
+        self.empty = set()  # who only says what they cannot see
+        self.looked = {}  # who opened only some of what they may
+        self.failed, self.broken, self.told, self.reviewed = {}, {}, [], []
 
     async def connected(self, owner):
         return self.sources[EMAIL[owner]]
@@ -216,12 +244,27 @@ class PretendBots:
     async def useful(self, question, topics):
         return topics
 
-    async def missing(self, question, answer):
+    async def review(self, question, answer, own):
+        who = answer.split(" says")[0]
         self.checked.append((question, answer))
-        found = self.gaps.get(answer.split(" says")[0], "")
+        self.reviewed.append((who, own))
+        found = self.gaps.get(who, "")
         if isinstance(found, Exception):
             raise found
-        return found
+        return Checked([p.removeprefix("- ") for p in found.splitlines()], who not in self.empty)
+
+    async def problems(self, owner, sources):
+        return self.broken.get(EMAIL[owner], [])
+
+    async def talk(self, owner, asker, name, question, talk, draft, sources):
+        self.told.append((EMAIL[owner], asker, question, [t.text for t in talk], draft, sources))
+        if failures := self.fails.get(EMAIL[owner]):
+            problem = failures.pop(0)
+            if callable(problem):
+                await problem()
+            elif problem:
+                raise problem
+        return Told("Noted. Anything else?", f"{draft} {talk[-1].text}".strip())
 
     async def combine(self, question, said):
         self.combined.append((question, said))
@@ -239,7 +282,8 @@ class PretendBots:
                 await problem()
             elif problem:
                 raise problem
-        return BotAnswer(f"{owner} says: fine.")
+        looked = self.looked.get(owner, sorted(sources))
+        return BotAnswer(f"{owner} says: fine.", failed=self.failed.get(owner, []), looked=looked)
 
     @property
     def who(self):

@@ -1,11 +1,21 @@
 """Bots, sharing choices, questions that wait for their owner, and the log."""
 
+import json
 from collections.abc import Iterable
+from dataclasses import asdict
 from uuid import UUID
 
 from assistant.application import tracing
-from assistant.application.ports.requests import BotRequest, Exchange, Member, Profile, Status
+from assistant.application.ports.requests import (
+    BotRequest,
+    Exchange,
+    Line,
+    Member,
+    Profile,
+    Status,
+)
 from assistant.domain.entities.leg import Leg
+from assistant.domain.entities.timeline import Step
 from assistant.domain.policies.access import (
     KEEP_ANSWER,
     KEEP_EXCHANGE,
@@ -14,12 +24,14 @@ from assistant.domain.policies.access import (
     Sharing,
 )
 from assistant.infrastructure.persistence.postgres import Postgres
+from assistant.infrastructure.persistence.steps import read_steps, write_steps
 from assistant.infrastructure.security.knowledge_keys import KnowledgeKeys
 
 COLUMNS = (
     "id, requester, owner, topics, question, status, draft, note, answer, created_at, "
-    "expires_at, trace, leg, origin"
+    "expires_at, trace, leg, origin, wanted, talk"
 )
+TEXTS = ("question", "draft", "note", "answer", "wanted", "talk")
 WAITING = "('drafting', 'pending')"
 MAX_LOG = 30
 
@@ -114,12 +126,13 @@ class PostgresRequests:
         question: str,
         leg: Leg | None = None,
         origin: str = "",
+        wanted: str = "",
     ) -> tuple[BotRequest, bool]:
         async with self._database.system_connection() as db:
             row = await db.fetchrow(
                 "insert into bot_requests (id, requester, owner, topics, question, expires_at, "
-                "trace, leg, origin) values ($1, $2, $3, $4, $5, "
-                "coalesce($8::timestamptz, now() + $6::interval), $7, $9, $10) "
+                "trace, leg, origin, wanted) values ($1, $2, $3, $4, $5, "
+                "coalesce($8::timestamptz, now() + $6::interval), $7, $9, $10, $11) "
                 f"on conflict do nothing returning {COLUMNS}",
                 UUID(request_id),
                 requester,
@@ -131,6 +144,7 @@ class PostgresRequests:
                 leg and leg.expires_at,
                 UUID(leg.id) if leg else None,
                 origin or None,
+                self._keys.of(owner).seal(wanted),
             )
             if row:
                 return self._request(row), True
@@ -156,7 +170,8 @@ class PostgresRequests:
     async def _read(self, condition: str, *values) -> list[BotRequest]:
         async with self._database.system_connection() as db:
             await db.execute(
-                "update bot_requests set status = 'expired', question = '', draft = '', note = '' "
+                "update bot_requests set status = 'expired', question = '', draft = '', note = '', "
+                "wanted = '', talk = '' "
                 f"where status in {WAITING} and expires_at < now()"
             )
             await db.execute(
@@ -169,18 +184,34 @@ class PostgresRequests:
             )
         return [self._request(row) for row in rows]
 
-    async def save_draft(self, request_id: str, draft: str, note: str) -> bool:
+    async def save_draft(self, request_id: str, draft: str, note: str, say: str = "") -> bool:
         request = await self.get(request_id)
         if not request:
             return False
         seal = self._keys.of(request.owner).seal
+        talk = [*request.talk, *([Line("assistant", say)] if say else [])]
         return await self._change(
-            "update bot_requests set status = 'pending', draft = $2, note = $3 "
+            "update bot_requests set status = 'pending', draft = $2, note = $3, talk = $4 "
             "where id = $1 and status = 'drafting'",
             UUID(request_id),
             seal(draft),
             seal(note),
+            seal(_written(talk)),
         )
+
+    async def tell(
+        self, owner: str, request_id: str, talk: list[Line], draft: str
+    ) -> BotRequest | None:
+        seal = self._keys.of(owner).seal
+        changed = await self._change(
+            "update bot_requests set status = 'drafting', talk = $3, draft = $4, note = '' "
+            "where id = $2 and owner = $1 and status = 'pending' and expires_at >= now()",
+            owner,
+            UUID(request_id),
+            seal(_written(talk)),
+            seal(draft),
+        )
+        return await self.get(request_id) if changed else None
 
     async def redraft(self, owner: str, request_id: str) -> BotRequest | None:
         changed = await self._change(
@@ -194,7 +225,7 @@ class PostgresRequests:
     async def decide(self, owner: str, request_id: str, status: Status, answer: str) -> bool:
         return await self._change(
             "update bot_requests set status = $3, answer = $4, question = '', draft = '', "
-            "note = '', decided_at = now() "
+            "note = '', wanted = '', talk = '', decided_at = now() "
             f"where id = $2 and owner = $1 and status in {WAITING} and expires_at >= now()",
             owner,
             UUID(request_id),
@@ -205,6 +236,7 @@ class PostgresRequests:
     async def withdraw(self, requester: str, request_id: str) -> None:
         await self._change(
             "update bot_requests set question = '', draft = '', note = '', answer = '', "
+            "wanted = '', talk = '', "
             f"status = case when status in {WAITING} then 'withdrawn' else status end "
             "where id = $2 and requester = $1",
             requester,
@@ -226,9 +258,10 @@ class PostgresRequests:
                 KEEP_EXCHANGE,
             )
             await db.execute(
-                "insert into exchanges (id, user_id, requester, question, answer, note, origin) "
-                "values ($1, $2, $3, $4, $5, $6, $7) "
-                "on conflict (id) do update set answer = $5, note = $6",
+                "insert into exchanges "
+                "(id, user_id, requester, question, answer, note, origin, steps) "
+                "values ($1, $2, $3, $4, $5, $6, $7, $8) "
+                "on conflict (id) do update set answer = $5, note = $6, steps = $8",
                 UUID(exchange.id),
                 owner,
                 exchange.requester,
@@ -236,12 +269,22 @@ class PostgresRequests:
                 seal(exchange.answer),
                 seal(exchange.note),
                 exchange.origin or None,
+                seal(write_steps(exchange.steps)),
+            )
+
+    async def save_steps(self, owner: str, exchange_ids: list[str], steps: list[Step]) -> None:
+        async with self._database.connection(owner) as db:
+            await db.execute(
+                "update exchanges set steps = $3 where user_id = $1 and id = any($2::uuid[])",
+                owner,
+                [UUID(i) for i in exchange_ids],
+                self._keys.of(owner).seal(write_steps(steps)),
             )
 
     async def exchange(self, owner: str, exchange_id: str) -> Exchange | None:
         async with self._database.connection(owner) as db:
             row = await db.fetchrow(
-                "select id, requester, question, answer, note, at, origin from exchanges "
+                "select id, requester, question, answer, note, at, origin, steps from exchanges "
                 "where user_id = $1 and id = $2 and at >= now() - $3::interval",
                 owner,
                 UUID(exchange_id),
@@ -253,6 +296,7 @@ class PostgresRequests:
         values["origin"] = str(row["origin"] or "")
         cipher = self._keys.of(owner)
         values |= {name: cipher.open(row[name]) for name in ("question", "answer", "note")}
+        values["steps"] = read_steps(cipher.open(row["steps"]))
         return Exchange(**values)
 
     async def record(
@@ -305,9 +349,14 @@ class PostgresRequests:
         values |= {name: str(values[name]) for name in ("id", "requester", "owner")}
         values |= {name: str(values[name] or "") for name in ("leg", "origin")}
         cipher = self._keys.of(values["owner"])
-        values |= {t: cipher.open(values[t]) for t in ("question", "draft", "note", "answer")}
+        values |= {t: cipher.open(values[t]) for t in TEXTS}
+        values["talk"] = [Line(**line) for line in json.loads(values["talk"] or "[]")]
         values["topics"] = [RequestType(t) for t in values["topics"]]
         return BotRequest(**values)
+
+
+def _written(talk: list[Line]) -> str:
+    return json.dumps([asdict(line) for line in talk]) if talk else ""
 
 
 def _profile(row) -> Profile:

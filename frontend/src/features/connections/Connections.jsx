@@ -30,10 +30,12 @@ const BADGES = {
   connected: { label: "Connected", Icon: CheckIcon },
   disconnected: { label: "Not connected", Icon: PlugIcon },
   not_configured: { label: "Set up needed", Icon: GearIcon },
+  broken: { label: "Reconnect", Icon: AlertIcon },
   error: { label: "Error", Icon: AlertIcon },
 };
 
 function subtitle(item, about, me) {
+  if (item.status === "broken") return "The sign-in has stopped working, so your assistant cannot read this. Connect it again.";
   if (item.status === "error") return item.detail || "It could not be reached.";
   if (item.name === "erp" && me.employee_id)
     return <>Bound to Employee ID <strong>{me.employee_id}</strong> • You see what your ERP role allows</>;

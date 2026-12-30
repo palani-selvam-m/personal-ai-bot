@@ -24,7 +24,7 @@ export default function GmailCard({ status, run }) {
     <>
       <div className="source-line">
         <p className="muted">Searches and reads mail. Sending is not possible.</p>
-        {status === "disconnected" && (
+        {(status === "disconnected" || status === "broken") && (
           <Button className="primary" onClick={() => openTab(GMAIL_START)}>
             <PlugIcon /> Sign in with Google
           </Button>

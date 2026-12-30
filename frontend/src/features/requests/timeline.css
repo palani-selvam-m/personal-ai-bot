@@ -1,0 +1,20 @@
+.timeline { list-style: none; margin: 0; padding: 0; font-size: 0.92rem; line-height: 1.5; }
+.caps + .timeline { margin-top: 0.7rem; }
+.timeline > li { position: relative; padding: 0 0 1rem 1.5rem; overflow-wrap: anywhere; }
+.timeline > li:last-child { padding-bottom: 0; }
+.timeline > li::before { content: ""; position: absolute; left: 0; top: 0.4rem; width: 11px; height: 11px;
+  border: 2px solid var(--text-secondary); border-radius: 50%; background: var(--bg-card); }
+.timeline > li.mine::before { border-color: var(--brand-600); background: var(--brand-600); }
+.timeline > li.bad::before { border-radius: 2px; }
+.timeline > li:not(:last-child)::after { content: ""; position: absolute; left: 5px; top: 1.35rem; bottom: -0.2rem;
+  width: 1px; background: var(--border-strong); }
+.timeline > li > p { display: flex; justify-content: space-between; align-items: baseline; gap: 0.2rem 1rem; margin: 0; }
+.timeline time { flex: none; font-size: 0.8rem; }
+.timeline small { display: block; }
+.timeline ul { margin: 0.1rem 0 0; padding-left: 1.1rem; }
+.timeline summary { width: fit-content; cursor: pointer; font-size: 0.86rem; }
+.timeline .message { margin-top: 0.4rem; }
+@media (max-width: 760px) { .timeline > li > p { flex-direction: column; } }
+.answered button { font-size: inherit; }
+.approval > .answered { padding: 0 1.1rem 1rem; }
+.message > .answered { margin-top: 0.8rem; }

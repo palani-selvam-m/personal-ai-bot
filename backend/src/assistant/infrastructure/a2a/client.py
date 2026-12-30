@@ -35,8 +35,11 @@ class A2ANetwork:
         if self._http:
             await self._http.aclose()
 
-    async def ask(self, requester: str, bot_id: str, text: str, leg: str = "") -> Reply:
-        return await self._send(requester, bot_id, question(text, str(uuid.uuid4())), leg)
+    async def ask(
+        self, requester: str, bot_id: str, text: str, leg: str = "", wanted: str = ""
+    ) -> Reply:
+        message = question(text, str(uuid.uuid4()), wanted=wanted)
+        return await self._send(requester, bot_id, message, leg)
 
     async def ask_owner(
         self,
@@ -46,8 +49,9 @@ class A2ANetwork:
         topics: list[RequestType],
         key: str,
         leg: str = "",
+        wanted: str = "",
     ) -> Reply:
-        return await self._send(requester, bot_id, question(text, key, topics), leg)
+        return await self._send(requester, bot_id, question(text, key, topics, wanted), leg)
 
     async def withdraw(self, requester: str, bot_id: str, key: str) -> None:
         request = a2a.CancelTaskRequest(id=request_id_of(requester, key))

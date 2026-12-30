@@ -61,6 +61,7 @@ class AgentState(TypedDict, total=False):
     findings: Annotated[list[Finding], add]
     tools_used: Annotated[list[str], add]
     warnings: Annotated[list[str], add]
+    failed: Annotated[list[str], add]  # sources that could not be read
     sources: Annotated[list[Source], add]  # records fetched, for the user to open
     suggested: Annotated[list[Action], add]  # changes for the user to confirm; none is made
     jobs: Annotated[list[Job], add]  # for the user to start; none is
@@ -82,7 +83,7 @@ class SpecialistInput(TypedDict):
 
 
 # Where each specialist looks, in words the user knows
-LOOKED_UP_IN = {"task": "the ERP", "communication": "mail and Teams"}
+LOOKED_UP_IN = {"task": "the ERP", "communication": "the user's own mailbox and Teams chats"}
 
 
 def findings_text(findings: list[Finding]) -> str:

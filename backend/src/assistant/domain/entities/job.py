@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
 
+from assistant.domain.entities.timeline import Step
+
 Status = Literal["waiting", "running", "done", "failed", "cancelled", "dismissed", "expired"]
 MessageState = Literal["sending", "sent", "failed", "unknown", "received"]
 Weekday = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
@@ -63,6 +65,7 @@ class Colleague:
     question: str
     topics: list[str]  # where to look; they decide on each of these
     deadline: datetime
+    wanted: str = ""  # the parts that are still open. Empty: all of it
 
 
 @dataclass(frozen=True)
@@ -119,3 +122,4 @@ class Job:
     checked_at: datetime | None = None  # when a running one was last looked at
     next_at: datetime | None = None  # and when it will be again
     trace: str = ""  # of the question it was prepared for
+    steps: list[Step] = field(default_factory=list)  # the way of a question along the chart

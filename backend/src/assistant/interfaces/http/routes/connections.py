@@ -94,6 +94,7 @@ async def status(request: Request, user: CurrentUser) -> dict:
     if not user.gmail.configured:
         gmail = "not_configured"
     items = [_item("gmail", gmail, user.gmail.account, _describe(user.gmail.tools()))]
+    items[0]["broken"] = user.gmail.broken
 
     if user.outlook:
         outlook = "connected" if user.outlook.connected else "disconnected"
@@ -101,6 +102,7 @@ async def status(request: Request, user: CurrentUser) -> dict:
             outlook = "not_configured"
         tools = _describe(user.outlook.tools())
         items.append(_item("outlook", outlook, user.outlook.account, tools))
+        items[-1]["broken"] = user.outlook.broken
 
     items.append(await _erp_status(user, editable))
 

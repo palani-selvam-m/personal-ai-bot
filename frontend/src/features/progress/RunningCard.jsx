@@ -2,6 +2,7 @@ import { useState } from "react";
 import { apiPost } from "../../shared/api/client.js";
 import Button from "../../shared/components/Button.jsx";
 import { JobStory, seen } from "../jobs/Followup.jsx";
+import Timeline from "../requests/Timeline.jsx";
 import { between, when, HEADINGS } from "../jobs/JobCard.jsx";
 
 const GOT_IT = ["sent", "unknown"]; // they may have read it, so they may reply
@@ -129,6 +130,7 @@ export default function RunningCard({ job, onChange, onOpenChat }) {
         <span className="badge running"><span className="dot running" /> Running</span>
       </header>
       <What job={job} />
+      <Timeline steps={job.steps} asker />
       {job.result && (
         <div className="latest">
           <strong>{job.kind === "chain" ? "Known so far" : "Last result"} {job.unseen && <span className="badge attention">New</span>}</strong>

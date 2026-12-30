@@ -1,9 +1,10 @@
 """Takes a question along the team chart, one step at a time, and brings the answers back.
 
-Each bot first answers from what its owner always shares. Only what is missing goes on, in the
-asker's own words. On the way back nobody rewords anything: only the bot right below the asker
-writes one summary. Every step is a row, so this goes on after a restart. Whether one bot may ask
-another is not decided here but at its door, by the orchestrator.
+Each bot first answers from what its owner always shares, and says what that leaves open. Only the
+open parts go on: to the people below, or, where nobody is below, to the bot's own user. On the
+way back nobody rewords anything: only the bot right below the asker writes one summary. Every
+step is a row, so this goes on after a restart. Whether one bot may ask another is not decided
+here but at its door, by the orchestrator.
 """
 
 import asyncio
@@ -25,6 +26,7 @@ from assistant.application.ports.requests import (
 )
 from assistant.application.use_cases.orchestrator import request_id_of
 from assistant.domain.entities.leg import Leg
+from assistant.domain.entities.timeline import Step, timeline
 from assistant.domain.errors import DomainError, NotAllowed
 from assistant.domain.policies.access import LABELS, MAX_WORKING, RequestType
 
@@ -37,6 +39,7 @@ REASONS = {
     "expired": "did not answer in time",
     "withdrawn": "was not asked any more",
 }
+CLOSED = (REASONS["declined"], REASONS["expired"])
 NO_BOT = "does not use the assistant yet"
 log = logging.getLogger("assistant")
 
@@ -49,6 +52,7 @@ class Standing:
     text: str = ""  # the result, or what is known so far
     answered: bool = False
     waiting_for: list[str] = field(default_factory=list)  # people who still have to press Send
+    steps: list[Step] = field(default_factory=list)  # its way so far
 
 
 class RunChain:
@@ -103,7 +107,12 @@ class RunChain:
             self._again.discard(root)
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
-        for leg in await self._legs.tree(root):
+        tree = await self._legs.tree(root)
+        if tree and tree[0].open:  # those it had reached can see that it ended there
+            ended = [await self._noted(leg, "withdrawn") if leg.open else leg for leg in tree]
+            for leg in ended:
+                await self._show(leg, ended)
+        for leg in tree:
             if leg.requester != leg.owner and not leg.about:
                 await self._store.withdraw(leg.requester, request_id_of(leg.requester, leg.id))
         await self._legs.forget(root)
@@ -191,7 +200,12 @@ class RunChain:
             await self._tell_skipped(root)
         else:
             children = await self._further(root)
-        return await self._save(replace(root, status="passed"), children)
+        return await self._pass(root, children)
+
+    async def _pass(self, leg: Leg, children: list[Leg]) -> Leg:
+        for child in children:
+            leg = await self._noted(leg, "passed", child.owner, text=child.wanted)
+        return await self._save(replace(leg, status="passed"), children)
 
     async def _further(self, leg: Leg, wanted: str = "") -> list[Leg]:
         """The next steps towards the people it is about, by the chart as it is now."""
@@ -225,21 +239,26 @@ class RunChain:
         )
 
     async def _ask(self, leg: Leg) -> Leg:
+        if not leg.trail:  # otherwise the app stopped halfway, and this is the second attempt
+            leg = await self._noted(leg, "received", leg.requester)
         reply = await self._reply(leg)
         text = self._from(await self._name(leg.owner), reply) if reply.text else ""
         text = text if reply.state == "answered" else ""
         leg = replace(leg, answer=text, note=" ".join(reply.warnings), attempts=leg.attempts + 1)
-        missing = ""  # everything
-        if text and (leg.about or reply.can_ask):
-            missing = await self._missing(_worded(leg), reply.text)
-            if missing is None:
-                return await self._over(leg, "done")
+        if reply.state == "answered":
+            found = "none" if not text else "part" if reply.open else "all"
+            places = [t.value for t in reply.looked]
+            leg = await self._noted(leg, "looked", places=places, found=found, note=leg.note)
+        if text and not reply.open:
+            return await self._over(leg, "done")
+        still = "\n".join(f"- {part}" for part in reply.open)
         if leg.about:
-            children = await self._further(leg, missing)
-            return await self._save(replace(leg, status="passed"), children)
+            return await self._pass(leg, await self._further(leg, still))
         if reply.can_ask:
-            asked = await self._ask_owner(leg, missing, reply.can_ask)
+            leg = replace(leg, wanted=still or leg.wanted)
+            asked = await self._ask_owner(leg, reply.can_ask)
             if asked.state == "waiting":
+                leg = await self._noted(leg, "put", leg.owner, text=leg.wanted)
                 return await self._save(replace(leg, status="waiting"))
         if text:
             return await self._over(leg, "done")
@@ -259,40 +278,34 @@ class RunChain:
             # Counted before it starts: if the app stops now, this is an attempt that was paid.
             await self._legs.save(replace(leg, attempts=leg.attempts + 1))
             try:
-                return await self._network.ask(leg.requester, bot, _worded(leg), leg.id)
+                return await self._network.ask(
+                    leg.requester, bot, leg.question, leg.id, leg.wanted
+                )
             except DomainError as error:
                 log.warning("A bot could not be asked: %s", type(error).__name__)
                 return Reply("failed")
 
-    async def _missing(self, question: str, answer: str) -> str | None:
-        """What the answer leaves open, or None. If that cannot be told, everything."""
-        try:
-            async with self._places:
-                return await self._responder.missing(question, answer) or None
-        except Exception as error:
-            log.warning("An answer could not be checked: %s", type(error).__name__)
-            return ""
-
-    async def _ask_owner(self, leg: Leg, missing: str, topics: list[RequestType]) -> Reply:
+    async def _ask_owner(self, leg: Leg, topics: list[RequestType]) -> Reply:
         bot = await self._bot(leg.owner)
-        text = _worded(replace(leg, wanted=missing or leg.wanted))
         try:
-            return await self._network.ask_owner(leg.requester, bot, text, topics, leg.id, leg.id)
+            return await self._network.ask_owner(
+                leg.requester, bot, leg.question, topics, leg.id, leg.id, leg.wanted
+            )
         except DomainError as error:
             log.warning("A question could not be put: %s", type(error).__name__)
             return Reply("failed")
 
     async def _look_at_owner(self, leg: Leg) -> Leg:
-        reply = await self._ask_owner(leg, "", [])  # asked before, so this only looks
+        reply = await self._ask_owner(leg, [])  # asked before, so this only looks
         if reply.state == "waiting":
             return leg
         if reply.state == "answered":
             said = f"{reply.text}\n(Sent by {await self._name(leg.owner)}.)"
-            return await self._over(
-                replace(leg, answer="\n\n".join(t for t in (leg.answer, said) if t)), "done"
-            )
+            leg = replace(leg, answer="\n\n".join(t for t in (leg.answer, said) if t))
+            leg = await self._noted(leg, "sent", leg.requester, text=leg.answer)
+            return await self._over(leg, "done")
         missed = "declined" if reply.state == "refused" else "expired"
-        leg = replace(leg, note=REASONS[missed])
+        leg = await self._noted(replace(leg, note=REASONS[missed]), missed)
         return await self._over(leg, "done" if leg.answer else missed)
 
     async def _finish(self, leg: Leg) -> Leg:
@@ -315,6 +328,7 @@ class RunChain:
         return await self._over(leg, "done")
 
     async def _over(self, leg: Leg, status: str) -> Leg:
+        leg = await self._ended(leg, status)
         leg = await self._save(replace(leg, status=status))
         if leg.about and not leg.is_root:  # whoever passes something on can read what came back
             said = _said(leg, await self._legs.tree(leg.root))
@@ -323,7 +337,8 @@ class RunChain:
             await self._store.save_exchange(
                 leg.owner,
                 Exchange(leg.id, leg.requester, leg.question, await self._listed(said),
-                         f"Asked about {names}.", origin=root.owner if root else ""),
+                         f"Asked about {names}.", origin=root.owner if root else "",
+                         steps=timeline(leg, await self._legs.tree(leg.root))),
             )  # fmt: skip
         return leg
 
@@ -333,15 +348,57 @@ class RunChain:
             if leg.status in ("new", "waiting") and not leg.is_root:
                 if leg.status == "waiting":
                     await self._store.withdraw(leg.requester, request_id_of(leg.requester, leg.id))
-                await self._save(replace(leg, status="done" if leg.answer else "expired"))
+                    leg = replace(leg, note=REASONS["expired"])
+                leg = await self._noted(leg, "expired")
+                status = "done" if leg.answer else "expired"
+                await self._save(replace(await self._ended(leg, status), status=status))
         if tree[0].status == "new":
             await self._save(replace(tree[0], status="passed"))
 
     async def _save(self, leg: Leg, children: list[Leg] = ()) -> Leg:
         """What is stored counts: a step that has ended in the meantime stays as it is."""
         if await self._legs.save(leg, children):
+            await self._show(leg, await self._legs.tree(leg.root))
             return leg
         raise DomainError("That question has ended.")
+
+    # What everyone on the way can see of it
+
+    async def _noted(self, leg: Leg, kind: str, to: str = "", **values) -> Leg:
+        """The step with one more line in its trail. Saved with the step itself."""
+        name, to_name = await self._name(leg.owner), await self._name(to) if to else ""
+        line = Step(self._now(), kind, leg.owner, name, to, to_name, **values)
+        return replace(leg, trail=[*leg.trail, line])
+
+    async def _ended(self, leg: Leg, status: str) -> Leg:
+        """How the answer went back. What its owner sent or declined is noted already."""
+        last = leg.trail[-1].kind if leg.trail else ""
+        if leg.is_root or last == "sent":
+            return leg
+        if any(line.kind == "passed" for line in leg.trail):
+            said = _said(leg, await self._legs.tree(leg.root))
+            if not said:
+                return await self._noted(leg, "failed", note="Nobody could answer it.")
+            kind = "summed" if leg.summary else "forwarded"
+            return await self._noted(leg, kind, leg.requester, text=leg.summary)
+        if leg.answer:
+            return await self._noted(leg, "returned", leg.requester, text=leg.answer)
+        if last in ("declined", "expired"):
+            return leg
+        why = NO_BOT if leg.note == NO_BOT else REASONS.get(status, REASONS["failed"])
+        return await self._noted(leg, "failed", note=why)
+
+    async def _show(self, leg: Leg, tree: list[Leg]) -> None:
+        """Brings this up to date for the bot's user and for everyone above. Only for showing,
+        so nothing waits for it or fails with it."""
+        known = {other.id: other for other in tree}
+        try:
+            while (leg := known.get(leg.id)) and not leg.is_root:
+                kept = [leg.id, request_id_of(leg.requester, leg.id)]  # at once, and on a card
+                await self._store.save_steps(leg.owner, kept, timeline(leg, tree))
+                leg = known[leg.parent]
+        except Exception as error:
+            log.warning("The way of a question was not shown: %s", type(error).__name__)
 
     # Skipping those in between
 
@@ -372,7 +429,9 @@ class RunChain:
         said = [leg for leg in tree if leg.answer]
         if root.open:
             waiting = [await self._name(leg.owner) for leg in tree if leg.status == "waiting"]
-            return Standing(False, await self._listed(said), bool(said), waiting)
+            return Standing(
+                False, await self._listed(said), bool(said), waiting, timeline(root, tree)
+            )
         parts = []
         for top in [leg for leg in tree if leg.is_top]:
             below = _said(top, tree)
@@ -380,7 +439,7 @@ class RunChain:
                 parts.append(text)
         if missing := await self._unanswered(tree):
             parts.append("**No answer from**\n" + "\n".join(f"- {line}" for line in missing))
-        return Standing(True, "\n\n".join(parts), bool(said))
+        return Standing(True, "\n\n".join(parts), bool(said), steps=timeline(root, tree))
 
     async def _unanswered(self, tree: list[Leg]) -> list[str]:
         """Counted in code, so that nobody is left out, whatever a summary says."""
@@ -392,6 +451,9 @@ class RunChain:
             if not leg.answer:
                 why = NO_BOT if leg.note == NO_BOT else REASONS.get(leg.status, REASONS["failed"])
                 lines.append(f"{await self._name(leg.owner)}: {why}")
+            elif leg.note in CLOSED:  # they answered a part, and the rest was put to them
+                parts = "; ".join(p.removeprefix("- ") for p in leg.wanted.splitlines())
+                lines.append(f"{await self._name(leg.owner)}: {leg.note}. Still open: {parts}")
         complete = {p for leg in tree if leg.about and leg.answer and leg.status == "done"
                     and not any(c.parent == leg.id for c in tree) for p in leg.about}  # fmt: skip
         for person in tree[0].about:
@@ -425,9 +487,3 @@ def _said(leg: Leg, tree: list[Leg]) -> list[Leg]:
         if child.parent == leg.id:
             found += _said(child, tree)
     return found
-
-
-def _worded(leg: Leg) -> str:
-    if not leg.wanted:
-        return leg.question
-    return f"{leg.question}\n\nOnly this is still missing:\n{leg.wanted}"

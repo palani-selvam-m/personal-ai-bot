@@ -12,11 +12,13 @@ from typing import Any
 
 from langchain_core.tools import BaseTool, StructuredTool
 
-from assistant.application.ports.requests import BotAnswer
+from assistant.application.ports.requests import BotAnswer, Checked, Line, Told
 from assistant.config import Settings
 from assistant.domain.policies.access import SOURCES, RequestType
 from assistant.infrastructure.agent import pass_on
+from assistant.infrastructure.agent import talk as talking
 from assistant.infrastructure.agent.graph import LangGraphAgent
+from assistant.infrastructure.agent.sources import kind_of
 from assistant.infrastructure.models.jev import JevRouter
 from assistant.infrastructure.sources.mcp import McpSources
 
@@ -38,6 +40,11 @@ tell one from your sources, say so for that part: they are then asked themselves
 not read is no sign that there is none: say that you cannot see it.
 
 The question: {question}"""
+
+LOOK = """Look this up for {owner}, whose assistant you are and who is the user in your
+instructions. Tell what you found, with where it is from. Do not offer to do anything.
+
+{what}"""
 
 RECORDS = ("Task", "Project")
 # When someone is away, never why, and not what they have left.
@@ -216,6 +223,12 @@ class Bots:
         sources: set[str],
         about: list[str] = (),
     ) -> BotAnswer:
+        wording = ABOUT_TEAM if about else QUESTION
+        people = " and ".join(about)
+        text = wording.format(asker=asker, owner=name, question=question, people=people)
+        return await self._read(owner, text, sources)
+
+    async def _read(self, owner: str, text: str, sources: set[str]) -> BotAnswer:
         person = await asyncio.to_thread(self._workspace, owner)
         agent = LangGraphAgent(
             self._settings,
@@ -224,19 +237,50 @@ class Bots:
             self._jev,
             outlook=person.outlook if "outlook" in sources else None,
         )
-        wording = ABOUT_TEAM if about else QUESTION
-        text = wording.format(
-            asker=asker, owner=name, question=question, people=" and ".join(about)
-        )
         answer = await agent.ask(text, [])
         # The warnings themselves can hold addresses and errors of the owner's connections.
-        warnings = ["Not everything could be checked."] if answer.warnings else []
+        unclear = answer.warnings and not answer.failed
+        warnings = ["Not everything could be checked."] if unclear else []
         if not answer.text.strip():
             raise ConnectionError("The sources gave nothing.")
-        return BotAnswer(answer.text, warnings)
+        looked = {kind for name in answer.tools_used if (kind := kind_of(name))} | {*answer.failed}
+        return BotAnswer(answer.text, warnings, answer.failed, sorted(looked))
 
-    async def missing(self, question: str, answer: str) -> str:
-        return await pass_on.missing(self._settings, question, answer)
+    async def review(self, question: str, answer: str, own: bool) -> Checked:
+        return await pass_on.review(self._settings, question, answer, own)
+
+    async def problems(self, owner: str, sources: set[str]) -> list[str]:
+        return await asyncio.to_thread(self._problems, owner, sources)
+
+    def _problems(self, owner: str, sources: set[str]) -> list[str]:
+        person = self._workspace(owner)
+        mail = {"gmail": ("Gmail", person.gmail), "outlook": ("Outlook", person.outlook)}
+        ended = [n for s, (n, box) in mail.items() if s in sources and box and box.broken]
+        if "erp" in sources and "erp" in person.mcp.configured and not self._erp_ready(person):
+            ended.append("ERP")
+        return [
+            f"I could not read your {n}: its sign-in has stopped working. Reconnect it under "
+            "Connections, and then let me look again."
+            for n in ended
+        ]
+
+    async def talk(
+        self,
+        owner: str,
+        asker: str,
+        name: str,
+        question: str,
+        talk: list[Line],
+        draft: str,
+        sources: set[str],
+    ) -> Told:
+        async def look_up(what: str) -> BotAnswer:
+            text = LOOK.format(owner=name, what=what)
+            return await self._read(owner, text, sources)
+
+        return await talking.go_on(
+            self._settings, name, asker, question, talk, draft, sources, look_up
+        )
 
     async def combine(self, question: str, said: list[tuple[str, str]]) -> str:
         return await pass_on.combine(self._settings, question, said)

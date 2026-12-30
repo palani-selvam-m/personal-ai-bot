@@ -4,13 +4,19 @@ import { signInStarted } from "../../shared/utils/openTab.js";
 
 const LABELS = { gmail: "Gmail", outlook: "Outlook", erp: "ERP", teams: "Teams" };
 
+// A sign-in that Google or Microsoft no longer accepts looks connected, but reads nothing.
+const named = (found) => ({
+  ...found,
+  items: found.items.map((i) => (i.broken ? { ...i, status: "broken" } : i)),
+});
+
 // The state of every source. `run` makes a change, keeps its error if any, and reads it again.
 export function useConnections() {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
 
   const load = useCallback(
-    () => apiGet("/connections").then(setData).catch((e) => setError(e.message)),
+    () => apiGet("/connections").then((found) => setData(named(found))).catch((e) => setError(e.message)),
     [],
   );
 

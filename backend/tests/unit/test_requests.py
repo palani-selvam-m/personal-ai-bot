@@ -3,12 +3,14 @@
 import asyncio
 import json
 import socket
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from assistant.application.ports.requests import Line
 from assistant.application.use_cases import orchestrator as orchestrator_module
 from assistant.application.use_cases.ask_people import AskPeople, PeopleQuestion
 from assistant.application.use_cases.find_people import FindPeople
@@ -19,6 +21,7 @@ from assistant.domain.entities.identity import Identity
 from assistant.domain.errors import Busy, DomainError
 from assistant.domain.policies.access import (
     MAX_PEOPLE,
+    MAX_TALK,
     Outcome,
     Relation,
     RequestType,
@@ -192,13 +195,33 @@ def test_for_people_further_down_the_user_first_chooses_the_way(company):
 
 
 def test_only_what_is_always_shared_is_used_and_the_rest_waits_on_a_card(company):
+    company.bots.gaps = {ELI: "- the banner"}
     asked = company.ask(KUMARESAN, QUESTION, "Eli")
     ((owner, asker, question, sources),) = company.bots.asked
     assert (owner, asker, question, sources) == (ELI, "Kumaresan S", QUESTION, {"erp"})
     (job,) = asked.jobs
     assert (job.title, job.details.user_id) == ("Ask Eli Thomas", ID[ELI])
-    assert set(job.details.topics) == {TEAMS, MAIL}
+    assert set(job.details.topics) == {TEAMS, MAIL, RequestType.QUESTION}
+    assert job.details.wanted == "- the banner" and "- the banner" in asked.said[0].text
     assert company.store.requests == {}  # not asked before the button
+
+
+def test_a_complete_answer_needs_no_card(company):
+    asked = company.ask(KUMARESAN, QUESTION, "Eli")
+    assert asked.jobs == [] and "eli@x.com says" in asked.said[0].text
+
+
+def test_the_card_puts_only_the_open_part_to_the_owner(company):
+    company.bots.gaps = {ELI: "- the banner"}
+    (job,) = company.ask(KUMARESAN, QUESTION, "Eli").jobs
+
+    async def test():
+        await company.asks(KUMARESAN).ask_owner(replace(job, id="job-1"))
+        await drafted(company)
+
+    asyncio.run(test())
+    (request,) = company.store.requests.values()
+    assert request.wanted == "- the banner"
 
 
 def test_the_scorer_gets_no_names_or_addresses(company):
@@ -297,7 +320,8 @@ def test_someone_who_has_not_joined_or_connected_anything(tmp_path):
     company = Company(tmp_path, store=Store(joined=(KUMARESAN, ELI)))
     company.bots.sources[ELI] = set()
     asked = company.ask(KUMARESAN, QUESTION, "Eli", "Dev")
-    assert "nothing it could look at" in asked.said[0].text
+    assert "could not tell" in asked.said[0].text
+    assert [job.title for job in asked.jobs] == ["Ask Eli Thomas"]  # they can still say it
     assert "does not use the assistant yet" in asked.said[1].text
     assert asked.warnings == ["Eli Thomas: ERP is not connected."]
 
@@ -515,6 +539,148 @@ def test_only_the_owner_can_have_the_draft_written_again(company):
     assert company.browser().post(address).status_code == 401
 
 
+# The owner and their assistant
+
+
+def pending(company):
+    (request,) = company.store.requests.values()
+    return request
+
+
+async def said(company, text, draft=None):
+    request = pending(company)
+    talk = company.container.orchestrator.talk
+    await talk(ID[ELI], request.id, text, request.draft if draft is None else draft)
+    await drafted(company)
+    return pending(company)
+
+
+def test_the_owner_and_their_assistant_work_the_answer_out(company):
+    async def test():
+        company.bots.gaps = {ELI: "- the client portal"}
+        await waiting_question(company)
+        await drafted(company)
+        opening = pending(company).talk[0].text
+        assert opening.startswith("I looked in your Teams. The answer below is what I found.")
+        assert "Still open:\n- the client portal" in opening
+        company.store.choices[ID[ELI]] = {MAIL: Sharing.OFF}
+        request = await said(company, "Late by a week.", "The banner is fine.")
+        assert request.draft == "The banner is fine. Late by a week."
+        assert [line.by for line in request.talk] == ["assistant", "owner", "assistant"]
+        owner, asker, question, _, _, sources = company.bots.told[0]
+        assert (owner, asker, question) == (ELI, "Kumaresan S", QUESTION)
+        assert sources == {"erp", "teams"}  # never what they switched off
+        # Nothing of it is known outside.
+        reply = await waiting_question(company)
+        assert (reply.state, reply.text) == ("waiting", "")
+        assert "week" not in repr(company.store.exchanges) + repr(company.store.log)
+        decide = company.container.orchestrator.decide
+        await decide(ID[ELI], request.id, True, request.draft)
+        assert pending(company).talk == [] and pending(company).wanted == ""
+
+    asyncio.run(test())
+
+
+def test_only_the_owner_can_talk_and_only_ten_times(company):
+    async def test():
+        await waiting_question(company)
+        await drafted(company)
+        talk, number = company.container.orchestrator.talk, pending(company).id
+        for wrong in (KUMARESAN, DEV):
+            with pytest.raises(DomainError):
+                await talk(ID[wrong], number, "Hello", "")
+        with pytest.raises(DomainError):
+            await talk(ID[ELI], number, "  ", "")
+        for n in range(MAX_TALK):
+            await said(company, f"fact {n}")
+        with pytest.raises(DomainError, match="last message"):
+            await said(company, "one more")
+        assert len(company.bots.told) == MAX_TALK
+        return f"/api/requests/{number}/talk"
+
+    address = asyncio.run(test())
+    body = {"text": "Hello", "draft": ""}
+    assert company.browser().post(address, json=body).status_code == 401
+    assert company.browser(KUMARESAN).post(address, json=body).status_code == 400
+    (item,) = company.browser(ELI).get("/api/requests").json()["pending"]
+    assert item["left"] == 0 and item["talk"][1] == {"by": "owner", "text": "fact 0"}
+    assert "fact" not in company.browser(KUMARESAN).get("/api/requests").text
+
+
+def test_when_the_ai_is_away_the_words_of_the_owner_are_kept_for_another_try(company):
+    async def test():
+        await waiting_question(company)
+        await drafted(company)
+        company.bots.fails = {ELI: [Busy("limit")]}
+        request = await said(company, "Late by a week.", "Fine.")
+        assert (request.status, request.draft) == ("pending", "Fine.")
+        assert "Try again" in request.note and request.talk[-1].text == "Late by a week."
+        await company.container.orchestrator.redraft(ID[ELI], request.id)
+        await drafted(company)
+        assert pending(company).draft == "Fine. Late by a week."
+        assert company.bots.told[-1][3][-1] == "Late by a week."
+
+    asyncio.run(test())
+
+
+def test_sending_while_the_assistant_works_counts_and_its_draft_is_dropped(company):
+    async def test():
+        async def slow():
+            await asyncio.sleep(0.05)
+
+        await waiting_question(company)
+        await drafted(company)
+        company.bots.fails = {ELI: [slow]}
+        orchestrator, number = company.container.orchestrator, pending(company).id
+        await orchestrator.talk(ID[ELI], number, "Late.", "")
+        with pytest.raises(DomainError):  # one at a time
+            await orchestrator.talk(ID[ELI], number, "And?", "")
+        await orchestrator.decide(ID[ELI], number, True, "Sent.")
+        await drafted(company)
+        request = pending(company)
+        assert (request.status, request.answer, request.draft) == ("answered", "Sent.", "")
+        assert request.talk == []
+
+    asyncio.run(test())
+
+
+def test_a_message_goes_on_after_a_restart(company):
+    async def test():
+        await waiting_question(company)
+        await drafted(company)
+        request = pending(company)
+        lines = [*request.talk, Line("owner", "Late.")]
+        await company.store.tell(ID[ELI], request.id, lines, "Fine.")  # and the app stops
+        again = Orchestrator(company.org, company.store, company.bots)
+        await again.resume()
+        await asyncio.gather(*again._drafts)
+        assert pending(company).draft == "Fine. Late."
+
+    asyncio.run(test())
+
+
+def test_looking_again_searches_everywhere_the_owner_allows(company):
+    async def test():
+        company.bots.gaps, company.bots.empty = {ELI: "- all"}, {ELI}
+        await waiting_question(company)
+        await drafted(company)
+        assert pending(company).draft == ""  # never "I cannot see it"
+        assert "I found nothing" in pending(company).talk[0].text
+        company.bots.failed = {ELI: ["teams"]}
+        await company.container.orchestrator.redraft(ID[ELI], pending(company).id)
+        await drafted(company)
+        said = pending(company).talk[-1].text
+        assert said.startswith("I looked in your ERP and mail.")  # not where it could not
+        assert "Teams could not be read." in said
+        company.bots.gaps, company.bots.empty = {}, set()
+        await company.container.orchestrator.redraft(ID[ELI], pending(company).id)
+        await drafted(company)
+        assert company.bots.asked[-1][3] == {"erp", "teams", "gmail"}
+        assert "says: fine" in pending(company).draft
+
+    asyncio.run(test())
+
+
 def test_a_draft_goes_on_after_a_restart(company):
     async def test():
         await company.store.create("1", ID[KUMARESAN], ID[ELI], [TEAMS], QUESTION)
@@ -556,7 +722,14 @@ def test_the_owner_sees_and_answers_on_the_page(company):
         assert page["log"][-1]["outcome"] == "answered" and "Yes." not in json.dumps(page)
         (line,) = page["log"]  # the same one from asking to sending
         kept = f"/api/requests/log/{line['id']}"
-        assert eli.get(kept).json() == {"question": QUESTION, "answer": "Yes.", "note": ""}
+        said = eli.get(kept).json()
+        way = [(s["kind"], s["to"], s["to_me"]) for s in said.pop("steps")]
+        assert said == {"question": QUESTION, "answer": "Yes.", "note": ""}
+        assert way == [
+            ("received", "Kumaresan S", False),
+            ("put", "Eli Thomas", True),
+            ("sent", "Kumaresan S", False),
+        ]
         assert company.browser(KUMARESAN).get(kept).status_code == 404
         assert company.browser().get(kept).status_code == 401
 
@@ -640,6 +813,7 @@ def test_refused_lookups(tool, args):
 
 
 def test_deadline_is_three_days(company):
+    company.bots.gaps = {ELI: "- all"}
     (job,) = company.ask(KUMARESAN, QUESTION, "Eli").jobs
     assert timedelta(days=2) < job.details.deadline - now() <= timedelta(days=3)
     assert isinstance(job.details.deadline, datetime) and RAJ not in company.bots.who

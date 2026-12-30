@@ -16,9 +16,10 @@ class Source:
     """A record the assistant fetched. Built from tool results, never by the model.
 
     Of kind "colleague" it is a question that somebody else's assistant was asked, word for word.
+    Of kind "timeline" it leads to the way a question took: `detail` is the ID of its follow-up.
     """
 
-    kind: str  # "gmail", "outlook", "erp", "teams" or "colleague"
+    kind: str  # "gmail", "outlook", "erp", "teams", "colleague" or "timeline"
     title: str
     detail: str = ""
     url: str = ""
@@ -34,6 +35,7 @@ class Answer:
     actions: list[Action] = field(default_factory=list)  # suggested, for the user to confirm
     jobs: list[Job] = field(default_factory=list)  # prepared, for the user to start
     sources: list[Source] = field(default_factory=list)  # records fetched for it
+    failed: list[str] = field(default_factory=list)  # sources that could not be read
 
 
 # What happens on the way to an Answer. The Answer comes last and holds the full text.

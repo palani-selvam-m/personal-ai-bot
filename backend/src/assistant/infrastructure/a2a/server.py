@@ -65,13 +65,13 @@ class Entrance(RequestHandler):
         self, params: a2a.SendMessageRequest, context: ServerCallContext
     ) -> a2a.Task:
         requester, leg = self._read(context)
-        text, topics = read_question(params.message)
+        text, wanted, topics = read_question(params.message)
         try:
             if topics is None:
-                reply = await self._orchestrator.ask(requester, context.tenant, text, leg)
+                reply = await self._orchestrator.ask(requester, context.tenant, text, leg, wanted)
             else:
                 reply = await self._orchestrator.ask_owner(
-                    requester, context.tenant, text, topics, params.message.message_id, leg
+                    requester, context.tenant, text, topics, params.message.message_id, leg, wanted
                 )
         except DomainError as error:
             raise InvalidRequestError(message=str(error)) from error

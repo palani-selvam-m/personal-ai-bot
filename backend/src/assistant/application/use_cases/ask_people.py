@@ -111,7 +111,7 @@ class AskPeople:
             said.append(Said(member.name, question, _spoken(member, reply), reached))
             warnings += [f"{member.name}: {w}" for w in reply.warnings]
             if reply.can_ask:
-                jobs.append(self._card(member, question, reply.can_ask))
+                jobs.append(self._card(member, question, reply))
         return Asked(said, jobs, warnings)
 
     async def _ask(self, member: Place, question: str) -> tuple[Reply, bool]:
@@ -124,15 +124,16 @@ class AskPeople:
         except DomainError as error:
             return Reply("failed", warnings=[str(error)]), False
 
-    def _card(self, member: Place, question: str, topics: list[RequestType]) -> Job:
+    def _card(self, member: Place, question: str, reply: Reply) -> Job:
         return Job(
             title=f"Ask {member.name}",
             details=Colleague(
                 person=member.name,
                 user_id=member.user_id,
                 question=question,
-                topics=[t.value for t in topics],
+                topics=[t.value for t in reply.can_ask],
                 deadline=self._now() + OWNER_TIME,
+                wanted=_open(reply),
             ),
         )
 
@@ -157,7 +158,12 @@ class AskPeople:
         asked: Colleague = job.details
         topics = [RequestType(t) for t in asked.topics]
         return await self._network.ask_owner(
-            self._user.id, await self._bot(asked), asked.question, topics, job.id
+            self._user.id,
+            await self._bot(asked),
+            asked.question,
+            topics,
+            job.id,
+            wanted=asked.wanted,
         )
 
     async def withdraw(self, job: Job) -> None:
@@ -176,19 +182,22 @@ class AskPeople:
 def _spoken(member: Place, reply: Reply) -> str:
     parts = []
     if reply.text and reply.state == "answered":
-        parts.append(
-            f"{reply.text}\n\n(Answered by {member.name}'s assistant, from {_names(reply.topics)}.)"
-        )
+        source = f", from {_names(reply.topics)}" if reply.topics else ""
+        parts.append(f"{reply.text}\n\n(Answered by {member.name}'s assistant{source}.)")
     elif reply.text:
         parts.append(f"No answer about {member.name}. {reply.text}")
     elif reply.state == "failed":
         parts.append(f"{member.name}'s assistant gave no answer.")
     if reply.can_ask:
         parts.append(
-            f"{member.name} decides on {_names(reply.can_ask)}. Nothing was asked there yet: that "
-            f"needs the button on the card “Ask {member.name}” below."
+            f"Their assistant could not tell:\n{_open(reply)}\n\n{member.name} was not asked yet: "
+            f"that needs the button on the card “Ask {member.name}” below."
         )
     return "\n\n".join(parts) or f"{member.name}'s assistant has nothing it could look at."
+
+
+def _open(reply: Reply) -> str:
+    return "\n".join(f"- {part}" for part in reply.open)
 
 
 def _choose(target: Target) -> str:

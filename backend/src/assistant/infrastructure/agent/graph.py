@@ -187,6 +187,7 @@ class LangGraphAgent:
             actions=state.get("suggested", []),
             jobs=state.get("jobs", []),
             sources=list(dict.fromkeys(sources))[:MAX_SOURCES],
+            failed=list(dict.fromkeys(state.get("failed", []))),
         )
 
     async def _parts(self, state: AgentState) -> AsyncGenerator[tuple[str, Any], None]:

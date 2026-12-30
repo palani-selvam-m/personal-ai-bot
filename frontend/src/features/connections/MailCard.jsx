@@ -14,9 +14,9 @@ export default function MailCard({ source, name, status, run }) {
           ? `${name} sign-in is not set up yet. Ask the person running the app.`
           : "Searches and reads mail. Sending is not possible."}
       </p>
-      {status === "disconnected" && (
+      {(status === "disconnected" || status === "broken") && (
         <Button className="primary" onClick={() => openTab(`${BASE}/${source}/start`)}>
-          <PlugIcon /> Connect {name}
+          <PlugIcon /> {status === "broken" ? "Reconnect" : "Connect"} {name}
         </Button>
       )}
       {status === "connected" && (

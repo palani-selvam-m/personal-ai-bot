@@ -38,3 +38,20 @@ def test_only_an_ended_sign_in_is_removed(tmp_path, monkeypatch, error, kept):
     with pytest.raises((DomainError, RefreshError)):
         gmail._service()
     assert gmail.connected is kept
+    assert gmail.broken is not kept
+
+
+def test_a_sign_in_of_another_google_client_is_shown_as_broken_until_it_works(
+    tmp_path, monkeypatch
+):
+    def refuse(*_):
+        raise RefreshError("unauthorized_client: Unauthorized")
+
+    monkeypatch.setattr(Credentials, "refresh", refuse)
+    gmail = make(tmp_path, -5)
+    with pytest.raises(DomainError, match="Connect again"):
+        gmail._service()
+    assert gmail.connected and gmail.broken
+    monkeypatch.setattr(Credentials, "refresh", lambda *_: None)
+    monkeypatch.setattr(gmail_module, "build", lambda *_, **__: "service")
+    assert gmail._service() == "service" and not gmail.broken

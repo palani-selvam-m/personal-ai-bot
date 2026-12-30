@@ -51,9 +51,14 @@ export function useRequests(enabled) {
 
   useEffect(() => {
     refresh();
-    const timer = setInterval(refresh, 15000);
-    return () => clearInterval(timer);
   }, [refresh]);
+
+  // Someone who has just told their assistant something is waiting for its reply.
+  const working = data?.pending.some((r) => r.status === "drafting" && r.talk?.length) ?? false;
+  useEffect(() => {
+    const timer = setInterval(refresh, working ? 3000 : 15000);
+    return () => clearInterval(timer);
+  }, [refresh, working]);
 
   return { data, error, loaded: !enabled || data !== null || error !== "", refresh };
 }

@@ -1,12 +1,14 @@
-from dataclasses import asdict
+from dataclasses import asdict, replace
+from datetime import datetime
 from typing import Annotated
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 
-from assistant.domain.entities.job import Job
-from assistant.domain.policies.jobs import MAX_IN_ANSWER, MAX_PEOPLE
+from assistant.domain.entities.job import Job, Schedule
+from assistant.domain.policies.jobs import MAX_IN_ANSWER, MAX_PEOPLE, next_run
 from assistant.interfaces.http.middleware.access import require_trusted
 from assistant.interfaces.http.middleware.current_user import CurrentUser
 
@@ -26,6 +28,13 @@ def as_dict(job: Job) -> dict:
     return {**asdict(job), "kind": type(job.details).__name__.lower()}
 
 
+def _with_next_run(job: Job, now: datetime) -> Job:
+    """Temporal starts the weekly ones by itself, so their next time is not stored."""
+    if job.status != "running" or not isinstance(job.details, Schedule):
+        return job
+    return replace(job, next_at=next_run(job.details, now))
+
+
 @router.get("")
 async def list_jobs(
     request: Request,
@@ -36,10 +45,12 @@ async def list_jobs(
     if not user.jobs.configured:
         return {"configured": False, "items": [], "problem": ""}
     found = await (user.jobs.get([str(i) for i in ids]) if ids else user.jobs.recent())
+    container = request.app.state.container
+    now = datetime.now(ZoneInfo(container.settings.timezone))
     return {
         "configured": True,
-        "items": [as_dict(job) for job in found],
-        "problem": request.app.state.container.scheduler.problem,
+        "items": [as_dict(_with_next_run(job, now)) for job in found],
+        "problem": container.scheduler.problem,
     }
 
 

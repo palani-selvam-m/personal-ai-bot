@@ -4,6 +4,7 @@ import PageLink from "../shared/components/PageLink.jsx";
 const TITLES = {
   chat: ["Assistant Chat"],
   actions: ["Action Center & Requests", "Approvals, colleague questions and sharing"],
+  progress: ["In Progress", "What your assistant is working on or waiting for"],
   memory: ["Memory, Rules & Playbooks", "What your assistant keeps in mind"],
   connections: ["Connected Sources", "Accounts and what may be looked up"],
   team: ["Team Reporting Chart", "Who reports to whom"],

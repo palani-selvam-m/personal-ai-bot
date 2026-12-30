@@ -19,7 +19,7 @@ from assistant.application.use_cases.confirm_identity import ConfirmIdentity
 from assistant.application.use_cases.decide_actions import DecideActions
 from assistant.application.use_cases.find_people import FindPeople
 from assistant.application.use_cases.manage_jobs import ManageJobs
-from assistant.application.use_cases.orchestrator import Orchestrator
+from assistant.application.use_cases.orchestrator import Orchestrator, request_id_of
 from assistant.application.use_cases.run_jobs import RunEveryonesJobs, RunJobs
 from assistant.config import Settings
 from assistant.domain.entities.identity import SINGLE_USER, Identity, Login
@@ -253,6 +253,12 @@ class Container(Assistant):
         await asyncio.to_thread(self.read_connections)
         return self.run_jobs if single else None
 
+    async def tell_asker(self, asker: str, request_id: str) -> None:
+        """Someone answered or declined: the job of the asker that waits for it looks at once."""
+        if jobs := await self.jobs_of(asker):
+            now = datetime.now(ZoneInfo(self.settings.timezone))
+            await jobs.answered(lambda job_id: request_id_of(asker, job_id) == request_id, now)
+
 
 def _known_as(user: Identity) -> tuple[str, str]:
     return user.email, user.name
@@ -361,7 +367,9 @@ def build_container(settings: Settings | None = None) -> Container:
         profiles=Profiles(request_store),
         passes=passes,
         network=A2ANetwork(passes),
-        orchestrator=Orchestrator(org, request_store, bots),
+        orchestrator=Orchestrator(
+            org, request_store, bots, lambda asker, request: container.tell_asker(asker, request)
+        ),
         **vars(assistant),
     )
     return container

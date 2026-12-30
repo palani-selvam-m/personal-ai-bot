@@ -97,3 +97,5 @@ class Job:
     created_at: datetime | None = None
     decided_at: datetime | None = None
     finished_at: datetime | None = None
+    checked_at: datetime | None = None  # when a running one was last looked at
+    next_at: datetime | None = None  # and when it will be again

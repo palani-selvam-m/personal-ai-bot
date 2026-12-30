@@ -96,8 +96,18 @@ class RunJobs:
         """Does what is due. Returns when to look again, or None if the job is over."""
         now = now.astimezone(self._zone)
         job = await self._load(job_id)
-        if job is None:
-            return None
+        next_at = await self._step(job, now) if job else None
+        if next_at:
+            await self._store.checked(job_id, now, next_at)
+        return next_at
+
+    async def answered(self, is_it: Callable[[str], bool], now: datetime) -> None:
+        """A colleague has decided: looks at the job that waits for it now, not in a minute."""
+        for job in await self._store.running():
+            if isinstance(job.details, Colleague) and is_it(job.id):
+                await self.step(job.id, now)
+
+    async def _step(self, job: Job, now: datetime) -> datetime | None:
         if isinstance(job.details, Watch):
             return await self._watch(job, job.details, now)
         if isinstance(job.details, Ask):
@@ -153,7 +163,7 @@ class RunJobs:
                 job, "done", f"{verdict} in {wanted}: {name} is in **{state}**, {spoken_time(now)}."
             )
         else:
-            await self._store.note(job.id, f"{spoken_time(now)}: still in {state}")
+            await self._store.note(job.id, f"Still in {state}")
             return min(now + CHECK_RECORD, watch.until)
         return None
 

@@ -226,6 +226,32 @@ def test_stopping_it_takes_the_question_back():
     asyncio.run(test())
 
 
+def test_once_the_colleague_decided_the_job_does_not_wait_for_its_next_look():
+    async def test():
+        world = World(Reply("waiting"), Reply("waiting"), Reply("refused", "They declined."))
+        job, other = await world.start(), await world.start()
+        for one in (job, other):
+            await world.run.step(one.id, world.now)
+        await world.run.answered(lambda job_id: job_id == job.id, world.now)
+        states = [j.status for j in await world.jobs.get([job.id, other.id])]
+        assert states == ["failed", "running"]  # nobody else's question was looked at
+        assert world.asked == [job.id, other.id, job.id]
+        assert await world.run.step(job.id, world.now) is None  # the regular look finds it over
+        assert len(world.chats.saved) == 1
+
+    asyncio.run(test())
+
+
+def test_looking_twice_at_the_same_moment_gives_one_result():
+    async def test():
+        world = World(Reply("answered", "Yes."))
+        job = await world.start()
+        await asyncio.gather(*(world.run.step(job.id, world.now) for _ in range(3)))
+        assert len(world.chats.saved) == 1
+
+    asyncio.run(test())
+
+
 # The bot that answers for its owner
 
 

@@ -103,6 +103,15 @@ def _check_schedule(schedule: Schedule) -> None:
         raise DomainError("The time must look like 09:30.") from None
 
 
+def next_run(schedule: Schedule, now: datetime) -> datetime:
+    """The first moment after `now` at which it repeats, in the time zone of `now`."""
+    hour, minute = (int(part) for part in schedule.time.split(":"))
+    days = {DAYS.index(day) for day in schedule.days}
+    today = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    moments = (today + timedelta(days=n) for n in range(len(DAYS) + 1))
+    return next(m for m in moments if m > now and m.weekday() in days)
+
+
 def spoken_days(days: list[Weekday]) -> str:
     chosen = [d for d in DAYS if d in days]
     if len(chosen) == len(DAYS):

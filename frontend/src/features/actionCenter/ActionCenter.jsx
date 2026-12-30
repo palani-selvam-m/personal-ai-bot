@@ -3,9 +3,9 @@ import { apiPut } from "../../shared/api/client.js";
 import Button from "../../shared/components/Button.jsx";
 import Loader from "../../shared/components/Loader.jsx";
 import PageLink from "../../shared/components/PageLink.jsx";
+import Past from "../../shared/components/Past.jsx";
 import Tabs from "../../shared/components/Tabs.jsx";
 import ActionCard, { ActionLine } from "../actions/ActionCard.jsx";
-import Followup from "../jobs/Followup.jsx";
 import JobCard from "../jobs/JobCard.jsx";
 import Exchange from "../requests/Exchange.jsx";
 import Question from "../requests/Question.jsx";
@@ -67,17 +67,6 @@ function Sharing({ sharing, run }) {
   );
 }
 
-function Past({ title, count, children }) {
-  return (
-    <details className="card past">
-      <summary>
-        <h2>{title}</h2> <span className="badge">{count}</span>
-      </summary>
-      {count ? children : <p className="muted">Nothing yet.</p>}
-    </details>
-  );
-}
-
 // Everything that waits for the user, from all chats and colleagues, and what became of the rest.
 export default function ActionCenter({ go, actions, version, onAction, jobs, requests, onOpenChat }) {
   const [tab, setTab] = useState("all");
@@ -91,8 +80,10 @@ export default function ActionCenter({ go, actions, version, onAction, jobs, req
   const cards = cardsOf(actions.items.filter((a) => seen.current.has(a.id)));
   const decided = actions.items.filter((a) => a.status !== "waiting" && !seen.current.has(a.id));
   const waitingJobs = jobs.items.filter((j) => j.status === "waiting");
-  const running = jobs.items.filter((j) => j.status === "running");
-  const ended = jobs.items.filter((j) => ["done", "failed", "cancelled"].includes(j.status));
+  waitingJobs.forEach((j) => seen.current.add(j.id));
+  const jobCards = jobs.items.filter(
+    (j) => seen.current.has(j.id) && !["dismissed", "expired"].includes(j.status),
+  );
   const { data } = requests;
   const pending = data?.pending ?? [];
   const all = waitingActions.length + pending.length + waitingJobs.length;
@@ -115,20 +106,13 @@ export default function ActionCenter({ go, actions, version, onAction, jobs, req
       <Button className="link brand" onClick={() => openChat(id)}>Open in Chat →</Button>
     );
   const shows = (name) => tab === "all" || tab === name;
-  const list = (some) => (
-    <ul className="follows">
-      {some.map((j) => (
-        <Followup key={j.id} job={j} onChange={jobs.refresh} onOpenChat={openChat} />
-      ))}
-    </ul>
-  );
   const problems = [failed, actions.error, jobs.error, requests.error].filter(Boolean);
   const loading = !(actions.loaded && jobs.loaded && requests.loaded);
   const nothing = !loading && {
-    all: all === 0 && !cards.length,
+    all: all === 0 && !cards.length && !jobCards.length,
     actions: !cards.length,
     questions: !pending.length,
-    jobs: !waitingJobs.length && !running.length,
+    jobs: !jobCards.length,
   }[tab];
 
   return (
@@ -137,7 +121,7 @@ export default function ActionCenter({ go, actions, version, onAction, jobs, req
         <div className="page-title">
           <div>
             <h1>Action Center &amp; Requests</h1>
-            <p>Everything waiting for your explicit confirmation: ERP changes, colleague questions and follow-ups.</p>
+            <p>Everything waiting for your explicit confirmation: ERP changes, colleague questions and follow-ups to start.</p>
           </div>
           <PageLink to="chat" go={go} className="button">← Back to Chat</PageLink>
         </div>
@@ -145,7 +129,7 @@ export default function ActionCenter({ go, actions, version, onAction, jobs, req
           ["all", `All Waiting (${all})`],
           ["actions", `ERP Approvals (${waitingActions.length})`],
           data && ["questions", `Colleague Questions (${pending.length})`],
-          ["jobs", `Active Follow-ups (${waitingJobs.length + running.length})`],
+          ["jobs", `Follow-ups to Start (${waitingJobs.length})`],
         ].filter(Boolean)} />
 
         {problems.map((text) => (
@@ -168,15 +152,12 @@ export default function ActionCenter({ go, actions, version, onAction, jobs, req
         {shows("actions") && cards.map(({ chat, ids }) => (
           <ActionCard key={ids[0]} ids={ids} version={version} onChange={onAction} extra={toChat(chat)} />
         ))}
-        {shows("jobs") && waitingJobs.map((j) => (
-          <JobCard key={j.id} job={j} onChange={jobs.refresh} extra={toChat(j.conversation_id)} />
+        {shows("jobs") && jobCards.map((j) => (
+          <JobCard key={j.id} job={j} onChange={jobs.refresh}
+            extra={j.status === "waiting" ? toChat(j.conversation_id) : (
+              <PageLink to="progress" go={go} className="link brand">See In Progress →</PageLink>
+            )} />
         ))}
-        {shows("jobs") && running.length > 0 && (
-          <section className="card stack">
-            <h2>Running follow-ups</h2>
-            {list(running)}
-          </section>
-        )}
 
         {shows("questions") && data?.configured && <Sharing sharing={data.sharing} run={run} />}
         {data && !data.configured && shows("questions") && (
@@ -197,11 +178,6 @@ export default function ActionCenter({ go, actions, version, onAction, jobs, req
                 </li>
               ))}
             </ul>
-          </Past>
-        )}
-        {shows("jobs") && (
-          <Past title={`Finished follow-ups${ended.some((j) => j.unseen) ? " (new)" : ""}`} count={ended.length}>
-            {list(ended)}
           </Past>
         )}
         {shows("questions") && data?.configured && (

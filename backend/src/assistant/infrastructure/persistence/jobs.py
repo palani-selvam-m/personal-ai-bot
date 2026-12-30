@@ -29,7 +29,7 @@ KINDS = {
 }
 COLUMNS = (
     "id, conversation_id, kind, title, details, status, progress, result, unseen, "
-    "created_at, decided_at, finished_at"
+    "created_at, decided_at, finished_at, checked_at, next_at"
 )
 
 
@@ -123,7 +123,7 @@ class PostgresJobs:
     async def close(self, job_id: str, status: str, result: str = "") -> bool:
         return await self._change(
             "update jobs set status = $3, result = case when $4 = '' then result else $4 end, "
-            "progress = '', finished_at = now(), unseen = $3 in ('done', 'failed') "
+            "progress = '', finished_at = now(), next_at = null, unseen = $3 in ('done', 'failed') "
             "where user_id = $1 and id = $2 "
             "and status = case when $3 = 'dismissed' then 'waiting' else 'running' end",
             job_id,
@@ -136,6 +136,15 @@ class PostgresJobs:
             "update jobs set progress = $3 where user_id = $1 and id = $2 and status = 'running'",
             job_id,
             self._cipher.seal(progress),
+        )
+
+    async def checked(self, job_id: str, at: datetime, next_at: datetime) -> None:
+        await self._change(
+            "update jobs set checked_at = $3, next_at = $4 "
+            "where user_id = $1 and id = $2 and status = 'running'",
+            job_id,
+            at,
+            next_at,
         )
 
     async def ran(self, job_id: str, result: str) -> None:

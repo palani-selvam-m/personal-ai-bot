@@ -55,6 +55,10 @@ class JobStorePort(Protocol):
 
     async def note(self, job_id: str, progress: str) -> None: ...
 
+    async def checked(self, job_id: str, at: datetime, next_at: datetime) -> None:
+        """Only for showing: what a job does next never depends on it."""
+        ...
+
     async def ran(self, job_id: str, result: str) -> None:
         """Keeps the latest result of a job that goes on."""
         ...

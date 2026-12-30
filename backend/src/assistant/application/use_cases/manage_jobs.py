@@ -5,7 +5,7 @@ from datetime import datetime
 
 from assistant.application import tracing
 from assistant.application.ports.jobs import JobStorePort, SchedulerPort
-from assistant.domain.entities.job import Ask, Colleague, Job
+from assistant.domain.entities.job import Ask, Chain, Colleague, Job
 from assistant.domain.errors import DomainError
 from assistant.domain.policies.jobs import MAX_RUNNING, check
 
@@ -27,8 +27,11 @@ class ManageJobs:
         self._withdraw = withdraw  # takes back a question that waits for another person
         self._tracer = tracer or tracing.Tracer()
 
-    async def confirm(self, job_id: str, chat_ids: list[str] | None = None) -> Job:
-        """Starts it. `chat_ids` are the people still ticked, for a job that asks people."""
+    async def confirm(
+        self, job_id: str, chat_ids: list[str] | None = None, direct: bool = False
+    ) -> Job:
+        """Starts it. `chat_ids` are the people still ticked, for a job that asks people. `direct`
+        skips those in between, for a question that would be passed on."""
         self._scheduler.require_ready()
         job = await self._get(job_id)
         if job.status != "waiting":
@@ -36,6 +39,8 @@ class ManageJobs:
         if isinstance(job.details, Ask) and chat_ids is not None:
             people = [p for p in job.details.people if p.chat_id in chat_ids]
             job = replace(job, details=replace(job.details, people=people))
+        if isinstance(job.details, Chain):
+            job = replace(job, details=replace(job.details, direct=direct))
         check(job.details, self._now())
         if len(await self._store.running()) >= MAX_RUNNING:
             raise DomainError(f"{MAX_RUNNING} follow-ups are already running. Cancel one first.")
@@ -61,7 +66,7 @@ class ManageJobs:
         if job.status == "running" and await self._store.close(job_id, "cancelled"):
             self._tracer.event("approval", "stop follow-up", cause=job.trace)
             await self._scheduler.cancel(job)
-            if isinstance(job.details, Colleague) and self._withdraw:
+            if isinstance(job.details, Colleague | Chain) and self._withdraw:
                 try:
                     await self._withdraw(job)
                 except Exception as error:  # it then ends by itself, and its answer goes nowhere

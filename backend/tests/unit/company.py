@@ -69,6 +69,7 @@ class Store:
             for e in joined
         }
         self.choices, self.requests, self.log, self.exchanges = {}, {}, [], {}
+        self.began = {}  # exchange -> who began it, if someone else passed it on
 
     def bot(self, email):
         return self.bots[ID[email]].bot_id
@@ -98,13 +99,13 @@ class Store:
     async def save_sharing(self, owner, request, choice):
         self.choices.setdefault(owner, {})[request] = choice
 
-    async def create(self, request_id, requester, owner, topics, question):
+    async def create(self, request_id, requester, owner, topics, question, leg=None, origin=""):
         if request_id in self.requests:
             return self.requests[request_id], False
         made = BotRequest(
             request_id, requester, owner, topics, question, "drafting",
-            created_at=now(), expires_at=now() + OWNER_TIME,
-            trace=tracing.origin(),
+            created_at=now(), expires_at=leg.expires_at if leg else now() + OWNER_TIME,
+            trace=tracing.origin(), leg=leg.id if leg else "", origin=origin,
         )  # fmt: skip
         self.requests[request_id] = made
         return made, True
@@ -160,15 +161,44 @@ class Store:
     async def exchange(self, owner, exchange_id):
         return self.exchanges.get((owner, exchange_id))
 
-    async def record(self, requester, owner, request, outcome, exchange):
+    async def record(self, requester, owner, request, outcome, exchange, origin=""):
         self.log.append((requester, owner, exchange, str(request), str(outcome)))
+        self.began[exchange] = origin
 
     async def log_about(self, owner):
         return [
-            {"id": i, "at": now(), "requester": r, "request": q, "outcome": o, "exchange": e}
+            {"id": i, "at": now(), "requester": r, "request": q, "outcome": o, "exchange": e,
+             "origin": self.began[e]}
             for i, (r, who, e, q, o) in reversed(list(enumerate(self.log)))
             if who == owner
         ]
+
+
+class Legs:
+    """Like PostgresLegs, in memory."""
+
+    def __init__(self):
+        self.rows = {}
+
+    async def get(self, leg_id):
+        return self.rows.get(leg_id)
+
+    async def tree(self, root):
+        return [leg for leg in self.rows.values() if leg.root == root]
+
+    async def begin(self, root):
+        self.rows.setdefault(root.id, root)
+
+    async def save(self, leg, children=()):
+        old = self.rows.get(leg.id)
+        if not old or not old.open:
+            return False
+        self.rows[leg.id] = leg
+        self.rows.update({child.id: child for child in children})
+        return True
+
+    async def forget(self, root):
+        self.rows = {k: leg for k, leg in self.rows.items() if leg.root != root}
 
 
 class PretendBots:
@@ -176,7 +206,9 @@ class PretendBots:
 
     def __init__(self, sources=("erp", "teams", "gmail")):
         self.sources = {p[0]: set(sources) for p in PEOPLE}
-        self.asked, self.fails = [], {}
+        self.asked, self.fails, self.about = [], {}, []
+        self.checked, self.combined, self.no_summary = [], [], False
+        self.gaps = {}  # whose answer leaves what open
 
     async def connected(self, owner):
         return self.sources[EMAIL[owner]]
@@ -184,8 +216,22 @@ class PretendBots:
     async def useful(self, question, topics):
         return topics
 
-    async def answer(self, owner, asker, name, question, sources):
+    async def missing(self, question, answer):
+        self.checked.append((question, answer))
+        found = self.gaps.get(answer.split(" says")[0], "")
+        if isinstance(found, Exception):
+            raise found
+        return found
+
+    async def combine(self, question, said):
+        self.combined.append((question, said))
+        if self.no_summary:
+            raise ConnectionError("away")
+        return f"SUMMARY of {len(said)}"
+
+    async def answer(self, owner, asker, name, question, sources, about=()):
         owner = EMAIL[owner]
+        self.about.append((owner, list(about)))
         self.asked.append((owner, asker, question, sources))
         if failures := self.fails.get(owner):
             problem = failures.pop(0)

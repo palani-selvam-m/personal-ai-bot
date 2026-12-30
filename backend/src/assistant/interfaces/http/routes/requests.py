@@ -60,6 +60,7 @@ def _lines(log: list[dict]) -> list[dict]:
                 "id": row["exchange"],  # empty for older ones, whose texts were not kept
                 "at": row["at"],
                 "requester": row["requester"],
+                "origin": row["origin"],
                 "outcome": row["outcome"],
                 "requests": [],
             },
@@ -80,15 +81,19 @@ async def overview(request: Request, user: CurrentUser) -> dict:
     chosen = await store.sharing(user.identity.id)
     waiting = await store.waiting(user.identity.id)
     log = await store.log_about(user.identity.id)
-    people = await store.people({r.requester for r in waiting} | {r["requester"] for r in log})
+    people = await store.people(
+        {p for r in waiting for p in (r.requester, r.origin) if p}
+        | {p for r in log for p in (r["requester"], r["origin"]) if p}
+    )
     chart = await container.org.chart()
     return {
         "configured": True,
         "pending": [
             {
                 "id": r.id,
-                "from": _name(people, r.requester),
-                "from_role": _role(chart, r.requester),
+                "from": _name(people, r.origin or r.requester),
+                "from_role": _role(chart, r.origin or r.requester),
+                "through": _name(people, r.requester) if r.origin else "",
                 "topics": r.topics,
                 "question": r.question,
                 "status": r.status,
@@ -103,8 +108,10 @@ async def overview(request: Request, user: CurrentUser) -> dict:
         "log": [
             {
                 **row,
-                "requester": _name(people, row["requester"]),
-                "role": _role(chart, row["requester"]),
+                "requester": _name(people, row["origin"] or row["requester"]),
+                "role": _role(chart, row["origin"] or row["requester"]),
+                "through": _name(people, row["requester"]) if row["origin"] else "",
+                "origin": "",
             }
             for row in _lines(log)
         ],

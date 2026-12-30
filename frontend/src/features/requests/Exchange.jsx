@@ -34,8 +34,8 @@ export default function Exchange({ line, onClose }) {
           <section className="told">
             <Initials name={line.requester} look="soft" />
             <div>
-              <small className="muted">{from}, through their assistant</small>
-              <blockquote>{texts.question}</blockquote>
+              <small className="muted">{from}, through {line.through || "their assistant"}</small>
+              {texts.question && <blockquote>{texts.question}</blockquote>}
             </div>
           </section>
           <section className="decision">

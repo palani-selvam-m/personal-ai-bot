@@ -17,12 +17,16 @@ export const HEADINGS = {
   watch: "Watch and tell me",
   schedule: "Repeat every week",
   colleague: "Ask a colleague",
+  chain: "Ask someone's team",
 };
 const LOOK_IN = { task_status: "tasks and projects", messages_summary: "Teams chats", mail_summary: "mail" };
 const FOOTNOTES = {
   ask: "These messages are sent as you, in Teams.",
   colleague: "They see your question here and decide what to answer. The reply comes to this chat.",
 };
+
+// Those between the user and the people asked, each once.
+export const between = (job) => [...new Set(job.details.people.flatMap((p) => p.through))].join(", ");
 
 export const when = (time) =>
   new Date(time).toLocaleString(undefined, {
@@ -85,6 +89,23 @@ export function JobDetails({ job }) {
         <Field name="Give up">{when(d.deadline)}</Field>
       </dl>
     );
+  if (job.kind === "chain")
+    return (
+      <dl>
+        <Field name="About">
+          {d.people.map((p) => (
+            <span key={p.user_id}>{p.person} <span className="muted">works for {p.through.at(-1)}</span></span>
+          ))}
+        </Field>
+        <Field name="Question">
+          <q>{d.question}</q>
+        </Field>
+        {job.status !== "waiting" && (
+          <Field name="Asked">{d.direct ? "Directly" : `Through ${between(job)}`}</Field>
+        )}
+        <Field name="Give up">{when(d.deadline)}</Field>
+      </dl>
+    );
   return (
     <dl>
       <Field name="Request">
@@ -105,8 +126,10 @@ export default function JobCard({ job, onChange, extra }) {
   const waiting = job.status === "waiting";
   const people = job.kind === "ask" ? job.details.people : [];
   const chosen = people.filter((p) => !unticked.has(p.chat_id));
+  const chain = job.kind === "chain";
+  const only = chain && job.details.people.length === 1 ? job.details.people[0].person : "";
   const confirmLabel =
-    { ask: `Confirm and send to ${chosen.length}`, colleague: `Ask ${job.details.person}` }[
+    { chain: `Ask through ${chain && between(job)}`, ask: `Confirm and send to ${chosen.length}`, colleague: `Ask ${job.details.person}` }[
       job.kind
     ] ?? "Confirm";
 
@@ -116,8 +139,15 @@ export default function JobCard({ job, onChange, extra }) {
     setUnticked(next);
   }
 
+  // Asked right after a click, because browsers only allow it then.
+  function start(data) {
+    if ("Notification" in window && Notification.permission === "default")
+      Notification.requestPermission();
+    return decide("confirm", data);
+  }
+
   async function decide(path, data) {
-    setBusy(path);
+    setBusy(data.direct ? "direct" : path);
     setError("");
     try {
       await apiPost(`/jobs/${job.id}/${path}`, data);
@@ -132,7 +162,7 @@ export default function JobCard({ job, onChange, extra }) {
   return (
     <section className="approval job" aria-label={HEADINGS[job.kind]}>
       <header>
-        <strong className="caps">{HEADINGS[job.kind]}</strong>
+        <strong className="caps">{chain && waiting ? "Choose who is asked" : HEADINGS[job.kind]}</strong>
         {waiting ? (
           <span className="badge attention">Not started yet</span>
         ) : (
@@ -162,25 +192,24 @@ export default function JobCard({ job, onChange, extra }) {
       {waiting && (
         <footer>
           <span className="muted">
-            {FOOTNOTES[job.kind] ??
-              "This sends nothing to anyone. It works while this app is running."}
+            {chain && `${between(job)} can see the question and the answer. If you ask directly, they only learn that you did.`}
+            {!chain && (FOOTNOTES[job.kind] ??
+              "This sends nothing to anyone. It works while this app is running.")}
           </span>
           <Button disabled={busy} busy={busy === "dismiss"} onClick={() => decide("dismiss", {})}>
             Dismiss
           </Button>
+          {chain && (
+            <Button disabled={busy} busy={busy === "direct"} onClick={() => start({ direct: true })}>
+              Ask {only || "them"} directly
+            </Button>
+          )}
           <Button
             className="primary"
             busy={busy === "confirm"}
             disabled={busy || (job.kind === "ask" && !chosen.length)}
-            onClick={() => {
-              // Asked here, because browsers only allow it right after a click.
-              if ("Notification" in window && Notification.permission === "default")
-                Notification.requestPermission();
-              return decide(
-                "confirm",
-                job.kind === "ask" ? { chat_ids: chosen.map((p) => p.chat_id) } : {},
-              );
-            }}
+            onClick={() =>
+              start(job.kind === "ask" ? { chat_ids: chosen.map((p) => p.chat_id) } : {})}
           >
             {busy === "confirm" ? "Working…" : confirmLabel}
           </Button>

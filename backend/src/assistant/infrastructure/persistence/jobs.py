@@ -10,6 +10,7 @@ from assistant.application import tracing
 from assistant.application.ports.jobs import ChatMessage
 from assistant.domain.entities.job import (
     Ask,
+    Chain,
     Colleague,
     Details,
     Job,
@@ -26,7 +27,7 @@ from assistant.infrastructure.security.knowledge_keys import Cipher, KnowledgeKe
 
 MAX_LISTED = 40
 KINDS = {
-    kind.__name__.lower(): TypeAdapter(kind) for kind in (Ask, Watch, Schedule, Colleague)
+    kind.__name__.lower(): TypeAdapter(kind) for kind in (Ask, Watch, Schedule, Colleague, Chain)
 }
 COLUMNS = (
     "id, conversation_id, kind, title, details, status, progress, result, unseen, "

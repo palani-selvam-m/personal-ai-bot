@@ -44,7 +44,7 @@ export default function Question({ item, run }) {
               {[item.from_role, "Colleague Question"].filter(Boolean).join(" • ")}
             </span>
           </p>
-          <small className="muted">Asked via their assistant • Expires {when(item.expires_at)}</small>
+          <small className="muted">{item.through ? `Passed on by ${item.through}, who also sees your answer` : "Asked via their assistant"} • Expires {when(item.expires_at)}</small>
         </div>
         <span className="badge attention">{drafting ? "Draft is being written" : "Needs your reply"}</span>
       </header>

@@ -2,10 +2,11 @@ import { useState } from "react";
 import { apiPost } from "../../shared/api/client.js";
 import Button from "../../shared/components/Button.jsx";
 import { JobStory, seen } from "../jobs/Followup.jsx";
-import { HEADINGS, when } from "../jobs/JobCard.jsx";
+import { between, when, HEADINGS } from "../jobs/JobCard.jsx";
 
 const GOT_IT = ["sent", "unknown"]; // they may have read it, so they may reply
-const LOST = { ask: "No more reminders are sent. ", colleague: "Your question is taken back. " };
+const LOST = { ask: "No more reminders are sent. ", colleague: "Your question is taken back. ",
+  chain: "Your question is taken back from everyone. " };
 
 function soon(time) {
   const at = new Date(time);
@@ -57,6 +58,16 @@ function What({ job }) {
         <p className="quoted">“{d.question}”</p>
       </>
     );
+  if (job.kind === "chain")
+    return (
+      <>
+        <h3>{job.progress || "Being asked"}</h3>
+        <p className="quoted">“{d.question}”</p>
+        <p className="muted">
+          About {d.people.map((p) => p.person).join(", ")} • {d.direct ? "asked directly" : `through ${between(job)}`}
+        </p>
+      </>
+    );
   if (job.kind === "ask")
     return (
       <>
@@ -75,16 +86,18 @@ function What({ job }) {
   );
 }
 
+const forPeople = (job) => ["colleague", "chain"].includes(job.kind);
+
 function times(job) {
   const d = job.details;
   const next = job.next_at && (new Date(job.next_at) <= new Date() ? "in a moment" : soon(job.next_at));
   if (job.kind === "schedule") return [next && `Next run: ${next}`];
   if (d.only_at_end) return [`Looks once: ${soon(d.until)}`];
   return [
-    job.kind === "colleague"
+    forPeople(job)
       ? job.decided_at && `Asked: ${soon(job.decided_at)}`
       : job.checked_at && `Checked: ${soon(job.checked_at)}`,
-    job.kind !== "colleague" && next && `Next check: ${next}`,
+    !forPeople(job) && next && `Next check: ${next}`,
     `Gives up: ${when(d.until ?? d.deadline)}`,
   ];
 }
@@ -104,7 +117,7 @@ export default function RunningCard({ job, onChange, onOpenChat }) {
   }
 
   async function stop() {
-    const after = job.kind === "colleague" ? "" : "Nothing already sent is taken back.";
+    const after = forPeople(job) ? "" : "Nothing already sent is taken back.";
     if (!window.confirm(`Stop this?\n\n${job.title}\n\n${LOST[job.kind] ?? ""}${after}`)) return;
     await run(() => apiPost(`/jobs/${job.id}/cancel`, {}));
   }
@@ -118,7 +131,7 @@ export default function RunningCard({ job, onChange, onOpenChat }) {
       <What job={job} />
       {job.result && (
         <div className="latest">
-          <strong>Last result {job.unseen && <span className="badge attention">New</span>}</strong>
+          <strong>{job.kind === "chain" ? "Known so far" : "Last result"} {job.unseen && <span className="badge attention">New</span>}</strong>
           <p className="steps">{job.result.replaceAll("**", "")}</p>
         </div>
       )}

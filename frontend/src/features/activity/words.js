@@ -6,12 +6,14 @@ export const KINDS = {
   draft: "Draft for a colleague",
   answer: "Reply to a colleague",
   approval: "Approval",
+  chain: "Question passed along the team",
 };
 
 const NAMES = {
   "follow_up:watch": "Follow-up: watched record",
   "follow_up:ask": "Follow-up: replies in Teams",
   "follow_up:colleague": "Follow-up: colleague's answer",
+  "follow_up:chain": "Follow-up: question passed along the team",
   "answer:send": "Reply to a colleague: sent",
   "answer:decline": "Reply to a colleague: declined",
   "approval:confirm": "Approval: confirmed",

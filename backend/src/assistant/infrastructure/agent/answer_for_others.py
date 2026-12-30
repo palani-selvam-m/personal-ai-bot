@@ -15,6 +15,7 @@ from langchain_core.tools import BaseTool, StructuredTool
 from assistant.application.ports.requests import BotAnswer
 from assistant.config import Settings
 from assistant.domain.policies.access import SOURCES, RequestType
+from assistant.infrastructure.agent import pass_on
 from assistant.infrastructure.agent.graph import LangGraphAgent
 from assistant.infrastructure.models.jev import JevRouter
 from assistant.infrastructure.sources.mcp import McpSources
@@ -28,7 +29,23 @@ none: say that you cannot see it.
 
 The question: {question}"""
 
+ABOUT_TEAM = """{asker}, a colleague, asks about {people}, who work for {owner}, whose assistant you
+are. The user in your instructions is {owner}. Answer {asker} directly, about {people} in the third
+person, from what {owner} can see of their work. Look up the records of {people}, not those of
+{owner}. Only answer the question, and leave out anything private or unrelated that you come across.
+Do not offer to do anything. If the question has several parts, answer each of them. If you cannot
+tell one from your sources, say so for that part: they are then asked themselves. A record you may
+not read is no sign that there is none: say that you cannot see it.
+
+The question: {question}"""
+
 RECORDS = ("Task", "Project")
+# When someone is away, never why, and not what they have left.
+LEAVE = "Leave Application"
+LEAVE_FIELDS = {
+    "name", "employee", "employee_name", "from_date", "to_date", "half_day", "status",
+    "workflow_state",
+}  # fmt: skip
 # Enough to find the owner's tasks. An employee record also holds pay and private details.
 PERSON_FIELDS = {"name", "employee_name", "user_id", "status", "designation"}
 READS = {"get_current_user", "get_schema", "get_list", "count_docs", "get_doc"}
@@ -55,10 +72,14 @@ def refusal(tool: str, args: dict[str, Any]) -> str:
         allowed = PERSON_FIELDS
         if not args.get("fields"):
             return f"Name the fields you need, from: {', '.join(sorted(allowed))}."
+    elif doctype == LEAVE and tool != "get_doc":
+        allowed = LEAVE_FIELDS
+        if tool == "get_list" and not args.get("fields"):
+            return f"Name the fields you need, from: {', '.join(sorted(allowed))}."
     elif doctype in RECORDS:
         allowed = None
     else:
-        return f"Only these can be read here: {', '.join(RECORDS)}."
+        return f"Only these can be read here: {', '.join((*RECORDS, LEAVE))}."
     try:
         # A name with a dot or a bracket would reach into other records.
         named = _named(args.get("filters"), doctype) + _named(args.get("or_filters"), doctype)
@@ -187,7 +208,13 @@ class Bots:
         return [t for t in topics if SOURCES[t][0] in chosen]
 
     async def answer(
-        self, owner: str, asker: str, name: str, question: str, sources: set[str]
+        self,
+        owner: str,
+        asker: str,
+        name: str,
+        question: str,
+        sources: set[str],
+        about: list[str] = (),
     ) -> BotAnswer:
         person = await asyncio.to_thread(self._workspace, owner)
         agent = LangGraphAgent(
@@ -197,10 +224,19 @@ class Bots:
             self._jev,
             outlook=person.outlook if "outlook" in sources else None,
         )
-        text = QUESTION.format(asker=asker, owner=name, question=question)
+        wording = ABOUT_TEAM if about else QUESTION
+        text = wording.format(
+            asker=asker, owner=name, question=question, people=" and ".join(about)
+        )
         answer = await agent.ask(text, [])
         # The warnings themselves can hold addresses and errors of the owner's connections.
         warnings = ["Not everything could be checked."] if answer.warnings else []
         if not answer.text.strip():
             raise ConnectionError("The sources gave nothing.")
         return BotAnswer(answer.text, warnings)
+
+    async def missing(self, question: str, answer: str) -> str:
+        return await pass_on.missing(self._settings, question, answer)
+
+    async def combine(self, question: str, said: list[tuple[str, str]]) -> str:
+        return await pass_on.combine(self._settings, question, said)

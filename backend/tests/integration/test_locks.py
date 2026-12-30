@@ -116,7 +116,7 @@ def test_nothing_can_be_saved_under_someone_else_and_no_other_table_is_open():
                 f"select * from {table}"
                 for table in ("app_users", "logins", "connections", "app_connections", "agents",
                               "sharing", "bot_requests", "access_log", "org_chart", "org_changes",
-                              "traces", "trace_steps")
+                              "traces", "trace_steps", "chain_legs")
             ),
         )  # fmt: skip
         for statement in foreign:

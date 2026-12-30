@@ -2,7 +2,7 @@
 
 from datetime import datetime, time, timedelta
 
-from assistant.domain.entities.job import Ask, Colleague, Details, Schedule, Watch, Weekday
+from assistant.domain.entities.job import Ask, Chain, Colleague, Details, Schedule, Watch, Weekday
 from assistant.domain.errors import DomainError
 
 MAX_PEOPLE = 10
@@ -51,7 +51,7 @@ def check(details: Details, now: datetime) -> None:
             _check_end(details.until, now)
         case Schedule():
             _check_schedule(details)
-        case Colleague():
+        case Colleague() | Chain():
             _check_end(details.deadline, now)
             if not details.question.strip():
                 raise DomainError("The question is empty.")

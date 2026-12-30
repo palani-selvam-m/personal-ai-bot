@@ -99,6 +99,15 @@ latest tables (run the `migrate` command again after an update).
 Ask, for example: "Is the banner approved, and is the client portal late?" Your assistant finds the
 right people below you, has their assistants asked, and combines what they say into one answer.
 
+Questions go **one step at a time** along the team chart. If you ask about someone who works for one
+of your leads, a card lets you choose, and nobody is asked before that:
+- **Through the lead:** the lead's assistant answers first, and only what is missing goes to the person.
+  You get one summary. The lead can see the question and the answer, and the card says so.
+- **Directly** (CEO, SPM and PM): the lead only learns that you asked, not what.
+
+Either way the person's own sharing choices apply. An open question closes after three days, and the
+result names everyone who did not answer.
+
 This needs the team chart above. Someone can be asked once they are on it and have connected a source.
 
 - **Each person chooses what their assistant may tell**, in the **Action Center**, under Privacy
@@ -108,7 +117,8 @@ This needs the team chart above. Someone can be asked once they are on it and ha
   changes it if they like, and presses Send or Decline. The reply comes to your chat. Without one,
   the question ends after 3 days.
 - **Only downwards** in the chart, through all levels.
-- **Never used for others:** memory, saved chats, and ERP records other than tasks and projects.
+- **Never used for others:** memory, saved chats, and ERP records other than tasks, projects, and when
+  someone is on leave (never why, or how much is left).
 - **At most 5 people** for one message: each of their assistants uses OpenAI like a normal question.
 - Name the people to ask. With `TYPESAFE_API_KEY`, Jev also finds them when you don't. It then
   receives the question, and the roles and project names of the people below you.

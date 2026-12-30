@@ -15,6 +15,7 @@ export const OUTCOMES = {
   answered: "you sent an answer",
   rejected: "you declined",
   denied: "refused",
+  direct: "asked someone in your team directly",
   not_connected: "nothing connected to look in",
   failed: "could not be answered",
 };
@@ -25,6 +26,7 @@ export const DECISIONS = {
   answered: "You checked the answer and sent it",
   rejected: "You declined. Nothing was shared.",
   denied: "Refused. Nothing was shared.",
+  direct: "They skipped you. The question and the answer stay between them.",
   not_connected: "Nothing was shared: no connected source to look in",
   failed: "No answer was given",
 };

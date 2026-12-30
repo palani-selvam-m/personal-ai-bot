@@ -5,6 +5,7 @@ from uuid import UUID
 
 from assistant.application import tracing
 from assistant.application.ports.requests import BotRequest, Exchange, Member, Profile, Status
+from assistant.domain.entities.leg import Leg
 from assistant.domain.policies.access import (
     KEEP_ANSWER,
     KEEP_EXCHANGE,
@@ -17,7 +18,7 @@ from assistant.infrastructure.security.knowledge_keys import KnowledgeKeys
 
 COLUMNS = (
     "id, requester, owner, topics, question, status, draft, note, answer, created_at, "
-    "expires_at, trace"
+    "expires_at, trace, leg, origin"
 )
 WAITING = "('drafting', 'pending')"
 MAX_LOG = 30
@@ -105,12 +106,20 @@ class PostgresRequests:
             )
 
     async def create(
-        self, request_id: str, requester: str, owner: str, topics: list[RequestType], question: str
+        self,
+        request_id: str,
+        requester: str,
+        owner: str,
+        topics: list[RequestType],
+        question: str,
+        leg: Leg | None = None,
+        origin: str = "",
     ) -> tuple[BotRequest, bool]:
         async with self._database.system_connection() as db:
             row = await db.fetchrow(
                 "insert into bot_requests (id, requester, owner, topics, question, expires_at, "
-                "trace) values ($1, $2, $3, $4, $5, now() + $6::interval, $7) "
+                "trace, leg, origin) values ($1, $2, $3, $4, $5, "
+                "coalesce($8::timestamptz, now() + $6::interval), $7, $9, $10) "
                 f"on conflict do nothing returning {COLUMNS}",
                 UUID(request_id),
                 requester,
@@ -119,6 +128,9 @@ class PostgresRequests:
                 self._keys.of(owner).seal(question),
                 OWNER_TIME,
                 tracing.origin(),
+                leg and leg.expires_at,
+                UUID(leg.id) if leg else None,
+                origin or None,
             )
             if row:
                 return self._request(row), True
@@ -214,8 +226,8 @@ class PostgresRequests:
                 KEEP_EXCHANGE,
             )
             await db.execute(
-                "insert into exchanges (id, user_id, requester, question, answer, note) "
-                "values ($1, $2, $3, $4, $5, $6) "
+                "insert into exchanges (id, user_id, requester, question, answer, note, origin) "
+                "values ($1, $2, $3, $4, $5, $6, $7) "
                 "on conflict (id) do update set answer = $5, note = $6",
                 UUID(exchange.id),
                 owner,
@@ -223,12 +235,13 @@ class PostgresRequests:
                 seal(exchange.question),
                 seal(exchange.answer),
                 seal(exchange.note),
+                exchange.origin or None,
             )
 
     async def exchange(self, owner: str, exchange_id: str) -> Exchange | None:
         async with self._database.connection(owner) as db:
             row = await db.fetchrow(
-                "select id, requester, question, answer, note, at from exchanges "
+                "select id, requester, question, answer, note, at, origin from exchanges "
                 "where user_id = $1 and id = $2 and at >= now() - $3::interval",
                 owner,
                 UUID(exchange_id),
@@ -237,35 +250,48 @@ class PostgresRequests:
         if not row:
             return None
         values = dict(row) | {name: str(row[name]) for name in ("id", "requester")}
+        values["origin"] = str(row["origin"] or "")
         cipher = self._keys.of(owner)
         values |= {name: cipher.open(row[name]) for name in ("question", "answer", "note")}
         return Exchange(**values)
 
     async def record(
-        self, requester: str, owner: str, request: str, outcome: str, exchange: str
+        self,
+        requester: str,
+        owner: str,
+        request: str,
+        outcome: str,
+        exchange: str,
+        origin: str = "",
     ) -> None:
         async with self._database.system_connection() as db:
             await db.execute(
-                "insert into access_log (requester, owner, request, outcome, exchange) "
-                "values ($1, $2, $3, $4, $5)",
+                "insert into access_log (requester, owner, request, outcome, exchange, origin) "
+                "values ($1, $2, $3, $4, $5, $6)",
                 requester,
                 owner,
                 str(request),
                 str(outcome),
                 UUID(exchange),
+                origin or None,
             )
 
     async def log_about(self, owner: str) -> list[dict]:
         async with self._database.system_connection() as db:
             rows = await db.fetch(
-                "select id, at, requester, request, outcome, exchange from access_log "
+                "select id, at, requester, request, outcome, exchange, origin from access_log "
                 "where owner = $1 "
                 "order by id desc limit $2",
                 owner,
                 MAX_LOG,
             )
         return [
-            {**row, "requester": str(row["requester"]), "exchange": str(row["exchange"] or "")}
+            {
+                **row,
+                "requester": str(row["requester"]),
+                "exchange": str(row["exchange"] or ""),
+                "origin": str(row["origin"] or ""),
+            }
             for row in rows
         ]
 
@@ -277,6 +303,7 @@ class PostgresRequests:
     def _request(self, row) -> BotRequest:
         values = dict(row)
         values |= {name: str(values[name]) for name in ("id", "requester", "owner")}
+        values |= {name: str(values[name] or "") for name in ("leg", "origin")}
         cipher = self._keys.of(values["owner"])
         values |= {t: cipher.open(values[t]) for t in ("question", "draft", "note", "answer")}
         values["topics"] = [RequestType(t) for t in values["topics"]]

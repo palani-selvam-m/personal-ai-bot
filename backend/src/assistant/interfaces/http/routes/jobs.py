@@ -18,6 +18,7 @@ router = APIRouter(prefix="/jobs", dependencies=[Depends(require_trusted)])
 
 class Confirmed(BaseModel):
     chat_ids: Annotated[list[str], Field(max_length=MAX_PEOPLE)] | None = None
+    direct: bool = False
 
 
 class Seen(BaseModel):
@@ -60,7 +61,7 @@ async def list_jobs(
 @router.post("/{job_id}/confirm")
 async def confirm(job_id: UUID, body: Confirmed, user: CurrentUser) -> dict:
     manage = user.manage_jobs
-    return as_dict(await manage.confirm(str(job_id), body.chat_ids))
+    return as_dict(await manage.confirm(str(job_id), body.chat_ids, body.direct))
 
 
 @router.post("/{job_id}/dismiss")

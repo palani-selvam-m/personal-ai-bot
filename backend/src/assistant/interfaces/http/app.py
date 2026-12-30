@@ -45,6 +45,7 @@ def create_app(container: Container | None = None) -> FastAPI:
             await container.orchestrator.resume()
         yield
         await container.scheduler.close()
+        await container.chain.close()
         await container.orchestrator.close()
         await container.network.close()
         await app.state.temporal.aclose()

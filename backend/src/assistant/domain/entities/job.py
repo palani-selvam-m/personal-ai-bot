@@ -65,7 +65,26 @@ class Colleague:
     deadline: datetime
 
 
-Details = Ask | Watch | Schedule | Colleague
+@dataclass(frozen=True)
+class Target:
+    """Someone further down than one step."""
+
+    person: str
+    user_id: str
+    through: list[str]  # the names of those in between, from the top
+
+
+@dataclass(frozen=True)
+class Chain:
+    """Passes a question along the team chart, or straight to them if the user chooses that."""
+
+    question: str
+    people: list[Target]
+    deadline: datetime
+    direct: bool = False
+
+
+Details = Ask | Watch | Schedule | Colleague | Chain
 
 
 @dataclass(frozen=True)

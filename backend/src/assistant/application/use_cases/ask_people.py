@@ -11,8 +11,9 @@ from assistant.application.ports.requests import (
     RequestStore,
 )
 from assistant.application.use_cases.find_people import FindPeople
+from assistant.application.use_cases.run_chain import RunChain, Standing
 from assistant.domain.entities.identity import Identity
-from assistant.domain.entities.job import Colleague, Job
+from assistant.domain.entities.job import Chain, Colleague, Job, Target
 from assistant.domain.errors import DomainError
 from assistant.domain.policies.access import (
     LABELS,
@@ -55,7 +56,9 @@ class AskPeople:
         store: RequestStore,
         network: BotNetwork,
         now: Callable[[], datetime],
+        chain: RunChain | None = None,
     ) -> None:
+        self._chain = chain
         self._user = user
         self._find = find
         self._store = store
@@ -72,6 +75,7 @@ class AskPeople:
         said: list[Said] = []
         warnings: list[str] = []
         todo: list[tuple[Place, str]] = []
+        further: list[Job] = []  # nothing goes to them before the user has chosen the way
         try:
             async with asyncio.timeout(QUESTION_TIME.total_seconds()):
                 tell("Finding the right people")
@@ -80,8 +84,21 @@ class AskPeople:
                     warnings += found.warnings
                     if found.problem:
                         said.append(Said(NOBODY, item.question, found.problem, False))
-                    todo += [(member, item.question) for member in found.people]
-                if len({m.user_id for m, _ in todo}) > MAX_PEOPLE:
+                    targets = []
+                    for member in found.people:
+                        between = await self._find.between(self._user.id, member.user_id)
+                        if between:
+                            through = [p.name for p in between]
+                            targets.append(Target(member.name, member.user_id, through))
+                        else:
+                            todo.append((member, item.question))
+                    if targets:
+                        further.append(self._way(item.question, targets))
+                        said += [Said(t.person, item.question, _choose(t), False) for t in targets]
+                asked = {m.user_id for m, _ in todo} | {
+                    t.user_id for job in further for t in job.details.people
+                }
+                if len(asked) > MAX_PEOPLE:
                     problem = f"I can ask at most {MAX_PEOPLE} people for one message."
                     return Asked([Said(NOBODY, "", problem, False)], [], warnings)
                 if todo:
@@ -89,7 +106,7 @@ class AskPeople:
                 replies = await asyncio.gather(*(self._ask(m, q) for m, q in todo))
         except TimeoutError:
             return Asked(said, [], [*warnings, "Asking the others took too long."])
-        jobs = []
+        jobs = further
         for (member, question), (reply, reached) in zip(todo, replies, strict=True):
             said.append(Said(member.name, question, _spoken(member, reply), reached))
             warnings += [f"{member.name}: {w}" for w in reply.warnings]
@@ -119,6 +136,21 @@ class AskPeople:
             ),
         )
 
+    def _way(self, question: str, targets: list[Target]) -> Job:
+        return Job(
+            title=f"Ask about {_listed(t.person for t in targets)}",
+            details=Chain(question, targets, self._now() + OWNER_TIME),
+        )
+
+    # For questions to people further down, once the user has chosen the way
+
+    async def pass_on(self, job: Job) -> Standing:
+        way: Chain = job.details
+        people = [t.user_id for t in way.people]
+        return await self._chain.look(
+            self._user.id, job.id, way.question, people, way.direct, way.deadline
+        )
+
     # For the questions their owner decides on, once the user has confirmed
 
     async def ask_owner(self, job: Job) -> Reply:
@@ -129,6 +161,9 @@ class AskPeople:
         )
 
     async def withdraw(self, job: Job) -> None:
+        if isinstance(job.details, Chain):
+            await self._chain.withdraw(self._user.id, job.id)
+            return
         await self._network.withdraw(self._user.id, await self._bot(job.details), job.id)
 
     async def _bot(self, asked: Colleague) -> str:
@@ -154,6 +189,13 @@ def _spoken(member: Place, reply: Reply) -> str:
             f"needs the button on the card “Ask {member.name}” below."
         )
     return "\n\n".join(parts) or f"{member.name}'s assistant has nothing it could look at."
+
+
+def _choose(target: Target) -> str:
+    return (
+        f"Nothing was asked yet. {target.person} works for {_listed(target.through)}. Choose on "
+        "the card below whether to ask through them or directly."
+    )
 
 
 def _names(topics: list[RequestType]) -> str:

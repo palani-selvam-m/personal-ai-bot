@@ -21,6 +21,7 @@ from assistant.application.use_cases.decide_actions import DecideActions
 from assistant.application.use_cases.find_people import FindPeople
 from assistant.application.use_cases.manage_jobs import ManageJobs
 from assistant.application.use_cases.orchestrator import Orchestrator, request_id_of
+from assistant.application.use_cases.run_chain import RunChain
 from assistant.application.use_cases.run_jobs import RunEveryonesJobs, RunJobs
 from assistant.config import Settings
 from assistant.domain.entities.identity import SINGLE_USER, Identity, Login
@@ -41,6 +42,7 @@ from assistant.infrastructure.persistence.actions import PostgresActions
 from assistant.infrastructure.persistence.conversations import PostgresConversations
 from assistant.infrastructure.persistence.feedback import FeedbackLog
 from assistant.infrastructure.persistence.jobs import PostgresJobRegistry, PostgresJobs
+from assistant.infrastructure.persistence.legs import PostgresLegs
 from assistant.infrastructure.persistence.memories import PostgresMemories
 from assistant.infrastructure.persistence.org_chart import PostgresOrgChart
 from assistant.infrastructure.persistence.postgres import Postgres
@@ -123,6 +125,7 @@ class Container(Assistant):
     passes: Passes
     network: A2ANetwork
     orchestrator: Orchestrator
+    chain: RunChain
     feedback: FeedbackLog
     # What everyone's use of the app looks like, for administrators.
     traces: PostgresTraces
@@ -204,7 +207,7 @@ class Container(Assistant):
         find = FindPeople(self.org, self.request_store, self.jev)
         zone = ZoneInfo(settings.timezone)
         ask_people = AskPeople(
-            user, find, self.request_store, self.network, lambda: datetime.now(zone)
+            user, find, self.request_store, self.network, lambda: datetime.now(zone), self.chain
         )
         assistant = build_assistant(
             settings,
@@ -328,6 +331,7 @@ def build_assistant(
             ask_people and ask_people.ask_owner,
             ask_people and ask_people.withdraw,
             tracer,
+            ask_people and ask_people.pass_on,
         ),
     )
 
@@ -351,6 +355,8 @@ def build_container(settings: Settings | None = None) -> Container:
     org = PostgresOrgChart(postgres)
     passes = Passes(store)
     bots = Bots(settings, jev, lambda user_id: container.workspace(user_id))
+    legs = PostgresLegs(postgres, keys)
+    network = A2ANetwork(passes)
     registry = PostgresJobRegistry(postgres, keys)
     # The scheduler finds each job's owner in the container, which is made after it.
     everyones = RunEveryonesJobs(registry, lambda owner: container.jobs_of(owner))
@@ -361,6 +367,15 @@ def build_container(settings: Settings | None = None) -> Container:
     tracer = tracing.Tracer(trace_writer)
     assistant = build_assistant(
         settings, postgres, scheduler, jev, keys, SINGLE_USER.id, gmail, mcp, tracer=tracer
+    )
+    chain = RunChain(
+        org,
+        request_store,
+        legs,
+        network,
+        bots,
+        lambda asker, root: container.tell_asker(asker, root),
+        tracer,
     )
     container = Container(
         settings=settings,
@@ -387,13 +402,16 @@ def build_container(settings: Settings | None = None) -> Container:
         org=org,
         profiles=Profiles(request_store),
         passes=passes,
-        network=A2ANetwork(passes),
+        network=network,
+        chain=chain,
         orchestrator=Orchestrator(
             org,
             request_store,
             bots,
             lambda asker, request: container.tell_asker(asker, request),
             tracer,
+            legs,
+            chain.wake,
         ),
         traces=traces,
         trace_writer=trace_writer,

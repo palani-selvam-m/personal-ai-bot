@@ -57,13 +57,25 @@ function Sharing({ sharing, run }) {
         <h2>Privacy boundaries</h2>
         <p className="muted">
           What your assistant may tell the people above you on the team chart. “Always share” answers
-          at once, without asking you. Your memory and your chats with the assistant are never used.
+          at once, without asking you. If they ask through your lead, your lead sees it too. Your memory and your chats with the assistant are never used.
         </p>
       </div>
       {Object.entries(sharing).map(([request, choice]) => (
         <Choice key={request} request={request} choice={choice} run={run} />
       ))}
     </section>
+  );
+}
+
+// A browser only asks for this right after a click.
+function Alerts() {
+  const [asked, setAsked] = useState(!("Notification" in window) || Notification.permission !== "default");
+  if (asked) return null;
+  return (
+    <p className="notice alerts">
+      Get a message on this computer when a colleague's question arrives.{" "}
+      <Button onClick={() => Notification.requestPermission().then(() => setAsked(true))}>Turn on</Button>
+    </p>
   );
 }
 
@@ -148,6 +160,7 @@ export default function ActionCenter({ go, actions, version, onAction, jobs, req
           </div>
         )}
 
+        {shows("questions") && data?.configured && <Alerts />}
         {shows("questions") && pending.map((r) => <Question key={r.id} item={r} run={run} />)}
         {shows("actions") && cards.map(({ chat, ids }) => (
           <ActionCard key={ids[0]} ids={ids} version={version} onChange={onAction} extra={toChat(chat)} />
@@ -187,7 +200,8 @@ export default function ActionCenter({ go, actions, version, onAction, jobs, req
                 const text = (
                   <>
                     <strong>{r.requester}</strong>
-                    {r.role && <span className="muted"> ({r.role})</span>}:{" "}
+                    {r.role && <span className="muted"> ({r.role})</span>}
+                    {r.through && `, through ${r.through}`}:{" "}
                     {r.requests.map((q) => NAMES[q] || q).join(", ")},{" "}
                     {OUTCOMES[r.outcome] || r.outcome.replaceAll("_", " ")}
                     <br />

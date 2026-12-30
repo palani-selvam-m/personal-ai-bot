@@ -37,7 +37,7 @@ from assistant.infrastructure.observability.langfuse import Langfuse
 from assistant.infrastructure.observability.writer import TraceWriter
 from assistant.infrastructure.sources.mcp import CALLS
 from assistant.interfaces.http.app import create_app
-from tests.unit.company import ELI, ID, KARTHIK, RAJ
+from tests.unit.company import ELI, ID, KARTHIK, KUMARESAN, RAJ
 from tests.unit.test_agent_graph import FakeJev, plan
 from tests.unit.test_colleagues import World
 from tests.unit.test_requests import TEAMS, Company, waiting_question
@@ -356,13 +356,13 @@ def test_a_colleagues_assistant_works_in_the_askers_trace_on_its_own_account(tmp
     async def run():
         for topic in RequestType:
             await company.store.save_sharing(ID[ELI], topic, Sharing.ALLOW)
-        with tracer.of(ID[KARTHIK]).trace("question", "chat"):
-            return await company.network.ask(ID[KARTHIK], company.store.bot(ELI), "Is it late?")
+        with tracer.of(ID[KUMARESAN]).trace("question", "chat"):
+            return await company.network.ask(ID[KUMARESAN], company.store.bot(ELI), "Is it late?")
 
     assert asyncio.run(run()).state == "answered"
     trace, steps = sink.only
     (theirs,) = [s for s in steps if s.kind == "colleague"]
-    assert (trace.user_id, theirs.user_id) == (ID[KARTHIK], ID[ELI])
+    assert (trace.user_id, theirs.user_id) == (ID[KUMARESAN], ID[ELI])
 
 
 def test_a_draft_and_its_answer_point_back_to_the_question(tmp_path):

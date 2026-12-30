@@ -76,7 +76,11 @@ LABELS: dict[RequestType, str] = {
     RequestType.MAIL_SUMMARY: "mail",
 }
 
+# Who may skip the people in between, with a click of their own. Never upwards.
+MAY_ASK_DIRECTLY = frozenset({"ceo", "spm", "pm"})
+
 MAX_PEOPLE = 5  # asked for one question: each of them costs an answer of its own
+MAX_WORKING = 5  # bots at a time, for questions that are passed on
 MAX_WAITING = 10  # questions from one person that wait for the same owner
 MAX_TEXT = 4000
 QUESTION_TIME = timedelta(minutes=5)  # for everyone asked together

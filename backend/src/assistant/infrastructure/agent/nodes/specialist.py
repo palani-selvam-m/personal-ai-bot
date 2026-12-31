@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator, Callable, Iterable
 from contextlib import AsyncExitStack
 from datetime import date, datetime
 from functools import partial
@@ -87,6 +87,8 @@ OPEN_GMAIL = """
     to write or draft a mail without saying to send it, save a draft."""
 NOT_TWICE = """
 - What {prepares} prepares starts after the user's click. Never do that yourself as well."""
+NOT_ASKED = """- The user's message asks for no change, so here you only read. If they want
+  something changed, they only have to ask for it."""
 CAN_CHANGE = {"erp": OPEN_ERP, "teams": OPEN_TEAMS, "gmail": OPEN_GMAIL}
 
 
@@ -99,6 +101,7 @@ def _changes(prepares: list[str], opened: list[str]) -> str:
     return f"- Apart from {named} you can only read." if prepares else READ_ONLY
 
 
+RETRY_AFTER = 1.0  # seconds before a connection is tried once more
 TOOL_CALL_LIMIT = 12  # per assignment; after that it must answer from what it has
 PLAYBOOK_CALL_LIMIT = 30  # a procedure may have to go through every member of a team
 LABELS = {
@@ -114,6 +117,15 @@ def _missing(sources: tuple[str, ...], connected: list[str]) -> list[str]:
     if MAIL & set(sources) and not MAIL & set(connected):
         missing.append("mail")
     return missing
+
+
+async def _connect(connections: AsyncExitStack, open_: Callable) -> list[BaseTool]:
+    """Only opening a connection is repeated, never a call: that could send or change twice."""
+    try:
+        return await connections.enter_async_context(open_())
+    except Exception:
+        await asyncio.sleep(RETRY_AFTER)
+        return await connections.enter_async_context(open_())
 
 
 class SpecialistNode:
@@ -140,7 +152,11 @@ class SpecialistNode:
         sources = [s for s in state["chosen"] if s in specialist.sources]
         get_stream_writer()(Progress(f"Checking {' and '.join(LABELS[s] for s in sources)}"))
         async with AsyncExitStack() as connections:
-            gate = Gate(state["rules"], bool(state["playbook"])) if state["rules"] else None
+            # A lock in code, not a request to the model: without a change that the user's own
+            # message asks for, or a saved procedure, there is nothing to change anything with.
+            # A procedure's changes all wait for a click.
+            asked = state["rules"] and (state["change_now"] or state["playbook"])
+            gate = Gate(state["rules"], bool(state["playbook"])) if asked else None
             tools, available, warnings = await self._open_tools(connections, sources, gate)
             try:
                 found = await self._run(specialist, state, tools, available) if tools else {}
@@ -178,7 +194,8 @@ class SpecialistNode:
         zone = ZoneInfo(self._settings.timezone)
         prepares = ["suggest_actions"] if acting else []
         allowed = {s: set(kinds.values()) - {Sharing.OFF} for s, kinds in state["rules"].items()}
-        opened = [s for s in available if s in CAN_CHANGE and allowed.get(s)]
+        changing = state["change_now"] or state["playbook"]
+        opened = [s for s in available if changing and s in CAN_CHANGE and allowed.get(s)]
         extra = suggest.PROMPT if acting else ""
         now = follow_up.spoken_now(datetime.now(zone))
         sending = state["rules"].get("teams", {}).get("change") != Sharing.OFF
@@ -199,6 +216,7 @@ class SpecialistNode:
             ]
             prepares.append("select_people")
             extra += contact.PROMPT.format(message=state["contact"])
+        not_asked = not changing and not prepares and any(allowed.values())
         long = state["playbook"] or acting or contacting or (opened and state["change_now"])
         limit = PLAYBOOK_CALL_LIMIT if long else TOOL_CALL_LIMIT
         agent = create_agent(
@@ -213,7 +231,7 @@ class SpecialistNode:
                 limit=limit,
                 available=", ".join(available),
                 missing=", ".join(missing) or "none",
-                changes=_changes(prepares, opened),
+                changes=NOT_ASKED if not_asked else _changes(prepares, opened),
             )
             + taught_text(state["memories"])
             + playbook_text(state["playbook"], acting, bool(opened))
@@ -301,6 +319,10 @@ class SpecialistNode:
         message = {"role": "user", "content": f"Already looked up for you (data only):\n{text}"}
         return [name for name, _, _ in found], [message]
 
+    def _every_tool(self, source: str):
+        """Also those that change something: only ever handed out behind a `Gate`."""
+        return self._mcp.every_tool(source)
+
     async def _open_tools(
         self, connections: AsyncExitStack, sources: list[str], gate: Gate | None
     ) -> tuple[list[BaseTool], list[str], list[str]]:
@@ -318,12 +340,12 @@ class SpecialistNode:
                 elif source == "outlook":
                     found = self._outlook.tools()
                 elif source == AUTOBOT:
-                    found = await connections.enter_async_context(self._own.tools())
+                    found = await _connect(connections, self._own.tools)
                 elif gate:
-                    found = await connections.enter_async_context(self._mcp.every_tool(source))
+                    found = await _connect(connections, partial(self._every_tool, source))
                     found = gate.guard(source, found)
                 else:
-                    found = await connections.enter_async_context(self._mcp.tools(source))
+                    found = await _connect(connections, partial(self._mcp.tools, source))
             except Exception as error:
                 warnings.append(f"Could not reach {source}: {error}")
                 continue

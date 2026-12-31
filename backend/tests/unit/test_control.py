@@ -394,10 +394,10 @@ class Calling(FakeSpecialistModel):
 
 @pytest.fixture
 def chat(monkeypatch, world):
-    def ask(rules, *calls, name="communication", own=True, playbook=False, **planned):
+    def ask(rules, *calls, name="communication", own=True, playbook=False, change=True, **planned):
         plan = Plan(
             assignments=[{"specialist": name, "task": "do it"}], needs_followup=False,
-            playbook="1" if playbook else "", change_now=True, **planned,
+            playbook="1" if playbook else "", change_now=change, **planned,
         )  # fmt: skip
         ask.supervisor, ask.writer, ask.told = FakeSupervisor(plan), Writer(), []
         calls = [{"name": tool, "args": args} for tool, args in calls]
@@ -425,6 +425,13 @@ def test_in_the_own_chat_the_rules_decide(chat, world):
     assert [c.tool for c in answer.changes] == ["teams_send_message", "teams_delete_message"]
     answer = chat(Rules(teams_change="off"), sending, deleting)
     assert answer.changes == [] and len(world.done) == 1
+
+
+def test_a_question_cannot_change_anything_whatever_the_model_tries(chat, world):
+    calls = [("teams_send_message", SEND), ("teams_do", {"action": "help"})]
+    answer = chat(Rules(teams_change="allow", teams_final="allow"), *calls, change=False)
+    assert (answer.changes, world.done) == ([], [])
+    assert not {"teams_send_message", "teams_do", "teams_delete_message"} & chat.told[0]
 
 
 def test_a_playbook_gives_no_rights(chat, world):

@@ -279,6 +279,8 @@ function Card({ job, onChange, extra }) {
             {chain && !team && (through
               ? `${through} can see the question and the answer. If you ask directly, they only learn that you did.`
               : "These are many people. Each of their assistants looks for an answer.")}
+            {/* CALLS_PER_PERSON in the backend's access policy */}
+            {chain && ` This takes about ${4 * job.details.people.length} AI calls.`}
             {!chain && (FOOTNOTES[job.kind] ??
               "This sends nothing to anyone. It works while this app is running.")}
           </span>

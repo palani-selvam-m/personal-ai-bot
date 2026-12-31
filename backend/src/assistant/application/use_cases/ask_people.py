@@ -201,7 +201,8 @@ class AskPeople:
                 question=item.question,
                 topics=[t.value for t in reply.can_ask],
                 deadline=self._now() + OWNER_TIME,
-                wanted=item.wanted,
+                # What was answered already is marked, so that the owner only has the rest.
+                wanted=reply.rest if reply.text else item.wanted,
             ),
         )
 
@@ -353,7 +354,12 @@ def _spoken(member: Place, reply: Reply) -> str:
         parts.append(f"No answer about {member.name}. {reply.text}")
     elif reply.state == "failed":
         parts.append(f"{member.name}'s assistant gave no answer.")
-    if reply.can_ask:
+    if reply.can_ask and reply.text:
+        parts.append(
+            f"Still waiting for {member.name}:\n{_open(reply)}\n\nThey were not asked yet: that "
+            f"needs the button on the card “Ask {member.name}” below."
+        )
+    elif reply.can_ask:
         parts.append(
             f"Their assistant could not answer this for certain:\n{_open(reply)}\n\nSo nothing was "
             f"shared yet, and {member.name} was not asked: that needs the button on the card "

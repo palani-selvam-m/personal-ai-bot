@@ -622,7 +622,8 @@ class SuperviseNode:
         findings = state.get("findings", [])
         # One that already ran could have looked further itself, so a follow-up is for the others.
         done = {f["specialist"] for f in findings}
-        available = [s for s in available_specialists(state["chosen"]) if s.name not in done]
+        connected = state.get("connected") or state["chosen"]
+        available = [s for s in available_specialists(connected) if s.name not in done]
         if not available:
             return {
                 "round": round_,
@@ -648,10 +649,12 @@ class SuperviseNode:
         playbooks = {n: m for n, m in numbered.items() if m.kind == "playbook"}
         # Findings hold other people's text, so nothing is learned once there are any.
         can_teach = state["can_teach"] and not findings
-        can_act = state["can_act"] and not findings and "erp" in state["chosen"]
+        can_act = state["can_act"] and not findings and "erp" in connected
         can_follow_up = state["can_follow_up"] and not findings
         can_ask_people = state.get("can_ask_people", False) and not findings
-        open_ = bool(state["rules"].keys() & set(state["chosen"]))
+        # Whether to change something is settled once, before anything others wrote was read.
+        may_change = bool(state["rules"].keys() & set(connected))
+        open_ = may_change and not findings
         mentioned = state.get("mentioned", []) if can_ask_people else []
         earlier = [m["content"] for m in state["messages"][:-1] if m["role"] == "user"][::-1]
         now = datetime.now(ZoneInfo(self._settings.timezone))
@@ -673,7 +676,7 @@ class SuperviseNode:
             prompt += ACTING
         if can_follow_up:
             prompt += FOLLOWING_UP.format(now=spoken_now(now))
-        if open_:
+        if open_ or (may_change and state.get("change_now")):
             prompt += CHANGING + (NOT_BOTH if can_act else "")
         if can_ask_people:
             listed = "\n".join(
@@ -722,7 +725,8 @@ class SuperviseNode:
                 warnings = ["The follow-up could not be planned, so this may be incomplete."]
             else:
                 question = state["messages"][-1]["content"]
-                assignments = {s.name: question for s in available}
+                guessed = [s for s in available if set(s.sources) & set(state["chosen"])]
+                assignments = {s.name: question for s in guessed or available}
                 warnings = ["Could not choose a specialist, so all of them were asked."]
         to_remember = _changes(plan.memory, numbered) if plan and can_teach else []
         if any(c.memory.kind == "playbook" and c.action != "forgotten" for c in to_remember):
@@ -769,7 +773,9 @@ class SuperviseNode:
         playbook = state.get("playbook")
         if plan and not findings:
             playbook = playbooks.get(plan.playbook)
+        chosen = _with_dropped(state["chosen"], connected, assignments)
         return {
+            "chosen": chosen,
             "round": round_,
             "assignments": [{"specialist": n, "task": t} for n, t in assignments.items()],
             "needs_followup": bool(
@@ -779,7 +785,9 @@ class SuperviseNode:
             "playbook": playbook,
             "to_remember": to_remember,
             # Settled in the first round, from the user's words alone.
-            "change_now": bool(open_ and plan and plan.change_now),
+            "change_now": bool(open_ and plan and plan.change_now)
+            if not findings
+            else state.get("change_now", False),
             "wants_action": bool(
                 can_act and plan and plan.wants_action and follow_up != "schedule"
             )
@@ -793,6 +801,21 @@ class SuperviseNode:
             "people": [] if later else people,
             **({} if findings else {"ask_later": later}),
         }
+
+
+def _with_dropped(chosen: list[str], connected: list[str], tasks: dict[str, str]) -> list[str]:
+    """Adds back what the first guess left out, but the supervisor asked for after all: all of a
+    specialist that would have nothing to work with, and a source that its task names."""
+    added = []
+    for specialist in available_specialists(connected):
+        if specialist.name not in tasks:
+            continue
+        sources = [s for s in specialist.sources if s in connected]
+        if set(sources) & set(chosen):
+            task = tasks[specialist.name].lower()
+            sources = [s for s in sources if re.search(rf"\b{s}\b", task)]
+        added += [s for s in sources if s not in chosen]
+    return [*chosen, *added]
 
 
 def _poll(item: PlannedSchedule, now: datetime) -> Poll:

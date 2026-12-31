@@ -14,7 +14,8 @@ has one step below it for each member and, if they are meant too, one for the le
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from uuid import NAMESPACE_URL, uuid4, uuid5
@@ -29,12 +30,15 @@ from assistant.application.ports.requests import (
     RequestStore,
     Responder,
 )
+from assistant.application.ports.turns import Turns
 from assistant.application.use_cases.orchestrator import request_id_of
 from assistant.domain.entities.leg import Leg
 from assistant.domain.entities.timeline import Step, timeline
 from assistant.domain.errors import DomainError, NotAllowed
 from assistant.domain.policies.access import (
+    CALLS_PER_PERSON,
     LABELS,
+    MAX_AI_CALLS,
     MAX_WORKING,
     RequestType,
     for_each,
@@ -66,6 +70,14 @@ class Standing:
     steps: list[Step] = field(default_factory=list)  # its way so far
 
 
+OVER_LIMIT = "not asked: the limit of AI calls for one question was reached"
+
+
+@asynccontextmanager
+async def _alone() -> AsyncIterator[bool]:
+    yield True
+
+
 class RunChain:
     def __init__(
         self,
@@ -78,7 +90,12 @@ class RunChain:
         tracer: tracing.Tracer | None = None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         working: int = MAX_WORKING,
+        ai_calls: int = MAX_AI_CALLS,
+        turns: Turns | None = None,  # without it there is only this server
     ) -> None:
+        self._turns = turns
+        self._ai_calls = ai_calls
+        self._counting = asyncio.Lock()  # bots that start together must not all fit in
         self._org = org
         self._store = store
         self._legs = legs
@@ -178,23 +195,28 @@ class RunChain:
 
     async def _run(self, root: str) -> None:
         try:
-            tree = await self._legs.tree(root)
-            if not tree or not tree[0].open:
-                return
-            first = tree[0]
-            with self._tracer.of(first.owner).trace(
-                "chain", "pass on", cause=first.trace, apart=True, quiet=True
-            ):
-                if self._now() >= first.expires_at:
-                    await self._expire(tree)
-                over = await self._work(first)
-            if over and self._tell_asker:
-                # Apart from this, because they clear the question away, and with it this task.
-                task = asyncio.create_task(self._tell(first.owner, root))
-                self._telling.add(task)
-                task.add_done_callback(self._telling.discard)
+            async with self._turns.only(f"chain:{root}") if self._turns else _alone() as mine:
+                if mine:  # otherwise another server is at it, and the next look finds out
+                    await self._go_on(root)
         except Exception as error:  # their next look starts it again
             log.warning("A question did not get on: %s", type(error).__name__)
+
+    async def _go_on(self, root: str) -> None:
+        tree = await self._legs.tree(root)
+        if not tree or not tree[0].open:
+            return
+        first = tree[0]
+        with self._tracer.of(first.owner).trace(
+            "chain", "pass on", cause=first.trace, apart=True, quiet=True
+        ):
+            if self._now() >= first.expires_at:
+                await self._expire(tree)
+            over = await self._work(first)
+        if over and self._tell_asker:
+            # Apart from this, because they clear the question away, and with it this task.
+            task = asyncio.create_task(self._tell(first.owner, root))
+            self._telling.add(task)
+            task.add_done_callback(self._telling.discard)
 
     async def _tell(self, asker: str, root: str) -> None:
         """If this fails, their side finds out by itself within a minute."""
@@ -320,8 +342,11 @@ class RunChain:
         if not bot:
             return Reply("failed", warnings=[NO_BOT])
         async with self._places:
-            # Counted before it starts: if the app stops now, this is an attempt that was paid.
-            await self._legs.save(replace(leg, attempts=leg.attempts + 1))
+            async with self._counting:
+                if not leg.notice and await self._over_limit(leg):  # a notice costs no AI call
+                    return Reply("failed", warnings=[OVER_LIMIT])
+                # Counted before it starts: if the app stops now, this is an attempt that was paid.
+                await self._legs.save(replace(leg, attempts=leg.attempts + 1))
             try:
                 return await self._network.ask(
                     leg.requester, bot, leg.question, leg.id, leg.wanted
@@ -329,6 +354,12 @@ class RunChain:
             except DomainError as error:
                 log.warning("A bot could not be asked: %s", type(error).__name__)
                 return Reply("failed")
+
+    async def _over_limit(self, leg: Leg) -> bool:
+        """From the stored steps, so that it holds after a restart as well."""
+        tree = await self._legs.tree(leg.root)
+        asked = sum(one.attempts for one in tree if not one.is_root and not one.team)
+        return (asked + 1) * CALLS_PER_PERSON > self._ai_calls
 
     async def _on_card(self, leg: Leg) -> Reply:
         """How it stands with the bot's user. It is on their card already, so this only looks."""
@@ -435,7 +466,8 @@ class RunChain:
             return await self._noted(leg, "returned", leg.requester, text=leg.answer)
         if last in ("declined", "expired"):
             return leg
-        why = NO_BOT if leg.note == NO_BOT else REASONS.get(status, REASONS["failed"])
+        known = leg.note in (NO_BOT, OVER_LIMIT)
+        why = leg.note if known else REASONS.get(status, REASONS["failed"])
         return await self._noted(leg, "failed", note=why)
 
     async def _show(self, leg: Leg, tree: list[Leg]) -> None:
@@ -507,7 +539,8 @@ class RunChain:
                 continue
             reached.add(leg.owner)
             if not leg.answer:
-                why = NO_BOT if leg.note == NO_BOT else REASONS.get(leg.status, REASONS["failed"])
+                known = leg.note in (NO_BOT, OVER_LIMIT)
+                why = leg.note if known else REASONS.get(leg.status, REASONS["failed"])
                 lines.append(f"{await self._name(leg.owner)}: {why}")
         complete = {p for leg in tree if leg.about and leg.answer and leg.status == "done"
                     and not any(c.parent == leg.id for c in tree) for p in leg.about}  # fmt: skip

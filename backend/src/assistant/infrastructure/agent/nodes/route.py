@@ -17,7 +17,9 @@ class RouteNode:
         own = [s for s in connected if s == AUTOBOT]
         others = [s for s in connected if s != AUTOBOT]
         try:
-            question = state["messages"][-1]["content"]
+            # A follow-up such as "and last week?" says too little on its own.
+            own_words = (m for m in state["messages"] if m.get("role", "user") == "user")
+            question = "\n".join([m["content"] for m in own_words][-2:])
             return {"chosen": [*await self._jev.choose(question, others), *own]}
         except Exception as error:
             return {

@@ -14,7 +14,7 @@ CODE = Path(assistant.__file__).parent
 # the record of what the app did, which only administrators read.
 MAY_SEE_EVERYONE = {
     "postgres.py", "vault.py", "requests.py", "org_chart.py", "jobs.py", "move_files.py",
-    "traces.py", "legs.py",
+    "traces.py", "legs.py", "turns.py",
 }  # fmt: skip
 
 

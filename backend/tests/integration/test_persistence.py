@@ -41,6 +41,7 @@ from assistant.infrastructure.persistence.jobs import PostgresJobRegistry, Postg
 from assistant.infrastructure.persistence.memories import PostgresMemories
 from assistant.infrastructure.persistence.postgres import Postgres
 from assistant.infrastructure.persistence.requests import PostgresRequests
+from assistant.infrastructure.persistence.turns import PostgresTurns
 from assistant.infrastructure.security.knowledge_keys import KnowledgeKeys
 from assistant.infrastructure.security.token_store import TokenStore
 
@@ -109,6 +110,7 @@ def with_database(test):
                 "018_memory_without_vector.sql",
                 "019_control.sql",
                 "020_mail_rules.sql",
+                "021_servers.sql",
             ]
             assert await database.migrate() == []
             async with database.system_connection() as db:
@@ -724,5 +726,19 @@ def test_a_change_waits_for_its_owner_and_is_claimed_once():
         with pytest.raises(DomainError):
             await rules.choose("gmail", {"change": "allow", "final": "always"})
         assert await rules.chosen() == chosen  # all or none
+
+    with_database(test)
+
+
+@needs_server
+def test_two_servers_share_passes_and_turns():
+    async def test(database):
+        one, two = PostgresTurns(database), PostgresTurns(database)
+        assert await one.spend("pass-1", 60) and not await two.spend("pass-1", 60)
+        async with one.only("chain:a") as mine:
+            async with two.only("chain:a") as theirs:
+                assert mine and not theirs
+        async with two.only("chain:a") as free:
+            assert free  # given back
 
     with_database(test)

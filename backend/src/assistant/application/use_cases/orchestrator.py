@@ -26,6 +26,7 @@ from assistant.application.ports.requests import (
     RequestStore,
     Responder,
 )
+from assistant.application.ports.turns import Turns
 from assistant.domain.entities.leg import Leg
 from assistant.domain.entities.timeline import Step
 from assistant.domain.errors import Busy, DomainError
@@ -84,7 +85,9 @@ class Orchestrator:
         tracer: tracing.Tracer | None = None,
         legs: LegStore | None = None,
         wake: Callable[[str], Awaitable[None]] | None = None,
+        turns: Turns | None = None,  # without it there is only this server
     ) -> None:
+        self._turns = turns
         self._legs = legs  # questions that are passed along the chart
         self._wake = wake  # goes on with such a question once its owner has decided
         self._org = org
@@ -182,9 +185,10 @@ class Orchestrator:
         """Decides what of an answer goes back now. `asks`: what the owner can be asked about, or
         nothing if people below are asked next.
 
-        Whatever is in doubt stays with the owner, together with what was found: nobody gets a
-        part of an answer before the owner has seen it. Only the lead of someone who is asked next
-        may give a part, because the rest comes from there.
+        It was found only in what the owner always shares. So a part that is certain goes back at
+        once, and only what is open waits for the owner. If anything is in doubt, all of it is
+        held: the doubtful words cannot be cut out of the text. A question that is passed along the
+        chart is held whole as well, unless it is the lead of someone who is asked next.
         """
         text = answer.text if checked.facts else ""  # "I cannot see it" is no answer
         if checked.unsure and not asks:
@@ -215,7 +219,9 @@ class Orchestrator:
             if reply.state != "waiting":
                 return reply
             return replace(reply, warnings=warnings, open=doubts, **said)
-        if hold:  # the asker has not decided yet whether to put it to them
+        # What is certain, when the rest only has to wait for the owner.
+        sure = bool(hold and text and checked.answered and not checked.unsure)
+        if hold and not sure:  # the asker has not decided yet whether to put it to them
             back, text = ("held", why), ""
             asks = [*asks, *read]  # so that what was found is found again for the card
         elif text:
@@ -231,10 +237,12 @@ class Orchestrator:
             text, " ".join(warnings), key=asked.leg.id if asked.leg else "", origin=asked.origin,
             steps=[*steps, back],
         )  # fmt: skip
+        if sure:  # the card may still need the same source for the open part
+            asks = [*asks, *(t for t in read if t not in asks)]
         return Reply(
             "failed" if failed else "answered",
             text,
-            [] if hold else read,
+            read if text else [],
             asks if hold else [],
             warnings,
             open=doubts,
@@ -414,9 +422,22 @@ class Orchestrator:
     def _start_draft(
         self, request: BotRequest, seen: BotAnswer | None = None, still: str = ""
     ) -> None:
-        task = asyncio.create_task(self._draft(request, seen, still))
+        task = asyncio.create_task(self._draft_once(request, seen, still))
         self._drafts.add(task)  # the event loop alone would not keep it alive
         task.add_done_callback(self._drafts.discard)
+
+    async def _draft_once(
+        self, request: BotRequest, seen: BotAnswer | None, still: str
+    ) -> None:
+        """Two servers would pay for the same draft twice."""
+        if not self._turns:
+            return await self._draft(request, seen, still)
+        try:
+            async with self._turns.only(f"draft:{request.id}") as mine:
+                if mine:
+                    await self._draft(request, seen, still)
+        except DomainError as error:
+            log.warning("A draft was not started: %s", error)
 
     async def _draft(
         self, request: BotRequest, seen: BotAnswer | None = None, still: str = ""

@@ -1,6 +1,7 @@
 """Finds whose bots a question is for. It only suggests: the orchestrator decides who may ask."""
 
 import difflib
+import logging
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -16,8 +17,9 @@ from assistant.domain.policies.team_chart import Chart, Place
 
 THRESHOLD = 0.5
 BATCH = 20  # choices in one request to the scorer
-MAX_SUMMARY = 1500  # characters
+MAX_SUMMARY = 1500  # characters in one choice; a longer team is scored in several
 LISTED = 5
+log = logging.getLogger("assistant")
 CALLED = ("assistant", "assistants", "agent", "agents", "bot", "autobot")  # not part of a name
 
 
@@ -133,7 +135,7 @@ class FindPeople:
                 level = []
                 # Someone with a team is scored a second time, on their own work alone.
                 leads = {
-                    m.user_id: (m, _summary(m, profiles))
+                    m.user_id: (m, _grouped(_work(m, profiles)))
                     for _, m in branches
                     if chart.below(m.user_id)
                 }
@@ -151,15 +153,17 @@ class FindPeople:
             return Found(problem="I could not tell whose assistant to ask. Who is it about?")
         warnings = []
         if len(best) > MAX_FOUND:
+            log.warning("Only %s of %s people who could know were asked", MAX_FOUND, len(best))
             left_out = ", ".join(m.name for m in best[MAX_FOUND:][:LISTED])
             warnings = [f"Only {MAX_FOUND} people were asked. Not asked: {left_out}."]
         return Found(best[:MAX_FOUND], warnings=warnings)
 
     async def _fitting(
-        self, question: str, choices: dict[str, tuple[Place, str]]
+        self, question: str, choices: dict[str, tuple[Place, list[str]]]
     ) -> list[tuple[float, Place]]:
-        found = []
-        listed = list(choices.values())
+        """One who is described in several groups fits as well as the best of them."""
+        best: dict[str, float] = {}
+        listed = [(m, about) for m, groups in choices.values() for about in groups]
         for start in range(0, len(listed), BATCH):
             batch = {f"person_{i}": c for i, c in enumerate(listed[start : start + BATCH])}
             # Neither names nor addresses go to the scorer: it is another company's service.
@@ -171,20 +175,35 @@ class FindPeople:
                     for key, (_, about) in batch.items()
                 },
             )
-            found += [(scores[key], m) for key, (m, _) in batch.items() if scores[key] >= THRESHOLD]
-        return found
+            for key, (member, _) in batch.items():
+                best[member.user_id] = max(scores[key], best.get(member.user_id, 0))
+        return [(best[i], m) for i, (m, _) in choices.items() if best.get(i, 0) >= THRESHOLD]
 
 
-def _branch(chart: Chart, member: Place, profiles: dict[str, Profile]) -> str:
-    """Covers their team too, or those further down would never be found."""
-    parts = [_summary(m, profiles) for m in [member, *chart.all_below(member.user_id)]]
-    return " | ".join(dict.fromkeys(parts))[:MAX_SUMMARY]
+def _branch(chart: Chart, member: Place, profiles: dict[str, Profile]) -> list[str]:
+    """Covers their team too, or those further down would never be found. Each role and project
+    is named once, however many people share it."""
+    people = [member, *chart.all_below(member.user_id)]
+    return _grouped([part for m in people for part in _work(m, profiles)])
 
 
-def _summary(member: Place, profiles: dict[str, Profile]) -> str:
+def _work(member: Place, profiles: dict[str, Profile]) -> list[str]:
     profile = profiles.get(member.user_id)
-    projects = f"Projects: {', '.join(profile.projects)}" if profile and profile.projects else ""
-    return ". ".join(part for part in (member.described_as, projects) if part)
+    projects = [f"Project: {name}" for name in profile.projects] if profile else []
+    return [part for part in (member.described_as, *projects) if part]
+
+
+def _grouped(parts: list[str]) -> list[str]:
+    """Without repeats, in groups small enough to be scored whole. Nothing is left out."""
+    groups = [""]
+    for part in dict.fromkeys(parts):
+        if len(part) > MAX_SUMMARY:
+            log.warning("A description was shortened from %s characters", len(part))
+            part = part[:MAX_SUMMARY]
+        if groups[-1] and len(groups[-1]) + len(part) + 2 > MAX_SUMMARY:
+            groups.append("")
+        groups[-1] = f"{groups[-1]}. {part}" if groups[-1] else part
+    return groups
 
 
 def _described(member: Place) -> str:

@@ -10,6 +10,7 @@ from assistant.infrastructure.agent.state import (
     AgentState,
     described,
     findings_text,
+    noted_text,
     playbook_text,
     taught_text,
 )
@@ -99,6 +100,7 @@ class WriteNode:
                     memory=_memory(state),
                     actions=_actions(state),
                 )
+                + noted_text(state.get("noted", []))
                 + taught_text(state["memories"])
                 + playbook_text(
                     state["playbook"],

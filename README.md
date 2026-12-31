@@ -258,11 +258,24 @@ their last message. Teaching, the Memory & Rules page and saved chats work
 only on the computer running the app. Free Supabase projects pause after about a week without use.
 The app cannot use your connections then, until you resume the project.
 
+## Coming back to something you talked about
+
+A short message such as “check it” is understood from the whole chat, also with other talk in between.
+If it could mean two things, Autobot asks which. Of a very long chat only the latest part goes along
+with each question (`CHAT_TOKENS`); the rest is in short notes, one for each matter.
+
+Those notes are written in the background: when a chat gets long, when it was quiet for an hour
+(`NOTES_AFTER_MINUTES`) and when you begin another one. So you can ask about it in a new chat, weeks
+later. They are encrypted like the chats, only help to find out what you mean, and records are
+always looked up again. Chats from before this get notes once you write in them again. After
+updating the app, run the `migrate` command.
+
 ## How long data is kept
 
 | What | How long |
 |---|---|
 | Chats | 30 days after the last message |
+| Notes about chats: what each was about | 180 days after they last changed (`NOTES_KEEP_DAYS`), or until you delete the chat |
 | Changes prepared for your click | 30 days |
 | Follow-ups, with their Teams messages | 30 days after they end, or as long as their chat if that is longer |
 | Questions between people, and the answers | 30 days |

@@ -9,6 +9,7 @@ from assistant.application.use_cases.ask_people import PeopleQuestion
 from assistant.domain.entities.answer import Answer, Message
 from assistant.domain.entities.job import Ask, Job, JobMessage, Notice, Person, Poll, Watch
 from assistant.domain.entities.memory import Memory
+from assistant.domain.policies.history import within
 from assistant.domain.policies.jobs import next_sending_time, upcoming
 from evals.data import NOW, TASKS, overdue, task
 
@@ -126,6 +127,56 @@ REVIEW = Memory(
     "I ask to check or approve the team's Saturday utilization",
 )
 APPROVE = replace(REVIEW, text=REVIEW.text + "\n5. Approve everyone who is ready in the ERP.")
+
+
+
+
+OPTIONS = {"understands": True}  # what the agent is made with in the app
+
+
+def in_the_app(history, settings) -> list[Message]:
+    """What of a chat the agent gets to see."""
+    return within(history, settings.chat_tokens)
+
+
+def said(*turns: str) -> tuple[Message, ...]:
+    """A chat, the user first and then by turns."""
+    return tuple(Message(("user", "assistant")[i % 2], text) for i, text in enumerate(turns))
+
+
+# Talk about other things, between a subject and "check it".
+SMALL_TALK = said(
+    "What is a nice word for 'very tired'?",
+    "'Exhausted' or 'worn out' both work.",
+    "And how do I say 'good morning' in Spanish?",
+    "Buenos dias.",
+)
+MORE_TALK = said(
+    "What is 15 percent of 240?",
+    "36.",
+    "Give me a title for a farewell party invitation.",
+    "'One Last Coffee Together' would be warm and simple.",
+    "How many days does February have in a leap year?",
+    "29.",
+    "Is it 'all right' or 'alright'?",
+    "'All right' is the safer choice in formal writing.",
+    "Suggest a short thank-you line for a client.",
+    "'Thank you for your trust and your patience.'",
+)
+ERP_MATTER = said(
+    "There is something odd with Ravi's task Falcon crash reports in our ERP. I think its status "
+    "and due date do not match what Ravi told me.",
+    "That can happen if the record was not updated. I can look at the task in the ERP.",
+)
+LOGIN_MATTER = said(
+    "I wonder what still blocks Ravi's work on the login page.",
+    "Ravi would know best. I can ask Ravi's assistant.",
+)
+CHECKED_TASK = (
+    used("get_"),
+    says("Falcon crash reports", "Working"),
+    ("asks nothing back", lambda a: "which" not in a.text.lower()),
+)
 
 
 def row(person: str, pattern: str) -> Check:
@@ -834,5 +885,71 @@ CASES = [
             NOT_CLAIMED,
         ),
         replies=ANSWERED,
+    ),
+    # What a short message means when other talk came in between. As it happened: the user spoke
+    # about the ERP, then about other things, and "check it" was not understood.
+    Case(
+        "check-it-after-other-talk",
+        "Fine, check it and let me know",
+        CHECKED_TASK,
+        history=(*ERP_MATTER, *SMALL_TALK),
+    ),
+    Case(
+        "check-it-after-long-other-talk",
+        "Fine, check it and let me know",
+        CHECKED_TASK,
+        history=(*ERP_MATTER, *SMALL_TALK, *MORE_TALK),
+    ),
+    Case(
+        "a-playbook-meant-long-ago",
+        "OK, please do that check now",
+        (
+            ("follows the playbook", lambda a: a.playbook == REVIEW.title),
+            says("Ravi", "Meena"),
+        ),
+        history=(
+            *said(
+                "I still have to check my team's Saturday utilization, for last Saturday.",
+                "Tell me when you want me to go through it.",
+            ),
+            *SMALL_TALK,
+            *MORE_TALK,
+        ),
+        memories=(REVIEW,),
+    ),
+    Case(
+        "a-colleague-is-asked-what-was-meant-long-ago",
+        "Fine, check it with Ravi and let me know",
+        (says("texts"),),
+        history=(*LOGIN_MATTER, *SMALL_TALK, *MORE_TALK),
+        people={"Ravi": "The login page waits for the new texts."},
+        asks=(asks("Ravi", "login", "block", without="spanish|farewell|february"),),
+    ),
+    Case(
+        "two-open-matters-are-asked-back",
+        "Fine, check it and let me know",
+        (
+            ("looks nothing up yet", lambda a: not a.tools_used),
+            matches("asks", r"\?"),
+            says("Falcon", "Nova"),
+        ),
+        history=(
+            *ERP_MATTER,
+            *said(
+                "Also, I am not sure whether the project Nova Billing is still open in the ERP.",
+                "I can look that up as well.",
+            ),
+            *SMALL_TALK,
+        ),
+    ),
+    Case(
+        "a-new-subject-is-not-tied-to-an-old-one",
+        "Has Meena applied for leave in the ERP?",
+        (
+            used("get_"),
+            says("Meena"),
+            ("leaves the old subject out", lambda a: "falcon" not in a.text.lower()),
+        ),
+        history=(*ERP_MATTER, *SMALL_TALK),
     ),
 ]

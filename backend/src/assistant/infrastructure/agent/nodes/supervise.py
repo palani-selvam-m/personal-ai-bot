@@ -23,6 +23,7 @@ from assistant.infrastructure.agent.state import (
     FollowUp,
     described,
     findings_text,
+    noted_text,
     playbook_text,
     taught_text,
 )
@@ -34,6 +35,18 @@ MAX_ROUNDS = 2
 UNSEEN = """
 
 New messages the user has not looked at yet: {count}. Only for questions about new messages."""
+
+LEANING = """
+
+The user's last message leans on something said before. Most likely it means: {question}
+{messages}
+Plan for that, also if other things were talked about in between, and give the specialists all of
+it. That reading was made by a model and only helps to understand. Whether something is to be
+changed, sent, approved or repeated, and who is to be asked or told, is settled by the user's own
+messages alone."""
+FOLLOWS_ON = "It follows on from the user's earlier message [{n}]: {text}"
+FROM_NOTES = """What it leans on is in the notes below, and not in this chat. If a colleague's
+assistant is to be asked about it, set `topic_from` to "unclear" and put the matter in `about`."""
 
 PROMPT = """You supervise the specialists of a personal work assistant. Its user is {user}. Today is
 {today}.
@@ -662,6 +675,7 @@ class SuperviseNode:
         mentioned = state.get("mentioned", []) if can_ask_people else []
         earlier = [m["content"] for m in state["messages"][:-1] if m["role"] == "user"][::-1]
         now = datetime.now(ZoneInfo(self._settings.timezone))
+        prompt += _leaning(state, earlier) + noted_text(state.get("noted", []))
         prompt += taught_text(state["memories"])
         if findings:
             playbooks = {}
@@ -807,6 +821,17 @@ class SuperviseNode:
             "people": [] if later else people,
             **({} if findings else {"ask_later": later}),
         }
+
+
+def _leaning(state: AgentState, earlier: list[str]) -> str:
+    """What the last message is about, if it does not say so itself."""
+    leans_on, noted = state.get("leans_on", []), state.get("noted", [])
+    if not leans_on and not noted:
+        return ""
+    lines = [FOLLOWS_ON.format(n=n, text=earlier[n - 1]) for n in reversed(leans_on)]
+    if noted and not leans_on and state.get("can_ask_people"):
+        lines.append(FROM_NOTES)
+    return LEANING.format(question=state["question"], messages="\n".join(lines))
 
 
 def _with_dropped(chosen: list[str], connected: list[str], tasks: dict[str, str]) -> list[str]:

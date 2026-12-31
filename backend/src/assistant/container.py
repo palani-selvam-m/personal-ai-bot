@@ -4,7 +4,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, fields
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import partial
 from threading import Lock
 from zoneinfo import ZoneInfo
@@ -24,6 +24,7 @@ from assistant.application.use_cases.confirm_identity import ConfirmIdentity
 from assistant.application.use_cases.decide_actions import DecideActions
 from assistant.application.use_cases.decide_changes import DecideChanges
 from assistant.application.use_cases.find_people import FindPeople
+from assistant.application.use_cases.keep_notes import KeepNotes
 from assistant.application.use_cases.manage_jobs import ManageJobs
 from assistant.application.use_cases.notice_arrivals import Inbox, NoticeArrivals
 from assistant.application.use_cases.orchestrator import Orchestrator, request_id_of
@@ -41,6 +42,7 @@ from assistant.infrastructure.agent.answer_for_others import Bots
 from assistant.infrastructure.agent.graph import LangGraphAgent
 from assistant.infrastructure.agent.news import TellNews
 from assistant.infrastructure.agent.summarise import SummariseReplies
+from assistant.infrastructure.agent.take_notes import TakeNotes
 from assistant.infrastructure.arrivals.gmail_feed import GmailFeed
 from assistant.infrastructure.arrivals.gmail_push import GmailPush
 from assistant.infrastructure.arrivals.keeper import Keeper
@@ -67,6 +69,11 @@ from assistant.infrastructure.persistence.feedback import FeedbackLog
 from assistant.infrastructure.persistence.jobs import PostgresJobRegistry, PostgresJobs
 from assistant.infrastructure.persistence.legs import PostgresLegs
 from assistant.infrastructure.persistence.memories import PostgresMemories
+from assistant.infrastructure.persistence.notes import (
+    NOTE_NUMBERS,
+    PostgresNotes,
+    PostgresQuietChats,
+)
 from assistant.infrastructure.persistence.org_chart import PostgresOrgChart
 from assistant.infrastructure.persistence.postgres import Postgres
 from assistant.infrastructure.persistence.requests import PostgresRequests
@@ -74,6 +81,7 @@ from assistant.infrastructure.persistence.runs import PostgresRuns
 from assistant.infrastructure.persistence.traces import PostgresTraces
 from assistant.infrastructure.persistence.turns import PostgresTurns
 from assistant.infrastructure.persistence.vault import APP, Vault, VaultTokenStore
+from assistant.infrastructure.scheduler.quiet_chats import NoteQuietChats
 from assistant.infrastructure.scheduler.runtime import Scheduler
 from assistant.infrastructure.security.connection_config import (
     ConnectionConfig,
@@ -111,6 +119,7 @@ class Assistant:
     manage_jobs: ManageJobs
     run_jobs: RunJobs
     arrivals: PostgresArrivals
+    notes: KeepNotes  # about their chats, so that a matter can be picked up later
 
 
 @dataclass(kw_only=True)
@@ -165,6 +174,7 @@ class Container(Assistant):
     live: LiveHub  # everyone's open pages
     run_answers: RunAnswers
     cleanup: Cleanup
+    quiet_chats: NoteQuietChats
     # New messages in everyone's mail and chats.
     notice: NoticeArrivals
     gmail_push: GmailPush
@@ -348,6 +358,17 @@ class Container(Assistant):
         if chats and (jobs := await self.jobs_of(user_id)):
             await jobs.replied(chats, datetime.now(ZoneInfo(self.settings.timezone)))
 
+    async def notes_of(self, user_id: str) -> KeepNotes | None:
+        """For chats that have gone quiet. None for someone who may not use the app now."""
+        if not self.settings.onboarding_enabled:
+            return self.notes if user_id == SINGLE_USER.id else None
+        user = await self.person(user_id)
+        return self.workspace(user_id).notes if user and user.ready else None
+
+    async def close_notes(self) -> None:
+        everyones = [self.notes, *(w.notes for w in self._workspaces.values())]
+        await asyncio.gather(*(notes.close() for notes in everyones))
+
     async def tell_asker(self, asker: str, request_id: str) -> None:
         """Someone answered or declined: the job of the asker that waits for it looks at once."""
         if jobs := await self.jobs_of(asker):
@@ -401,7 +422,12 @@ def build_assistant(
     tracer = (tracer or tracing.Tracer()).of(user_id)
     cipher = keys.of(user_id)
     memories = PostgresMemories(postgres, user_id, partial(embed, settings), cipher, live)
-    conversations = PostgresConversations(postgres, user_id, cipher, live)
+    note_store = PostgresNotes(
+        postgres, user_id, partial(embed, settings, size=NOTE_NUMBERS), cipher,
+        settings.chat_tokens, timedelta(days=settings.notes_keep_days),
+    )  # fmt: skip
+    notes = KeepNotes(note_store, TakeNotes(settings), settings.chat_tokens, tracer)
+    conversations = PostgresConversations(postgres, user_id, cipher, live, note_store.forget)
     actions = PostgresActions(postgres, user_id, live)
     rules = PostgresRules(postgres, user_id)
     changes = PostgresChanges(postgres, user_id, cipher, live)
@@ -416,9 +442,11 @@ def build_assistant(
     )
     agent = LangGraphAgent(
         settings, gmail, mcp, jev, memories, outlook, ask_people, user_id, role, own=own,
-        rules=rules,
+        rules=rules, understands=True,
     )
-    ask_agent = AskAgent(agent, conversations, actions, jobs, tracer, changes)
+    ask_agent = AskAgent(
+        agent, conversations, actions, jobs, tracer, changes, notes, settings.chat_tokens
+    )
     return Assistant(
         memories=memories,
         conversations=conversations,
@@ -428,6 +456,7 @@ def build_assistant(
         jobs=jobs,
         runs=PostgresRuns(postgres, user_id, cipher),
         arrivals=arrivals,
+        notes=notes,
         ask_agent=ask_agent,
         decide_actions=DecideActions(actions, ErpActionRunner(mcp), tracer),
         decide_changes=DecideChanges(changes, ChangeRunner(mcp, gmail), tracer),
@@ -561,7 +590,14 @@ def build_container(settings: Settings | None = None) -> Container:
         tracer=tracer,
         live=live,
         run_answers=RunAnswers(live),
-        cleanup=Cleanup(postgres, settings.cleanup_enabled),
+        cleanup=Cleanup(
+            postgres, settings.cleanup_enabled, timedelta(days=settings.notes_keep_days)
+        ),
+        quiet_chats=NoteQuietChats(
+            PostgresQuietChats(postgres),
+            lambda user_id: container.notes_of(user_id),
+            timedelta(minutes=settings.notes_after_minutes),
+        ),
         notice=notice,
         gmail_push=gmail_push,
         keeper=Keeper(notice, arrival_registry, announced, turns),

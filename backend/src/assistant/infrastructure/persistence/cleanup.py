@@ -9,7 +9,7 @@ import logging
 from dataclasses import dataclass
 from datetime import timedelta
 
-from assistant.domain.policies import arrivals
+from assistant.domain.policies import arrivals, notes
 from assistant.domain.policies.access import KEEP_EXCHANGE
 from assistant.infrastructure.persistence import changes, conversations, runs
 from assistant.infrastructure.persistence.postgres import Postgres
@@ -60,15 +60,19 @@ RULES = (
 
 
 class Cleanup:
-    def __init__(self, database: Postgres, enabled: bool = False) -> None:
+    def __init__(
+        self, database: Postgres, enabled: bool = False, keep_notes: timedelta = notes.KEEP
+    ) -> None:
         self._database = database
+        old = "t.updated_at < now() - $1::interval"
+        self._rules = (*RULES, Rule("Notes about chats", "chat_notes", old, keep_notes))
         self._enabled = enabled  # otherwise it only says what it would delete
         self._task: asyncio.Task | None = None
 
     async def report(self) -> dict[str, int]:
         """How many rows are too old. Changes nothing."""
         found = {}
-        for rule in RULES:
+        for rule in self._rules:
             async with self._database.system_connection() as db:
                 found[rule.name] = await db.fetchval(
                     f"select count(*) from {rule.table} t where {rule.old}", rule.keep
@@ -76,7 +80,7 @@ class Cleanup:
         return found
 
     async def delete(self) -> dict[str, int]:
-        return {rule.name: await self._delete(rule) for rule in RULES}
+        return {rule.name: await self._delete(rule) for rule in self._rules}
 
     async def _delete(self, rule: Rule) -> int:
         total = 0

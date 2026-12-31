@@ -184,10 +184,12 @@ class LangGraphAgent:
             raise DomainError("No data source is connected yet.")
         if self._own:
             connected.append(AUTOBOT)
+        unseen = await self._own.unseen_messages() if self._own else 0
 
         messages = [{"role": m.role, "content": m.content} for m in history]
         messages.append({"role": "user", "content": question})
         state = {"messages": messages, "connected": connected, "can_teach": can_teach}
+        state["unseen"] = unseen
         state["role"] = await self._role() if self._role else ""
         state["note"] = self._note
         state["change_now"] = False

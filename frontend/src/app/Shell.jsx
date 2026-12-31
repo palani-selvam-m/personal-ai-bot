@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import ActionCenter from "../features/actionCenter/ActionCenter.jsx";
 import Activity from "../features/activity/Activity.jsx";
+import { draftRequest } from "../features/arrivals/draft.js";
+import { useArrivals } from "../features/arrivals/useArrivals.js";
 import { useActions } from "../features/actions/useActions.js";
 import Chat from "../features/chat/Chat.jsx";
 import { hasRun, isActive, onRunEnd, useRunList } from "../features/chat/runs.js";
@@ -91,6 +93,7 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
   const actions = useActions(decided);
   const changes = useActions(decided, "/changes");
   const requests = useRequests(me.enabled);
+  const arrivals = useArrivals();
   const agent = APP_NAME;
   const jobs = useJobs(agent, (job) => {
     desktop?.report({ note: "A follow-up has a result" });
@@ -123,9 +126,10 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
     closeDrawer();
   }
 
-  function startChat() {
+  // `draft` is put into the box, for the user to send.
+  function startChat(draft = "") {
     wanted.current = "";
-    setChat(newChat());
+    setChat({ ...newChat(), draft });
     show("chat");
   }
 
@@ -141,6 +145,7 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
   }
 
   const shared = { go: show, connections, me };
+  const bell = { arrivals, go: show, onDraft: (item) => startChat(draftRequest(item)) };
   useEffect(() => {
     document.title = waiting ? `(${waiting}) ${agent}` : agent;
   }, [waiting, agent]);
@@ -149,7 +154,8 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
   return (
     <div className={`app${small ? " small" : ""}`}>
       {small ? (
-        <SmallBar name={agent} waiting={waiting} onNew={startChat} onWaiting={() => show("actions")} />
+        <SmallBar name={agent} waiting={waiting} {...bell} onNew={() => startChat()}
+          onWaiting={() => show("actions")} />
       ) : (
         <BrandBar name={agent} company={me.company} {...look}>{view && <WindowButtons />}</BrandBar>
       )}
@@ -169,7 +175,7 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
               working,
               begun: beingWritten.map((r) => ({ id: r.conversation_id, title: r.question })),
               onOpen: openChat,
-              onNew: startChat,
+              onNew: () => startChat(),
             }}
             onRobot={onRobot}
             onSignOut={onSignOut}
@@ -178,8 +184,7 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
         <div className="backdrop" onClick={toggleRail} aria-hidden="true" />
         <div className="workspace">
           {!small && (
-            <Header page={page} go={show} open={open} onToggle={toggleRail} rules={rules}
-              waiting={waiting} />
+            <Header page={page} open={open} onToggle={toggleRail} rules={rules} waiting={waiting} {...bell} />
           )}
           {error && (
             <p className="notice error banner with-icon" role="alert">
@@ -214,7 +219,7 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
             <Progress go={show} jobs={jobs} requests={requests} onOpenChat={openChat} />
           )}
           {page === "memory" && <Memory memories={memories} onChange={onMemory} />}
-          {page === "connections" && <Connections {...shared} requests={requests} />}
+          {page === "connections" && <Connections {...shared} requests={requests} arrivals={arrivals} />}
           {page === "activity" && <Activity />}
           {page === "team" && <TeamChart me={me} go={show} onChange={onChart} />}
         </div>

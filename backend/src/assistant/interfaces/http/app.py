@@ -20,6 +20,7 @@ from assistant.interfaces.http.routes import (
     actions,
     activity,
     admin,
+    arrivals,
     ask,
     auth,
     changes,
@@ -48,10 +49,15 @@ def create_app(container: Container | None = None) -> FastAPI:
         container.scheduler.open()
         container.cleanup.open()
         if container.settings.onboarding_enabled:
+            container.gmail_push.open()
+            container.keeper.open()
+        if container.settings.onboarding_enabled:
             await container.orchestrator.resume()
         with when_told_to_stop(container.live.close):
             yield
         await container.run_answers.close()
+        await container.gmail_push.close()
+        await container.keeper.close()
         await container.cleanup.close()
         await container.scheduler.close()
         await container.chain.close()
@@ -98,6 +104,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         ask,
         runs,
         events,
+        arrivals,
         requests,
         admin,
         activity,

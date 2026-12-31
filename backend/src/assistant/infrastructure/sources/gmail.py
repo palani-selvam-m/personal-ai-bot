@@ -223,13 +223,16 @@ class Gmail:
         # Keep the newest messages when a thread is long.
         return "\n\n---\n\n".join(parts)[-MAX_THREAD_CHARS:]
 
-    def _record(self, thread_id: str, headers: dict) -> dict:
+    def link(self, thread_id: str) -> str:
         account = self.account
         user = f"?authuser={quote(account)}" if account else ""
+        return f"https://mail.google.com/mail/{user}#all/{quote(thread_id)}"
+
+    def _record(self, thread_id: str, headers: dict) -> dict:
         return {
             "title": headers.get("subject") or "(no subject)",
             "detail": " · ".join(str(v) for v in (headers.get("from"), headers.get("date")) if v),
-            "url": f"https://mail.google.com/mail/{user}#all/{quote(thread_id)}",
+            "url": self.link(thread_id),
         }
 
     def tools(self) -> list[BaseTool]:

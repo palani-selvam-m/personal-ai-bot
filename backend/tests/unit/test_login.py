@@ -24,6 +24,7 @@ SIGNED_OUT = {
     "may_see_activity": False,
     "role": "",
     "company": "",
+    "tools_open": False,
     "desktop_app": False,
 }
 ONBOARDING_OFF = {**SIGNED_OUT, "enabled": False, "step": "ready"}

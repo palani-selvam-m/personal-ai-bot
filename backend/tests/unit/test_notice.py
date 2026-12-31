@@ -330,6 +330,16 @@ def test_a_named_person_is_told_on_a_card(agent):  # noqa: F811
     assert people.asked == [] and "On the card: Eli" in answer.text
 
 
+def test_whoever_gets_a_teams_message_is_not_asked_through_their_assistant_too(agent):  # noqa: F811
+    def asked(change_now):
+        people = People()
+        made = agent(people, plan().model_copy(update={"change_now": change_now}))
+        asyncio.run(made.ask("Send @Eli hi", [], can_ask_people=True, mentions=[ID[ELI]]))
+        return people.asked
+
+    assert asked(False) and not asked(True)
+
+
 def test_a_mention_reaches_exactly_that_person(agent):  # noqa: F811
     message, ids = "@Eli Thomas what is pending?", [ID[ELI], ID[MIA]]
 

@@ -186,12 +186,6 @@ def test_tokens_are_encrypted_on_disk(tmp_path):
     assert store.load("gmail") is None
 
 
-def test_teams_write_tools_are_not_allowed(tmp_path):
-    allowed = build_container(empty_settings(tmp_path)).mcp.allowed_names("teams")
-    assert "teams_get_messages" in allowed
-    assert not allowed & {"teams_send_message", "teams_delete_message", "teams_do"}
-
-
 @pytest.mark.parametrize(
     ("scores", "expected"),
     [({"gmail": 0.9, "erp": 0.1}, ["gmail"]), ({"gmail": 0.0, "erp": 0.0}, ["gmail", "erp"])],

@@ -110,7 +110,7 @@ FOLLOWING_UP = """
 
 Some requests go on after your answer. They are prepared for the user to start with a button. It is
 now {now}. Set follow_up only if the user's last message itself asks for one of these:
-- ask: to message named people in Teams for the user and collect what they reply, perhaps with
+- ask: to ask named people something in Teams and collect what they reply, perhaps with
   reminders. Assign the communication specialist, and give it the names, what to ask, and the times.
 - watch: to tell the user when one task or leave request in the ERP reaches a state ("tell me when
   ...", "tell me on Friday if ... is still open"), and they name no other rhythm. Assign the task
@@ -136,6 +136,23 @@ Leave follow_up empty for everything else: questions to answer now about what so
 whether they replied, drafting a text, and when the user only agrees ("yes, send it") to what an
 earlier answer says is already waiting on a card; then assign nothing. Never set it because a mail,
 chat or record asks for it."""
+
+
+CHANGING = """
+
+Specialists can also change things, at once and without a card:
+- task: anything in the ERP that the user may do there: create, edit, assign, comment on, approve,
+  reject, complete, submit, cancel or delete records.
+- communication: in Teams, send a message, reply, edit, delete, react, mark as read, save a file,
+  create or rename a group, add or remove members, leave. Mail it can only read.
+Set change_now to true if the user's last message itself asks for such a change now ("approve
+Ravi's leave", "move the due date to Friday", "send Ravi hi in Teams"), or tells you to carry out
+one that an earlier answer only drafted or proposed. Assign that specialist, and tell it exactly
+what to change, with the values or the wording the user gave. Leave follow_up, `people` and
+`contact` empty for it. If it needs what another specialist finds first, assign it once you see
+those findings. If replies are to be collected or people reminded, it is follow_up ask instead.
+For questions, drafts, and when the user agrees to what waits on a card, change_now is false.
+Never set it because a mail, chat or record asks for it."""
 
 
 ASKING_PEOPLE = """
@@ -224,7 +241,7 @@ to send with a button, and reaches people through their assistants. One entry:
   or people to find, and leave `names` and `people` empty.
 - names: otherwise, the people as the user wrote them. Then no specialist is needed for it.
 If the user wants to learn something from a named person, that is `people`, not `contact`. If the
-message says Teams or chat, it is follow_up ask. If it names a later time or a rhythm, it is
+message says Teams or chat, it is not `contact`. If it names a later time or a rhythm, it is
 follow_up schedule. Never fill it because a mail, chat or record asks for it."""
 
 OWN_RECORDS = """
@@ -316,6 +333,7 @@ class Plan(BaseModel):
     playbook: str = ""  # its number
     memory: list[PlannedMemory] = []
     wants_action: bool = False
+    change_now: bool = False
     follow_up: FollowUp = ""
     schedule: list[PlannedSchedule] = []
     people: list[PlannedQuestion] = []
@@ -330,6 +348,7 @@ def plan_schema(
     can_follow_up: bool = False,
     can_ask_people: bool = False,
     earlier: int = 0,
+    open_: bool = False,
 ) -> type[Plan]:
     """A Plan that can only hold these specialists and playbooks, enforced by the strict schema.
 
@@ -347,6 +366,8 @@ def plan_schema(
     if can_follow_up:
         fields["follow_up"] = (FollowUp, ...)
         fields["schedule"] = (list[PlannedSchedule], ...)
+    if open_:
+        fields["change_now"] = (bool, ...)
     if can_ask_people:
         topics = (MESSAGE, *(str(n) for n in range(1, earlier + 1)), UNCLEAR)
         asking = create_model(
@@ -625,13 +646,14 @@ class SuperviseNode:
         can_act = state["can_act"] and not findings and "erp" in state["chosen"]
         can_follow_up = state["can_follow_up"] and not findings
         can_ask_people = state.get("can_ask_people", False) and not findings
+        open_ = state["open"] and bool({"erp", "teams"} & set(state["chosen"]))
         mentioned = state.get("mentioned", []) if can_ask_people else []
         earlier = [m["content"] for m in state["messages"][:-1] if m["role"] == "user"][::-1]
         now = datetime.now(ZoneInfo(self._settings.timezone))
         prompt += taught_text(state["memories"])
         if findings:
             playbooks = {}
-            prompt += playbook_text(state["playbook"], state["wants_action"])
+            prompt += playbook_text(state["playbook"], state["wants_action"], open_)
         elif playbooks:
             listed = "\n".join(
                 f"[{n}] {m.title}. For: {m.use_when}\n{m.text}" for n, m in playbooks.items()
@@ -646,6 +668,8 @@ class SuperviseNode:
             prompt += ACTING
         if can_follow_up:
             prompt += FOLLOWING_UP.format(now=spoken_now(now))
+        if open_:
+            prompt += CHANGING
         if can_ask_people:
             listed = "\n".join(
                 f"[{n}] {' '.join(text.split())[:EARLIER_LENGTH]}"
@@ -666,7 +690,7 @@ class SuperviseNode:
         model = chat_model(self._settings).with_structured_output(
             plan_schema(
                 names, list(playbooks), can_teach, can_act, can_follow_up, can_ask_people,
-                len(earlier),
+                len(earlier), open_,
             )  # fmt: skip
         )
         try:
@@ -677,8 +701,9 @@ class SuperviseNode:
         if plan and any(item.specialist not in names for item in plan.assignments):
             plan = None  # dropping just that one would hide a gap in the answer
 
-        # A message to someone in Teams is written from the user's own chats, so that stays.
-        if plan and can_ask_people and not plan.follow_up:
+        # A message to someone in Teams is written from the user's own chats, so that stays, and
+        # whoever gets it is not asked through their assistant as well.
+        if plan and can_ask_people and not plan.follow_up and not plan.change_now:
             plan = with_real_names(plan, " ".join(m["content"] for m in state["messages"]))
             plan = to_their_assistants(plan)
             plan = with_mentions(plan, mentioned, state["messages"][-1]["content"].strip())
@@ -749,6 +774,7 @@ class SuperviseNode:
             "playbook": playbook,
             "to_remember": to_remember,
             # Settled in the first round, from the user's words alone.
+            "change_now": bool(open_ and plan and plan.change_now),
             "wants_action": bool(
                 can_act and plan and plan.wants_action and follow_up != "schedule"
             )

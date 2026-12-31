@@ -9,7 +9,7 @@ import {
 } from "../../shared/components/Icons.jsx";
 import Loader from "../../shared/components/Loader.jsx";
 
-export default function TeamsCard({ status, email, run, reload }) {
+export default function TeamsCard({ status, email, open, run, reload }) {
   const [login, setLogin] = useState(null);
   const [copied, setCopied] = useState(false);
   const pending = login?.state === "pending" && status !== "connected";
@@ -49,7 +49,9 @@ export default function TeamsCard({ status, email, run, reload }) {
   if (status === "connected") {
     return (
       <div className="source-line">
-        <p className="muted">Reads chats. A message is only sent after your “Confirm and send”.</p>
+        <p className="muted">{open
+            ? "All tools are open. In your own chat the assistant sends, changes and deletes at once, without asking again."
+            : "Reads chats. A message is only sent after your “Confirm and send”."}</p>
         <Button
           className="link danger"
           onClick={() => run(() => apiDelete("/connections/teams")).then(() => setLogin(null))}

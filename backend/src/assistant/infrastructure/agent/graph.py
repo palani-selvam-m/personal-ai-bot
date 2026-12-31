@@ -48,6 +48,8 @@ def delegate(state: AgentState) -> list[Send] | str:
             "memories",
             "playbook",
             "wants_action",
+            "open",
+            "change_now",
             "follow_up",
             "contact",
         )
@@ -182,7 +184,10 @@ class LangGraphAgent:
         state = {"messages": messages, "connected": connected, "can_teach": can_teach}
         state["role"] = await self._role() if self._role else ""
         state["note"] = self._note
-        state |= {"can_act": can_act, "can_follow_up": can_follow_up}
+        # Follow-ups are only offered in the user's own chat, never to a check or a colleague.
+        state["open"] = can_follow_up and self._settings.tools_open
+        # What can be done at once needs no card.
+        state |= {"can_act": can_act and not state["open"], "can_follow_up": can_follow_up}
         ask_people = self._ask_people if can_ask_people else None
         state["can_ask_people"] = bool(ask_people and await ask_people.available())
         if state["can_ask_people"]:

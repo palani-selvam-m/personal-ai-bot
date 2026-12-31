@@ -1,7 +1,8 @@
 # Autobot (prototype)
 
 Ask questions about your mail, ERP and Teams data. A prototype that runs on one computer.
-It changes nothing by itself: it can prepare ERP approvals, Teams questions and watches, which you confirm with a button.
+For the trial all tools of the ERP and Teams are open: if you ask for it in your own chat, it changes, sends or deletes there at once, without a button.
+With `TOOLS_OPEN=false` it changes nothing by itself: it prepares ERP approvals, Teams questions and watches, which you confirm with a button.
 
 ## Run
 

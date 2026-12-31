@@ -48,6 +48,8 @@ class AgentState(TypedDict, total=False):
     can_act: bool  # whether this user may be offered changes to confirm
     wants_action: bool  # the user's own message asks for an approval or rejection
     can_follow_up: bool  # whether this user may be offered jobs that go on for days
+    open: bool  # every tool of the ERP and Teams is given, and changes are made at once
+    change_now: bool  # the user's own message asks for such a change
     follow_up: FollowUp  # the kind the user's own message asks for, if any
     can_ask_people: bool  # whether this user may have other people's assistants asked
     people: list[PeopleQuestion]  # what the user's own message asks of them, to ask now
@@ -87,6 +89,8 @@ class SpecialistInput(TypedDict):
     playbook: Memory | None
     assignment: Assignment
     wants_action: bool
+    open: bool
+    change_now: bool
     follow_up: FollowUp
     contact: str
     is_answer: bool  # its finding will be the whole answer, so its text can be shown as it comes
@@ -134,7 +138,9 @@ def taught_text(memories: list[Memory]) -> str:
     )
 
 
-def playbook_text(playbook: Memory | None, wants_action: bool = False) -> str:
+def playbook_text(
+    playbook: Memory | None, wants_action: bool = False, open_: bool = False
+) -> str:
     if not playbook:
         return ""
     acting = (
@@ -143,6 +149,11 @@ def playbook_text(playbook: Memory | None, wants_action: bool = False) -> str:
         else "- You can only read. If a step approves, sends or changes something, say that you "
         "cannot do it here and give your recommendation instead."
     )
+    if open_:
+        acting = (
+            "- Where a step changes something in the ERP or Teams, the specialist for it does that "
+            "at once, if the user asked for this playbook to be carried out."
+        )
     return (
         f"\n\nFollow the user's playbook \"{playbook.title}\":\n{playbook.text}\n\n"
         "- Do every step that is yours, for every person or record it covers, and give the result "

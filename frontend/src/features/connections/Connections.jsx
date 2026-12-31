@@ -76,7 +76,7 @@ export default function Connections({ me, connections, compact = false }) {
         const verified = item.name === "erp" && me.employee_id && item.status === "connected";
         const badge = BADGES[item.status];
         const allowed = item.tools.filter((t) => t.allowed).length;
-        const canChoose = data.editable && item.name === "erp" && item.status !== "not_configured" &&
+        const canChoose = data.editable && !data.open && item.name === "erp" && item.status !== "not_configured" &&
           (item.signed_in || item.status === "connected");
         return (
           <section key={item.name} className="card source" aria-label={name}>
@@ -113,6 +113,7 @@ export default function Connections({ me, connections, compact = false }) {
                   name={name}
                   status={item.status}
                   tools={item.tools}
+                  open={data.open}
                   signedIn={item.signed_in}
                   savedUrl={data.erp_url}
                   run={run}
@@ -127,7 +128,7 @@ export default function Connections({ me, connections, compact = false }) {
         <ToolsModal
           title={`Tools: ${SOURCES[shown.name].name}`}
           tools={shown.tools}
-          editable={shown.name === "erp" && data.editable}
+          editable={shown.name === "erp" && data.editable && !data.open}
           run={run}
           onClose={() => setTools("")}
         />
@@ -149,7 +150,7 @@ export default function Connections({ me, connections, compact = false }) {
         <div className="page-title">
           <div>
             <h1>Connected Sources &amp; Tool Scopes</h1>
-            <p>Manage your own accounts, and see exactly what the assistant may look up in each.</p>
+            <p>Manage your own accounts, and see exactly what the assistant may {data?.open ? "use" : "look up"} in each.</p>
           </div>
           {refresh}
         </div>

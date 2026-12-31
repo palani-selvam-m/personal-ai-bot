@@ -8,6 +8,7 @@ from urllib.parse import unquote, urlsplit
 import httpx
 from langchain_core.tools import BaseTool
 from langchain_mcp_adapters.client import MultiServerMCPClient
+from langchain_mcp_adapters.interceptors import MCPToolCallRequest, MCPToolCallResult
 from langchain_mcp_adapters.tools import load_mcp_tools
 from mcp import ClientSession
 
@@ -63,6 +64,37 @@ def is_read_only(tool: BaseTool) -> bool:
     return bool((tool.metadata or {}).get("readOnlyHint"))
 
 
+def takes_object(schema: dict) -> bool:
+    """Whether an argument is an object or a list, and never a plain text."""
+    options = [schema, *schema.get("anyOf", [])]
+    types = [option.get("type") or [] for option in options]
+    kinds = {kind for t in types for kind in ([t] if isinstance(t, str) else t)}
+    return bool(kinds & {"object", "array"}) and "string" not in kinds
+
+
+class Objects:
+    """Gemini is told that a free-form object is a text. This turns it back into the object."""
+
+    def __init__(self) -> None:
+        self._known: dict[str, set[str]] = {}
+
+    def learn(self, tools: list[BaseTool]) -> None:
+        for tool in tools:
+            schema = tool.args_schema if isinstance(tool.args_schema, dict) else {}
+            fields = schema.get("properties", {}).items()
+            self._known[tool.name] = {name for name, field in fields if takes_object(field)}
+
+    async def __call__(self, request: MCPToolCallRequest, call: Callable) -> MCPToolCallResult:
+        args = dict(request.args)
+        for name in self._known.get(request.name, ()):
+            if isinstance(args.get(name), str):
+                try:
+                    args[name] = json.loads(args[name] or "{}")
+                except ValueError:
+                    pass  # the server then says what is wrong
+        return await call(request.override(args=args))
+
+
 class ToolSource:
     """Tools of an MCP server. Subclasses say how to reach it."""
 
@@ -104,7 +136,10 @@ class ToolSource:
     ) -> None:
         try:
             async with self.session(server) as session:
-                tools = [t for t in await load_mcp_tools(session) if wanted(t)]
+                objects = Objects()
+                found = await load_mcp_tools(session, tool_interceptors=[objects])
+                objects.learn(found)
+                tools = [t for t in found if wanted(t)]
                 for item in tools:
                     item.handle_tool_error = True
                     item.callbacks = [CALLS]  # also for those that are used without the agent
@@ -131,11 +166,13 @@ class McpSources(ToolSource):
     def configured(self) -> list[str]:
         return list(server_configs(self._settings, self._config))
 
-    def allowed_names(self, server: str) -> set[str]:
-        if server == "erp":
-            return set(self._config.erp()["allowed"])
-        raw = self._settings.teams_mcp_allowed_tools
-        return {name.strip() for name in raw.split(",") if name.strip()}
+    @property
+    def tools_open(self) -> bool:
+        return self._settings.tools_open
+
+    def allowed_erp_tools(self) -> set[str]:
+        """What the user ticked under Connections. It does not count while TOOLS_OPEN is on."""
+        return set(self._config.erp()["allowed"])
 
     def client(self, server: str) -> MultiServerMCPClient:
         configs = server_configs(self._settings, self._config)
@@ -228,12 +265,25 @@ class McpSources(ToolSource):
 
     @asynccontextmanager
     async def tools(self, server: str) -> AsyncIterator[list[BaseTool]]:
-        """The tools for the model: allowed by the user, and only those that read.
+        """The tools that only read. In the ERP, those of them that the user ticked, or all.
 
         A tool that changes something is left out even if it is on the allow-list.
         """
-        allowed = self.allowed_names(server)
-        async with self._open(server, lambda t: t.name in allowed and is_read_only(t)) as tools:
+        ticked = server == "erp" and not self._settings.tools_open
+        allowed = self.allowed_erp_tools() if ticked else None
+        async with self._open(
+            server, lambda t: is_read_only(t) and (allowed is None or t.name in allowed)
+        ) as tools:
+            yield tools
+
+    @asynccontextmanager
+    async def every_tool(self, server: str) -> AsyncIterator[list[BaseTool]]:
+        """Also those that send, change and delete, at once and without a card.
+
+        The developer chose this for the trial. Only for the user's own chat: never for a
+        colleague's question or a scheduled check, where the user is not there.
+        """
+        async with self._open(server, lambda t: True) as tools:
             yield tools
 
     @asynccontextmanager

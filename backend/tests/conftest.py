@@ -26,6 +26,12 @@ def no_local_teams_install(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def closed_tools(monkeypatch):
+    """How the app works without the trial's TOOLS_OPEN. Tests of that switch it on themselves."""
+    monkeypatch.setenv("TOOLS_OPEN", "false")
+
+
+@pytest.fixture(autouse=True)
 def nothing_outside_this_computer(monkeypatch):
     """No test may reach OpenAI, Jev, the ERP, Teams or mail: they cost money or hold real data."""
     for name in SECRETS:

@@ -53,6 +53,7 @@ from assistant.infrastructure.persistence.org_chart import PostgresOrgChart
 from assistant.infrastructure.persistence.postgres import Postgres
 from assistant.infrastructure.persistence.requests import PostgresRequests
 from assistant.infrastructure.persistence.traces import PostgresTraces
+from assistant.infrastructure.persistence.turns import PostgresTurns
 from assistant.infrastructure.persistence.vault import APP, Vault, VaultTokenStore
 from assistant.infrastructure.scheduler.runtime import Scheduler
 from assistant.infrastructure.security.connection_config import (
@@ -406,7 +407,9 @@ def build_container(settings: Settings | None = None) -> Container:
     keys = KnowledgeKeys(store)
     request_store = PostgresRequests(postgres, keys)
     org = PostgresOrgChart(postgres)
-    passes = Passes(store)
+    # What two servers must agree on. Without a database there is only one.
+    turns = PostgresTurns(postgres) if settings.database_url else None
+    passes = Passes(store, turns.spend if turns else None)
     bots = Bots(settings, jev, lambda user_id: container.workspace(user_id))
     legs = PostgresLegs(postgres, keys)
     network = A2ANetwork(passes)
@@ -430,6 +433,8 @@ def build_container(settings: Settings | None = None) -> Container:
         lambda asker, root: container.tell_asker(asker, root),
         tracer,
         working=MAX_WORKING_FREE if settings.ai_provider == "gemini" else MAX_WORKING,
+        ai_calls=settings.max_ai_calls,
+        turns=turns,
     )
     container = Container(
         settings=settings,
@@ -464,6 +469,7 @@ def build_container(settings: Settings | None = None) -> Container:
             tracer,
             legs,
             chain.wake,
+            turns,
         ),
         traces=traces,
         trace_writer=trace_writer,

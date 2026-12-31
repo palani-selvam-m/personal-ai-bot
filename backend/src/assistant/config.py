@@ -67,6 +67,8 @@ class Settings(BaseSettings):
     erp_mcp_command: str = ""
     erp_mcp_args: list[str] = []
 
+    # For one question that is passed along the Team Chart. Who is left out is named.
+    max_ai_calls: int = 200
     teams_mcp_path: str = ""
     # Used when TEAMS_MCP_PATH is not set and the MCP has been installed here.
     teams_mcp_default: Path = ROOT_DIR / "vendor/msteams-personal-mcp/src/index.js"

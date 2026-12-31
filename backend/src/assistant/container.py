@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from datetime import datetime, timedelta
 from functools import partial
@@ -32,7 +32,7 @@ from assistant.application.use_cases.run_answers import RunAnswers
 from assistant.application.use_cases.run_chain import RunChain
 from assistant.application.use_cases.run_jobs import RunEveryonesJobs, RunJobs
 from assistant.config import Settings
-from assistant.domain.entities.arrival import Channel
+from assistant.domain.entities.arrival import Arrival, Channel
 from assistant.domain.entities.identity import SINGLE_USER, Identity
 from assistant.domain.errors import DomainError
 from assistant.domain.policies.access import MAX_WORKING, MAX_WORKING_FREE
@@ -47,6 +47,8 @@ from assistant.infrastructure.arrivals.gmail_feed import GmailFeed
 from assistant.infrastructure.arrivals.gmail_push import GmailPush
 from assistant.infrastructure.arrivals.keeper import Keeper
 from assistant.infrastructure.arrivals.lookup import MailLookup
+from assistant.infrastructure.arrivals.teams_feed import TeamsFeed
+from assistant.infrastructure.arrivals.teams_watch import TeamsProcess, TeamsWatch
 from assistant.infrastructure.live.hub import LiveHub
 from assistant.infrastructure.models.chat import embed
 from assistant.infrastructure.models.jev import JevRouter
@@ -177,6 +179,8 @@ class Container(Assistant):
     notice: NoticeArrivals
     gmail_push: GmailPush
     keeper: Keeper
+    teams_process: TeamsProcess
+    teams_watch: TeamsWatch
     _workspaces: dict[str, Workspace] = field(default_factory=dict)
     _building: Lock = field(default_factory=Lock)
 
@@ -286,13 +290,17 @@ class Container(Assistant):
             gmail=gmail,
             mcp=mcp,
             teams=TeamsAuth(
-                mcp, self.tracer.of(user.id), partial(self.live.changed, user.id, "connections")
+                mcp,
+                self.tracer.of(user.id),
+                partial(self.live.changed, user.id, "connections"),
+                partial(self.notice.connected, user.id, "teams"),
             ),
             erp_oauth=erp_oauth,
             config=config,
             outlook=outlook,
             feeds={
-                "gmail": GmailFeed(gmail, settings.google_pubsub_topic, MailLookup(self.store))
+                "gmail": GmailFeed(gmail, settings.google_pubsub_topic, MailLookup(self.store)),
+                "teams": TeamsFeed(user.id, mcp, self.teams_process, MailLookup(self.store)),
             },
             **vars(assistant),
         )
@@ -338,6 +346,17 @@ class Container(Assistant):
             return None
         workspace = self.workspace(user_id)
         return Inbox(workspace.arrivals, workspace.feeds)
+
+    async def teams_feed(self, user_id: str) -> TeamsFeed | None:
+        inbox = await self.inbox_of(user_id)
+        feed = inbox and inbox.feeds["teams"]
+        return feed if feed and feed.connected else None
+
+    async def wake(self, user_id: str, arrivals: Sequence[Arrival]) -> None:
+        """Follow-ups that wait for a reply in Teams look at once, not in some minutes."""
+        chats = {a.thread_id for a in arrivals if a.kind == "direct"}
+        if chats and (jobs := await self.jobs_of(user_id)):
+            await jobs.replied(chats, datetime.now(ZoneInfo(self.settings.timezone)))
 
     async def notes_of(self, user_id: str) -> KeepNotes | None:
         """For chats that have gone quiet. None for someone who may not use the app now."""
@@ -515,13 +534,19 @@ def build_container(settings: Settings | None = None) -> Container:
         turns=turns,
     )
     arrival_registry = PostgresArrivalRegistry(postgres)
-    notice = NoticeArrivals(arrival_registry, lambda user_id: container.inbox_of(user_id))
+    notice = NoticeArrivals(
+        arrival_registry,
+        lambda user_id: container.inbox_of(user_id),
+        lambda user_id, arrivals: container.wake(user_id, arrivals),
+    )
+    teams_process = TeamsProcess(settings.teams_script())
     lookup = MailLookup(store)
     gmail_push = GmailPush(settings, lambda address: notice.heard("gmail", lookup(address)))
     # Whose account it is comes from the sign-in, so without one nothing is announced.
-    announced: list[Channel] = (
-        ["gmail"] if gmail_push.configured and settings.onboarding_enabled else []
-    )
+    announced: list[Channel] = []
+    if settings.onboarding_enabled:
+        announced += ["gmail"] if gmail_push.configured else []
+        announced += ["teams"] if teams_process.usable else []
     container = Container(
         settings=settings,
         store=store,
@@ -576,6 +601,15 @@ def build_container(settings: Settings | None = None) -> Container:
         notice=notice,
         gmail_push=gmail_push,
         keeper=Keeper(notice, arrival_registry, announced, turns),
+        teams_process=teams_process,
+        teams_watch=TeamsWatch(
+            teams_process,
+            notice,
+            arrival_registry,
+            turns,
+            lambda user_id: container.teams_feed(user_id),
+            live.is_open,
+        ),
         **vars(assistant),
     )
     return container

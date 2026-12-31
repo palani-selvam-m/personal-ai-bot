@@ -329,5 +329,6 @@ def teams_login_state(user: CurrentUser) -> dict:
 
 @router.delete("/teams", status_code=204, dependencies=trusted)
 async def teams_logout(request: Request, user: CurrentUser) -> None:
+    await request.app.state.container.notice.disconnecting(user.identity.id, "teams")
     await user.teams.logout()
     _record(request, "disconnect", "teams", user.identity.id)

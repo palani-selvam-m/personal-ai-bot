@@ -6,7 +6,7 @@ hearing the same twice, late or not at all does no harm: the next look finds eve
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -17,13 +17,16 @@ from assistant.application.ports.arrivals import (
     Due,
     Feed,
     News,
+    SignInEnded,
 )
 from assistant.domain.entities.arrival import Arrival, Channel, Watch
 from assistant.domain.errors import DomainError
+from assistant.domain.policies.arrivals import not_chosen
 
 QUIET = timedelta(minutes=30)  # without a notification, then we look ourselves
 TRY_AGAIN = timedelta(minutes=5)
 RENEW = timedelta(days=1)  # Google and Microsoft forget us after 7 days
+ENDED = timedelta(days=1)  # signing in again begins at once
 NOT_READY = timedelta(hours=1)  # someone who may not use the app at the moment
 PROBLEM = "New messages could not be checked just now. This is tried again by itself."
 log = logging.getLogger("assistant")
@@ -42,7 +45,9 @@ class NoticeArrivals:
         self,
         registry: ArrivalRegistry,
         inbox_of: Callable[[str], Awaitable[Inbox | None]],  # None: they may not use the app now
+        came: Callable[[str, Sequence[Arrival]], Awaitable[None]] | None = None,
     ) -> None:
+        self._came = came  # for what waits for a message. The same one may come more than once
         self._registry = registry
         self._inbox_of = inbox_of
         self._locks: dict[Due, asyncio.Lock] = {}
@@ -74,11 +79,12 @@ class NoticeArrivals:
         store, feed = found
         watch = (await store.watches()).get(item.channel)
         if watch and watch.on and watch.cursor:
-            await self._trying(item, store, self._read(item.channel, store, feed, watch))
+            await self._trying(item, store, self._read(item, store, feed, watch))
 
     async def _read(
-        self, channel: Channel, store: ArrivalStore, feed: Feed, watch: Watch
+        self, item: Due, store: ArrivalStore, feed: Feed, watch: Watch
     ) -> None:
+        channel = item.channel
         try:
             news = await feed.since(watch.cursor)
         except CursorLost:
@@ -92,6 +98,11 @@ class NoticeArrivals:
             )  # fmt: skip
             news = News([gap], begun.cursor)
         await store.keep(channel, news, QUIET)
+        if self._came and news.arrivals:
+            try:
+                await self._came(item.user_id, news.arrivals)
+            except Exception as error:  # whatever waits looks again by itself
+                log.warning("A new message woke nobody: %s", type(error).__name__)
 
     async def keep_up(self, due: Due) -> None:
         """Begins or renews the watch of an account if need be, and looks into it."""
@@ -100,7 +111,7 @@ class NoticeArrivals:
             await self._registry.postpone(due, NOT_READY)
             return
         store, feed = found
-        watch = (await store.watches()).get(due.channel) or Watch(due.channel)
+        watch = (await store.watches()).get(due.channel) or not_chosen(due.channel)
         if not watch.on:
             return
         old = watch.renewed_at is None or datetime.now(UTC) - watch.renewed_at > RENEW
@@ -132,7 +143,7 @@ class NoticeArrivals:
             if not found:
                 return
             store, feed = found
-            watch = (await store.watches()).get(channel) or Watch(channel)
+            watch = (await store.watches()).get(channel) or not_chosen(channel)
             if watch.on:
                 item = Due(user_id, channel)
                 await self._trying(item, store, self._begin(channel, store, feed, watch.lookup))
@@ -174,4 +185,5 @@ class NoticeArrivals:
         except Exception as error:
             log.warning("New messages of %s: %s", item.channel, type(error).__name__)
             said = str(error) if isinstance(error, DomainError) else PROBLEM
-            await store.failed(item.channel, said, TRY_AGAIN)
+            again = ENDED if isinstance(error, SignInEnded) else TRY_AGAIN
+            await store.failed(item.channel, said, again)

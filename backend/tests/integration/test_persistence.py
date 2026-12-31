@@ -110,6 +110,7 @@ def with_database(test):
                 "018_memory_without_vector.sql",
                 "019_control.sql",
                 "020_mail_rules.sql",
+                "021_runs.sql",
                 "021_servers.sql",
             ]
             assert await database.migrate() == []

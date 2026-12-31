@@ -10,11 +10,11 @@ from assistant.infrastructure.security.knowledge_keys import KnowledgeKeys
 from assistant.infrastructure.security.token_store import TokenStore
 
 CODE = Path(assistant.__file__).parent
-# Sign-in and connections, the orchestrator and its chart, the follow-up timer, what migrates, and
-# the record of what the app did, which only administrators read.
+# Sign-in and connections, the orchestrator and its chart, the follow-up timer, what migrates, what
+# deletes old data, and the record of what the app did, which only administrators read.
 MAY_SEE_EVERYONE = {
     "postgres.py", "vault.py", "requests.py", "org_chart.py", "jobs.py", "move_files.py",
-    "traces.py", "legs.py", "turns.py",
+    "traces.py", "legs.py", "cleanup.py", "turns.py",
 }  # fmt: skip
 
 

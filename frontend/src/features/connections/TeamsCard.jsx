@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { apiDelete, apiGet, apiPost } from "../../shared/api/client.js";
+import { useLive } from "../../shared/api/live.js";
 import Button from "../../shared/components/Button.jsx";
 import {
   CheckIcon,
@@ -26,16 +27,17 @@ export default function TeamsCard({ status, email, run, reload }) {
     }
   }, [status, reload]);
 
-  useEffect(() => {
-    if (!pending) return undefined;
-    const timer = setInterval(async () => {
-      const next = await apiGet("/connections/teams/login").catch(() => null);
-      if (!next) return;
-      setLogin(next);
-      if (next.state !== "pending") reload();
-    }, 3000);
-    return () => clearInterval(timer);
+  const look = useCallback(async () => {
+    if (!pending) return;
+    const next = await apiGet("/connections/teams/login").catch(() => null);
+    if (!next) return;
+    setLogin(next);
+    if (next.state !== "pending") reload();
   }, [pending, reload]);
+  useEffect(() => {
+    look(); // it may have moved on before this began to listen
+  }, [look]);
+  useLive("connections", look);
 
   async function connect() {
     setCopied(false);

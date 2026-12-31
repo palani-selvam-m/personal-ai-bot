@@ -3,6 +3,7 @@ import ActionCenter from "../features/actionCenter/ActionCenter.jsx";
 import Activity from "../features/activity/Activity.jsx";
 import { useActions } from "../features/actions/useActions.js";
 import Chat from "../features/chat/Chat.jsx";
+import { hasRun, isActive, onRunEnd, useRunList } from "../features/chat/runs.js";
 import Connections from "../features/connections/Connections.jsx";
 import { sourcesOf, useConnections } from "../features/connections/useConnections.js";
 import GetRobot, { canGetRobot } from "../features/desktop/GetRobot.jsx";
@@ -15,6 +16,7 @@ import { useMemories } from "../features/memory/useMemories.js";
 import { useRequests } from "../features/requests/useRequests.js";
 import TeamChart from "../features/team/TeamChart.jsx";
 import { apiGet, apiPost } from "../shared/api/client.js";
+import { useLive, useLiveConnection } from "../shared/api/live.js";
 import BrandBar from "../shared/components/BrandBar.jsx";
 import { APP_NAME } from "../shared/utils/appName.js";
 import { desktop, useDesktop } from "../shared/utils/desktop.js";
@@ -24,6 +26,10 @@ import Rail from "./Rail.jsx";
 import { useRoute } from "./useRoute.js";
 
 const newChat = () => ({ id: crypto.randomUUID(), messages: [] });
+
+// The chat this tab showed before it was refreshed.
+const OPEN_CHAT = "open-chat";
+const before = sessionStorage.getItem(OPEN_CHAT);
 
 // Everything once the user is ready to chat. `me.enabled` says whether there is a sign-in.
 export default function Shell({ me, look, error, onCloseError, onSignOut, onChart }) {
@@ -39,7 +45,11 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
   const onAction = useCallback(() => setDecided((n) => n + 1), []);
   const onAnswer = useCallback(() => setAnswers((n) => n + 1), []);
   const onMemory = useCallback(() => setTaught((n) => n + 1), []);
-  const [answering, setAnswering] = useState(false);
+  useLive("chats", onAnswer);
+  useLive("memories", onMemory);
+  useLive("actions", onAction);
+  const runs = useRunList();
+  const answering = runs.some(isActive);
   const [robotShown, setRobotShown] = useState(false);
   const onRobot = canGetRobot(me) ? () => setRobotShown(true) : null;
   const busy = useRef(false); // whether an answer is being written in the open chat
@@ -48,7 +58,10 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
   const wanted = useRef(""); // the chat clicked last: a slower one before it must not replace it
   const loadChat = useCallback(async (id) => {
     wanted.current = id;
-    const messages = await apiGet(`/conversations/${id}`);
+    const messages = await apiGet(`/conversations/${id}`).catch((e) => {
+      if (hasRun(id)) return []; // its first answer is still being written, so it is not saved yet
+      throw e;
+    });
     if (wanted.current !== id) return;
     setChat({
       id,
@@ -56,6 +69,22 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
       messages: messages.map(({ tools_used, ...m }) => ({ ...m, tools: tools_used })),
     });
   }, []);
+
+  useEffect(() => sessionStorage.setItem(OPEN_CHAT, chat.id), [chat.id]);
+  // After a refresh: back to the answer that was being written.
+  const untouched = useRef(true);
+  if (chat.messages.length || busy.current) untouched.current = false;
+  useLiveConnection(() => {
+    if (untouched.current && before && hasRun(before)) loadChat(before).catch(() => {});
+    untouched.current = false;
+  });
+  useEffect(
+    () =>
+      onRunEnd((run) => {
+        if (run.status !== "stopped") desktop?.report({ mood: run.status === "done" ? "done" : "failed" });
+      }),
+    [],
+  );
 
   const connections = useConnections();
   const memories = useMemories(taught);
@@ -78,7 +107,8 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
   const waiting = waitingActions.length + waitingJobs.length + (requests.data?.pending.length ?? 0);
   const runningJobs = jobs.items.filter((j) => j.status === "running");
   const results = jobs.items.filter((j) => j.unseen).length;
-  const working = new Set(runningJobs.map((j) => j.conversation_id));
+  const beingWritten = runs.filter(isActive);
+  const working = new Set([...runningJobs, ...beingWritten].map((j) => j.conversation_id));
   // Chats with something to decide or to read.
   const marked = new Set(
     [...waitingActions, ...waitingJobs, ...jobs.items.filter((j) => j.unseen)].map(
@@ -132,7 +162,15 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
             page={page}
             go={show}
             counts={{ waiting, running: runningJobs.length, results, memories: memories.items.length, sources }}
-            history={{ version: answers, current: chat.id, marked, working, onOpen: openChat, onNew: startChat }}
+            history={{
+              version: answers,
+              current: chat.id,
+              marked,
+              working,
+              begun: beingWritten.map((r) => ({ id: r.conversation_id, title: r.question })),
+              onOpen: openChat,
+              onNew: startChat,
+            }}
             onRobot={onRobot}
             onSignOut={onSignOut}
           />
@@ -160,7 +198,6 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
               onAction={onAction}
               jobs={jobs}
               busyRef={busy}
-              onBusy={setAnswering}
               onRobot={onRobot}
               waiting={waiting}
               userName={name}

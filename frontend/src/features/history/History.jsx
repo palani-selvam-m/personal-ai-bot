@@ -3,6 +3,7 @@ import { apiDelete, apiGet, apiPut } from "../../shared/api/client.js";
 import Button from "../../shared/components/Button.jsx";
 import { confirm } from "../../shared/components/Confirm.jsx";
 import { EditIcon, TrashIcon } from "../../shared/components/Icons.jsx";
+import { stopChat } from "../chat/runs.js";
 
 const LONGEST = 80; // characters of a title
 const DAY = 24 * 60 * 60 * 1000;
@@ -43,8 +44,9 @@ function Rename({ chat, onSave, onClose }) {
 }
 
 // `version` changes whenever a chat was saved. `marked` are the chats with something new,
-// `working` those with a follow-up that is running.
-export default function History({ version, current, marked, working, onOpen, onNew }) {
+// `working` those with a follow-up or an answer under way, `begun` new ones whose first answer is
+// being written: they are saved only with it.
+export default function History({ version, current, marked, working, begun = [], onOpen, onNew }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [changed, setChanged] = useState(0);
@@ -82,6 +84,7 @@ export default function History({ version, current, marked, working, onOpen, onN
   async function remove(chat) {
     if (!(await confirm({ title: "Delete this chat?", text: chat.title, action: "Delete", danger: true }))) return;
     try {
+      await stopChat(chat.id);
       await apiDelete(`/conversations/${chat.id}`);
       setChanged((n) => n + 1);
       if (chat.id === current) onNew();
@@ -90,6 +93,7 @@ export default function History({ version, current, marked, working, onOpen, onN
     }
   }
 
+  const saved = new Set(data?.items.map((c) => c.id));
   return (
     <section className="history" aria-label="Chats">
       {error && <p className="notice error">{error}</p>}
@@ -100,7 +104,18 @@ export default function History({ version, current, marked, working, onOpen, onN
           ))}
         </div>
       )}
-      {data?.configured && data.items.length === 0 && <p className="muted">No saved chats yet.</p>}
+      {begun.filter((c) => !saved.has(c.id)).map((c) => (
+        <ul key={c.id}>
+          <li>
+            <Button className="open-chat" aria-current={c.id === current ? "true" : undefined}
+              title={c.title} onClick={() => open(c.id)}>
+              <span>{c.title}</span>
+              <span className="dot running" role="img" aria-label="Being answered" title="Being answered" />
+            </Button>
+          </li>
+        </ul>
+      ))}
+      {data?.configured && data.items.length === 0 && !begun.length && <p className="muted">No saved chats yet.</p>}
       {data && !data.configured && <p className="muted">Chats are not saved without a database.</p>}
       {grouped(data?.items ?? []).map(([name, chats], i) => (
         <div key={name}>

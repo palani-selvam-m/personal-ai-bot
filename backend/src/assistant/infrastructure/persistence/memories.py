@@ -1,6 +1,7 @@
 from collections.abc import Awaitable, Callable
 from uuid import UUID
 
+from assistant.application.ports.live import SILENT, LivePort
 from assistant.domain.entities.memory import Memory, checked
 from assistant.domain.errors import DomainError
 from assistant.infrastructure.persistence.postgres import Postgres
@@ -17,11 +18,19 @@ class PostgresMemories:
     """Every statement filters by user, the database checks that again, and the texts are
     encrypted with a key of this user alone."""
 
-    def __init__(self, database: Postgres, user_id: str, embed: Embed, cipher: Cipher) -> None:
+    def __init__(
+        self,
+        database: Postgres,
+        user_id: str,
+        embed: Embed,
+        cipher: Cipher,
+        live: LivePort = SILENT,
+    ) -> None:
         self._database = database
         self._user_id = user_id
         self._embed = embed
         self._cipher = cipher
+        self._live = live
 
     @property
     def configured(self) -> bool:
@@ -82,6 +91,7 @@ class PostgresMemories:
                 memory.active,
                 memory.origin,
             )
+        self._live.changed(self._user_id, "memories")
         return self._memory(row)
 
     async def update(self, memory: Memory) -> Memory:
@@ -102,6 +112,7 @@ class PostgresMemories:
             )
         if not row:
             raise DomainError("That memory no longer exists.")
+        self._live.changed(self._user_id, "memories")
         return self._memory(row)
 
     async def switch(self, memory_id: str, active: bool) -> None:
@@ -114,6 +125,7 @@ class PostgresMemories:
             )
         if not found:
             raise DomainError("That memory no longer exists.")
+        self._live.changed(self._user_id, "memories")
 
     async def delete(self, memory_id: str) -> None:
         async with self._database.connection(self._user_id) as db:
@@ -122,6 +134,7 @@ class PostgresMemories:
                 self._user_id,
                 _uuid(memory_id),
             )
+        self._live.changed(self._user_id, "memories")
 
     def _memory(self, row) -> Memory:
         return Memory(

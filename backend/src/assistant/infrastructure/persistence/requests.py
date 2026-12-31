@@ -6,6 +6,7 @@ from dataclasses import asdict
 from uuid import UUID
 
 from assistant.application import tracing
+from assistant.application.ports.live import SILENT, LivePort
 from assistant.application.ports.requests import (
     BotRequest,
     Exchange,
@@ -42,9 +43,12 @@ class PostgresRequests:
     A question and its answer are encrypted with the key of the owner, who decides on them.
     """
 
-    def __init__(self, database: Postgres, keys: KnowledgeKeys) -> None:
+    def __init__(
+        self, database: Postgres, keys: KnowledgeKeys, live: LivePort = SILENT
+    ) -> None:
         self._database = database
         self._keys = keys
+        self._live = live
 
     @property
     def configured(self) -> bool:
@@ -116,6 +120,7 @@ class PostgresRequests:
                 request.value,
                 choice.value,
             )
+        self._tell(owner)
 
     async def create(
         self,
@@ -149,12 +154,14 @@ class PostgresRequests:
                 self._keys.of(owner).seal(draft),
                 bool(leg and leg.notice),
             )
-            if row:
-                return self._request(row), True
-            row = await db.fetchrow(
-                f"select {COLUMNS} from bot_requests where id = $1", UUID(request_id)
-            )
-        return self._request(row), False
+            new = row is not None
+            if not new:
+                row = await db.fetchrow(
+                    f"select {COLUMNS} from bot_requests where id = $1", UUID(request_id)
+                )
+        if new:
+            self._tell(owner)
+        return self._request(row), new
 
     async def get(self, request_id: str) -> BotRequest | None:
         try:
@@ -194,6 +201,7 @@ class PostgresRequests:
         seal = self._keys.of(request.owner).seal
         talk = [*request.talk, *([Line("assistant", say)] if say else [])]
         return await self._change(
+            request.owner,
             "update bot_requests set status = 'pending', draft = $2, note = $3, talk = $4 "
             "where id = $1 and status = 'drafting'",
             UUID(request_id),
@@ -207,6 +215,7 @@ class PostgresRequests:
     ) -> BotRequest | None:
         seal = self._keys.of(owner).seal
         changed = await self._change(
+            owner,
             "update bot_requests set status = 'drafting', talk = $3, draft = $4, note = '' "
             "where id = $2 and owner = $1 and status = 'pending' and expires_at >= now()",
             owner,
@@ -218,6 +227,7 @@ class PostgresRequests:
 
     async def redraft(self, owner: str, request_id: str) -> BotRequest | None:
         changed = await self._change(
+            owner,
             "update bot_requests set status = 'drafting', note = '' "
             "where id = $2 and owner = $1 and status = 'pending' and expires_at >= now()",
             owner,
@@ -227,6 +237,7 @@ class PostgresRequests:
 
     async def decide(self, owner: str, request_id: str, status: Status, answer: str) -> bool:
         return await self._change(
+            owner,
             "update bot_requests set status = $3, answer = $4, question = '', draft = '', "
             "note = '', wanted = '', talk = '', decided_at = now() "
             f"where id = $2 and owner = $1 and status in {WAITING} and expires_at >= now()",
@@ -237,20 +248,23 @@ class PostgresRequests:
         )
 
     async def withdraw(self, requester: str, request_id: str) -> None:
-        await self._change(
-            "update bot_requests set question = '', draft = '', note = '', answer = '', "
-            "wanted = '', talk = '', "
-            f"status = case when status in {WAITING} then 'withdrawn' else status end "
-            "where id = $2 and requester = $1",
-            requester,
-            UUID(request_id),
-        )
-        await self._change(
-            "delete from exchanges e using bot_requests r where e.id = r.id "
-            "and r.id = $2 and r.requester = $1 and r.status = 'withdrawn'",
-            requester,
-            UUID(request_id),
-        )
+        async with self._database.system_connection() as db:
+            owner = await db.fetchval(
+                "update bot_requests set question = '', draft = '', note = '', answer = '', "
+                "wanted = '', talk = '', "
+                f"status = case when status in {WAITING} then 'withdrawn' else status end "
+                "where id = $2 and requester = $1 returning owner",
+                requester,
+                UUID(request_id),
+            )
+            await db.execute(
+                "delete from exchanges e using bot_requests r where e.id = r.id "
+                "and r.id = $2 and r.requester = $1 and r.status = 'withdrawn'",
+                requester,
+                UUID(request_id),
+            )
+        if owner:
+            self._tell(str(owner))
 
     async def save_exchange(self, owner: str, exchange: Exchange) -> None:
         seal = self._keys.of(owner).seal
@@ -274,6 +288,7 @@ class PostgresRequests:
                 exchange.origin or None,
                 seal(write_steps(exchange.steps)),
             )
+        self._tell(owner)
 
     async def save_steps(self, owner: str, exchange_ids: list[str], steps: list[Step]) -> None:
         async with self._database.connection(owner) as db:
@@ -322,6 +337,7 @@ class PostgresRequests:
                 UUID(exchange),
                 origin or None,
             )
+        self._tell(owner)
 
     async def log_about(self, owner: str) -> list[dict]:
         async with self._database.system_connection() as db:
@@ -342,10 +358,17 @@ class PostgresRequests:
             for row in rows
         ]
 
-    async def _change(self, statement: str, *values) -> bool:
+    def _tell(self, owner: str) -> None:
+        self._live.changed(owner, "requests")
+
+    async def _change(self, tell: str, statement: str, *values) -> bool:
+        """`tell` is whose pages show it."""
         async with self._database.system_connection() as db:
             done = await db.execute(statement, *values)
-        return not done.endswith(" 0")
+        changed = not done.endswith(" 0")
+        if changed:
+            self._tell(tell)
+        return changed
 
     def _request(self, row) -> BotRequest:
         values = dict(row)

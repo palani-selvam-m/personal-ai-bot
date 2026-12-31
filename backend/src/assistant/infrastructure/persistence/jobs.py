@@ -1,13 +1,14 @@
 import logging
 from collections.abc import Iterable
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from pydantic import TypeAdapter
 
 from assistant.application import tracing
 from assistant.application.ports.jobs import ChatMessage
+from assistant.application.ports.live import SILENT, LivePort
 from assistant.domain.entities.job import (
     Ask,
     Chain,
@@ -30,6 +31,7 @@ from assistant.infrastructure.persistence.steps import read_steps, write_steps
 from assistant.infrastructure.security.knowledge_keys import Cipher, KnowledgeKeys
 
 MAX_LISTED = 40
+WORTH_TELLING = timedelta(minutes=5)  # shorter waits would have the pages read every minute
 KINDS = {
     kind.__name__.lower(): TypeAdapter(kind)
     for kind in (Ask, Watch, Schedule, Colleague, Chain, Poll, Notice)
@@ -49,10 +51,14 @@ class PostgresJobs:
     """Every statement filters by user, the database checks that again, and the texts are
     encrypted with a key of this user alone."""
 
-    def __init__(self, database: Postgres, user_id: str, cipher: Cipher) -> None:
+    def __init__(
+        self, database: Postgres, user_id: str, cipher: Cipher, live: LivePort = SILENT
+    ) -> None:
         self._database = database
         self._user_id = user_id
         self._cipher = cipher
+        self._live = live
+        self._noted: dict[str, str] = {}  # what the pages know of those that are running
 
     @property
     def configured(self) -> bool:
@@ -60,7 +66,7 @@ class PostgresJobs:
 
     async def add(self, jobs: list[Job], conversation_id: str | None) -> list[Job]:
         async with self._database.connection(self._user_id) as db:
-            return [
+            added = [
                 _job(
                     await db.fetchrow(
                         "insert into jobs (user_id, conversation_id, kind, title, details, trace) "
@@ -76,6 +82,8 @@ class PostgresJobs:
                 )
                 for job in jobs
             ]
+        self._tell()
+        return added
 
     async def recent(self) -> list[Job]:
         """Those still going on first, however old they are."""
@@ -130,6 +138,7 @@ class PostgresJobs:
         )
 
     async def close(self, job_id: str, status: str, result: str = "") -> bool:
+        self._noted.pop(job_id, None)
         return await self._change(
             "update jobs set status = $3, result = case when $4 = '' then result else $4 end, "
             "progress = '', finished_at = now(), next_at = null, unseen = $3 in ('done', 'failed') "
@@ -141,11 +150,14 @@ class PostgresJobs:
         )
 
     async def note(self, job_id: str, progress: str) -> None:
-        await self._change(
+        done = await self._change(
             "update jobs set progress = $3 where user_id = $1 and id = $2 and status = 'running'",
             job_id,
             self._cipher.seal(progress),
+            tell=self._noted.get(job_id) != progress,  # most looks find what they found before
         )
+        if done:
+            self._noted[job_id] = progress
 
     async def show(self, job_id: str, steps: list[Step]) -> None:
         await self._change(
@@ -161,6 +173,7 @@ class PostgresJobs:
             job_id,
             at,
             next_at,
+            tell=next_at - at >= WORTH_TELLING,
         )
 
     async def ran(self, job_id: str, result: str) -> None:
@@ -197,6 +210,7 @@ class PostgresJobs:
                 self._user_id,
                 [UUID(i) for i in ids],
             )
+        self._tell()
 
     async def claim_message(
         self, job_id: str, person: Person, step: int, text: str, at: datetime
@@ -249,11 +263,19 @@ class PostgresJobs:
                     for r in replies
                 ],
             )
+        if replies:
+            self._tell()
 
-    async def _change(self, statement: str, job_id: str, *values) -> bool:
+    def _tell(self) -> None:
+        self._live.changed(self._user_id, "jobs")
+
+    async def _change(self, statement: str, job_id: str, *values, tell: bool = True) -> bool:
         async with self._database.connection(self._user_id) as db:
             done = await db.execute(statement, self._user_id, UUID(job_id), *values)
-        return not done.endswith(" 0")
+        changed = not done.endswith(" 0")
+        if changed and tell:
+            self._tell()
+        return changed
 
     def _written(self, details: Details) -> str:
         return self._cipher.seal(KINDS[kind_of(details)].dump_json(details).decode())

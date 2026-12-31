@@ -2,6 +2,7 @@ import { useState } from "react";
 import { desktop } from "../../shared/utils/desktop.js";
 import { apiPost } from "../../shared/api/client.js";
 import Button from "../../shared/components/Button.jsx";
+import { confirm } from "../../shared/components/Confirm.jsx";
 import { RetryIcon } from "../../shared/components/Icons.jsx";
 import Initials from "../../shared/components/Initials.jsx";
 import Loader from "../../shared/components/Loader.jsx";
@@ -73,7 +74,8 @@ export default function Question({ item, run }) {
 
   // Nothing is sent: the assistant only looks once more.
   async function redraft() {
-    if (text.trim() && !window.confirm("Replace the answer below with a new draft?")) return;
+    const title = "Replace the answer below with a new draft?";
+    if (text.trim() && !(await confirm({ title, text: "What you typed there is lost.", action: "Replace" }))) return;
     setBusy("draft");
     setEdited(null);
     await run(() => apiPost(`/requests/${item.id}/draft`));

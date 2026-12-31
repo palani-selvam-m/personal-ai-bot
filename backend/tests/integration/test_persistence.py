@@ -100,6 +100,7 @@ def with_database(test):
                 "015_poll.sql",
                 "016_notice.sql",
                 "017_team.sql",
+                "018_memory_without_vector.sql",
             ]
             assert await database.migrate() == []
             async with database.system_connection() as db:
@@ -187,7 +188,7 @@ def test_what_is_switched_off_is_kept_but_not_recalled():
 
 
 @needs_server
-def test_a_model_that_cannot_compare_texts_recalls_the_latest_and_saves_only_rules():
+def test_a_model_that_cannot_compare_texts_saves_everything_and_recalls_the_latest():
     async def no_vector(text):
         return None
 
@@ -196,14 +197,21 @@ def test_a_model_that_cannot_compare_texts_recalls_the_latest_and_saves_only_rul
         for i in range(9):
             await before.add(Memory("fact", f"Crash number {i}."))
         memories = memories_of(database, "asha", no_vector)
-        for kind in ("fact", "playbook"):
-            with pytest.raises(DomainError, match="free model"):
-                await memories.add(Memory(kind, "Check it.", "Review", "reviewing"))
+        await memories.add(Memory("playbook", "1. Look.", "Review", "reviewing"))
+        await memories.add(Memory("fact", "Invoice numbers start with INV."))
         await memories.add(Memory("rule", "Be brief."))
         found = await memories.recall("crash")
         assert [m.text for m in found if m.kind == "rule"] == ["Be brief."]
+        assert [m.text for m in found if m.kind == "playbook"] == ["1. Look."]
         facts = [m.text for m in found if m.kind == "fact"]
-        assert facts == [f"Crash number {i}." for i in range(8, 0, -1)]
+        latest = [f"Crash number {i}." for i in range(8, 1, -1)]
+        assert facts == ["Invoice numbers start with INV.", *latest]
+
+        # Back with a model that compares: what was saved meanwhile is found by its meaning too.
+        for i in range(9):
+            await before.add(Memory("fact", f"Crash again {i}."))
+        found = await before.recall("What do invoices start with?")
+        assert [m.text for m in found if m.kind == "fact"][0] == "Invoice numbers start with INV."
 
     with_database(test)
 

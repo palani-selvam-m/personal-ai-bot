@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { apiPost } from "../../shared/api/client.js";
 import Button from "../../shared/components/Button.jsx";
+import { confirm } from "../../shared/components/Confirm.jsx";
 import { JobStory, seen } from "../jobs/Followup.jsx";
 import Timeline from "../requests/Timeline.jsx";
 import { between, when, HEADINGS } from "../jobs/JobCard.jsx";
@@ -137,7 +138,8 @@ export default function RunningCard({ job, onChange, onOpenChat }) {
 
   async function stop() {
     const after = forPeople(job) || job.kind === "poll" ? "" : "Nothing already sent is taken back.";
-    if (!window.confirm(`Stop this?\n\n${job.title}\n\n${LOST[job.kind] ?? ""}${after}`)) return;
+    const text = `${job.title}\n\n${LOST[job.kind] ?? ""}${after}`.trim();
+    if (!(await confirm({ title: "Stop this?", text, action: "Stop", danger: true }))) return;
     await run(() => apiPost(`/jobs/${job.id}/cancel`, {}));
   }
 

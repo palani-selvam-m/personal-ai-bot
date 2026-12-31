@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { confirm } from "../../shared/components/Confirm.jsx";
 import { TrashIcon } from "../../shared/components/Icons.jsx";
 import Loader from "../../shared/components/Loader.jsx";
 import Initials from "../../shared/components/Initials.jsx";
@@ -67,17 +68,16 @@ export default function TeamChart({ me, go, onChange }) {
     save(id, role, above);
   }
 
-  function remove(id) {
+  async function remove(id) {
     const { name } = find(id);
     const left = team(id).length;
     const about = left
-      ? ` The ${left === 1 ? "person" : `${left} people`} reporting to them will have nobody above.`
+      ? `The ${left === 1 ? "person" : `${left} people`} reporting to them will have nobody above.`
       : "";
-    if (window.confirm(`Take ${name} off the chart?${about}`)) {
-      change(() => apiDelete(`/admin/chart/${id}`));
-    } else {
-      setOver(null);
-    }
+    setOver(null);
+    const text = `${about} They can be placed again at any time.`.trim();
+    if (await confirm({ title: `Take ${name} off the chart?`, text, action: "Take off", danger: true }))
+      await change(() => apiDelete(`/admin/chart/${id}`));
   }
 
   const dragged = (id) => ({

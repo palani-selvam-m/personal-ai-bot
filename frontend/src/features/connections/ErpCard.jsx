@@ -3,6 +3,7 @@ import { apiDelete, apiPost, apiPut } from "../../shared/api/client.js";
 import { openTab } from "../../shared/utils/openTab.js";
 import { useOnce } from "../../shared/utils/useOnce.js";
 import Button from "../../shared/components/Button.jsx";
+import { confirm } from "../../shared/components/Confirm.jsx";
 import { GearIcon, PlugIcon, TrashIcon } from "../../shared/components/Icons.jsx";
 
 export const ERP_START = "/api/connections/erp/start";
@@ -23,8 +24,9 @@ export default function ErpCard({ me, status, email, tools, open, signedIn, save
   );
 
   async function signOut() {
-    const again = me.employee_id ? "\n\nIt is also how you sign in here, so you will have to sign in again." : "";
-    if (window.confirm(`Sign out of the ERP?${again}`)) await run(() => apiPost("/connections/erp/signout", {}));
+    const again = me.employee_id ? "It is also how you sign in here, so you will have to sign in again." : "";
+    if (await confirm({ title: "Sign out of the ERP?", text: again, action: "Sign out" }))
+      await run(() => apiPost("/connections/erp/signout", {}));
   }
 
   return (

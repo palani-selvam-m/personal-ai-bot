@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { apiDelete, apiGet, apiPut } from "../../shared/api/client.js";
 import Button from "../../shared/components/Button.jsx";
+import { confirm } from "../../shared/components/Confirm.jsx";
 import { EditIcon, TrashIcon } from "../../shared/components/Icons.jsx";
 
 const LONGEST = 80; // characters of a title
@@ -79,7 +80,7 @@ export default function History({ version, current, marked, working, onOpen, onN
   }
 
   async function remove(chat) {
-    if (!window.confirm(`Delete this chat?\n\n${chat.title}`)) return;
+    if (!(await confirm({ title: "Delete this chat?", text: chat.title, action: "Delete", danger: true }))) return;
     try {
       await apiDelete(`/conversations/${chat.id}`);
       setChanged((n) => n + 1);

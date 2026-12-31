@@ -68,7 +68,7 @@ The first milestone is proving that data can be retrieved from all three sources
 - Database: Supabase (PostgreSQL)
 - Orchestration and agents: LangGraph
 - Models: `gpt-6-luna` for reasoning and writing, Jev (TypeSafe AI) for decisions such as intent, relevance and flags. Jev is optional: it is a paid service, and without `TYPESAFE_API_KEY` the app works without it.
-- `AI_PROVIDER=gemini` answers with Google's free Gemini instead of OpenAI (`models/chat.py`, the only place that chooses). It makes no embeddings, because OpenAI's and Google's cannot be mixed: meanwhile only rules can be saved, and the latest facts and playbooks are recalled.
+- `AI_PROVIDER=gemini` answers with Google's free Gemini instead of OpenAI (`models/chat.py`, the only place that chooses). It makes no embeddings, because OpenAI's and Google's cannot be mixed: facts and playbooks saved meanwhile have none, and the latest are recalled, not the closest. They get theirs at the next recall that compares.
 - ERP: ERP MCP (a REST API also exists)
 - Gmail: Gmail API with OAuth; personal and organisation accounts
 - Teams: unofficial open-source MCP

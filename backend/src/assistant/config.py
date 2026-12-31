@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     tools_open: bool = True
 
     # Who answers. Gemini is for trying things out: on its free plan Google may read and keep
-    # what is sent, and no new facts or playbooks can be saved.
+    # what is sent, and the latest facts and playbooks are used, not the closest.
     ai_provider: Literal["openai", "gemini"] = "openai"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"

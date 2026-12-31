@@ -7,14 +7,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 ROOT_DIR = BACKEND_DIR.parent
 
-# Read tools of Vishnuhh/msteams-personal-mcp. Send, edit, delete and the generic
-# teams_do / teams_query dispatchers are deliberately left out.
-TEAMS_READ_TOOLS = (
-    "teams_list_chats,teams_find_chat,teams_get_chat_members,teams_get_messages,"
-    "teams_get_message,teams_get_mentions,teams_search_messages,teams_get_unread,"
-    "teams_get_my_recent_messages,teams_get_group_info,teams_get_pinned_messages"
-)
-
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ROOT_DIR / ".env", extra="ignore")
@@ -31,6 +23,11 @@ class Settings(BaseSettings):
     onboarding_enabled: bool = False
     # Who may open the team chart: ERP emails, comma separated. Empty: everyone who is signed in.
     admin_emails: str = ""
+
+    # For the trial: in the user's own chat the assistant gets every tool of the ERP and Teams, and
+    # changes, sends or deletes at once. Off: only tools that read, those ticked for the ERP, and
+    # changes wait on a card.
+    tools_open: bool = True
 
     # Who answers. Gemini is for trying things out: on its free plan Google may read and keep
     # what is sent, and no new facts or playbooks can be saved.
@@ -79,7 +76,6 @@ class Settings(BaseSettings):
     teams_mcp_path: str = ""
     # Used when TEAMS_MCP_PATH is not set and the MCP has been installed here.
     teams_mcp_default: Path = ROOT_DIR / "vendor/msteams-personal-mcp/src/index.js"
-    teams_mcp_allowed_tools: str = TEAMS_READ_TOOLS
 
     def for_hosting(self) -> Self:
         """With PUBLIC_URL, every address follows it. Refuses to be hosted unsafely."""

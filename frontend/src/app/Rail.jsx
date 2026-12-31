@@ -59,7 +59,7 @@ export default function Rail({ me, name, page, go, counts, history, onRobot, onS
         <History {...history} />
         <div className="rail-foot">
           <p className="trust">
-            <ShieldIcon /> Zero silent writes • Approval-gated
+            <ShieldIcon /> {me.tools_open ? "Changes what you ask for at once" : "Zero silent writes • Approval-gated"}
           </p>
           <ProfileMenu me={me} name={name} go={go} onRobot={onRobot} onSignOut={onSignOut} />
         </div>

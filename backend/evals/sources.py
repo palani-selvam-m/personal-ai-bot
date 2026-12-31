@@ -716,6 +716,11 @@ class FakeMcp:
             raise ConnectionError("connection refused")
         yield erp_tools() if server == "erp" else teams_tools()
 
+    @asynccontextmanager
+    async def every_tool(self, server: str):
+        async with self.tools(server) as tools:  # nothing is sent in an eval
+            yield tools
+
 
 class FakeOwnData:
     """In place of OwnData: fixed texts for some of its tools."""

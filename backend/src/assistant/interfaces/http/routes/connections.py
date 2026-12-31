@@ -49,18 +49,34 @@ def _item(name: str, status: str, detail: str = "", tools: list[dict] | None = N
     return {"name": name, "status": status, "detail": detail, "tools": tools or []}
 
 
-def _describe(tools: list, allowed: set[str] | None = None) -> list[dict]:
-    """Tools for the sidebar. `allowed` says whether the assistant may use each one."""
+def _describe(tools: list, allowed: set[str] | None = None, labelled: bool = False) -> list[dict]:
+    """Tools for the sidebar. `allowed` says whether the assistant may use each one, None is all.
+
+    `labelled`: the tools say themselves whether they only read, as those of an MCP server do.
+    """
     listed = [
         {
             "name": tool.name,
             "description": (tool.description or "").strip().split("\n")[0][:200],
             "allowed": allowed is None or (tool.name in allowed and is_read_only(tool)),
-            "read_only": allowed is None or is_read_only(tool),
+            "read_only": not labelled or is_read_only(tool),
         }
         for tool in tools
     ]
     return sorted(listed, key=lambda t: (not t["allowed"], t["name"]))
+
+
+def _usable(user: Workspace, tools: list) -> list[dict]:
+    """Every tool while they are all open, otherwise those that only read."""
+    reading = {tool.name for tool in tools if is_read_only(tool)}
+    return _describe(tools, None if user.mcp.tools_open else reading, labelled=True)
+
+
+async def _erp_tools(user: Workspace) -> list[dict]:
+    tools = await user.mcp.all_tools("erp")
+    if user.mcp.tools_open:
+        return _usable(user, tools)
+    return _describe(tools, user.mcp.allowed_erp_tools(), labelled=True)
 
 
 async def _erp_status(user: Workspace, editable: bool) -> dict:
@@ -69,8 +85,7 @@ async def _erp_status(user: Workspace, editable: bool) -> dict:
     erp = user.config.erp()
     signed_in = bool(erp["url"]) and user.erp_oauth.signed_in(erp["url"])
     try:
-        allowed = user.mcp.allowed_names("erp")
-        tools = _describe(await user.mcp.all_tools("erp"), allowed)
+        tools = await _erp_tools(user)
     except Exception as error:
         # The attempt may have found the sign-in ended and removed it.
         signed_in = bool(erp["url"]) and user.erp_oauth.signed_in(erp["url"])
@@ -80,7 +95,7 @@ async def _erp_status(user: Workspace, editable: bool) -> dict:
         item = _item("erp", "error", explain(error) if editable else "")
     else:
         count = sum(t["allowed"] for t in tools)
-        detail = f"{count} read tools allowed" if count else "Choose which tools to allow"
+        detail = f"{count} tools allowed" if count else "Choose which tools to allow"
         item = _item("erp", "connected" if count else "disconnected", detail, tools)
     return {**item, "signed_in": signed_in}
 
@@ -109,8 +124,7 @@ async def status(request: Request, user: CurrentUser) -> dict:
         items.append(_item("teams", "not_configured"))
     else:
         try:
-            allowed = user.mcp.allowed_names("teams")
-            tools = _describe(await user.mcp.all_tools("teams"), allowed)
+            tools = _usable(user, await user.mcp.all_tools("teams"))
             signed_in = (await user.teams.status()).get("signedIn")
             state = "connected" if signed_in else "disconnected"
             items.append(_item("teams", state, tools=tools))
@@ -122,7 +136,13 @@ async def status(request: Request, user: CurrentUser) -> dict:
     erp_url = user.config.erp()["url"] if editable and own else ""
     # Like the ERP address, the user's name is not shown to remote visitors.
     user_name = await user.mcp.user_name() if editable and "erp" in user.mcp.configured else ""
-    return {"editable": editable, "erp_url": erp_url, "user_name": user_name, "items": items}
+    return {
+        "editable": editable,
+        "open": user.mcp.tools_open,
+        "erp_url": erp_url,
+        "user_name": user_name,
+        "items": items,
+    }
 
 
 @router.get("/erp/photo", dependencies=trusted)
@@ -234,7 +254,7 @@ def erp_save(
 async def erp_tools(user: CurrentUser) -> list[dict]:
     if "erp" not in user.mcp.configured:
         return []
-    return _describe(await user.mcp.all_tools("erp"), user.mcp.allowed_names("erp"))
+    return await _erp_tools(user)
 
 
 @router.put("/erp/tools", status_code=204, dependencies=trusted)

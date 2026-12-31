@@ -1,7 +1,7 @@
 """Sending to one-to-one chats in Teams, and reading what came back.
 
-TeamsMessenger is the only code in the app that sends anything. It works from what the user
-confirmed, and no model takes part.
+TeamsMessenger works from what the user confirmed on a card, and no model takes part. What the user
+asks for in the chat is sent by the agent with the connector's own tools instead.
 """
 
 import asyncio

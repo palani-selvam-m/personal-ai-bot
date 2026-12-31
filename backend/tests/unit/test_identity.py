@@ -118,7 +118,7 @@ def test_the_erp_alone_signs_someone_in_and_is_connected(world):
     }
     person = world.container.workspace(user_id)
     assert person.erp_oauth.signed_in(URL)
-    assert person.mcp.allowed_names("erp") == {"get_list"}  # nothing left to set up
+    assert person.mcp.allowed_erp_tools() == {"get_list"}  # nothing left to set up
 
 
 def test_signing_in_stays_in_the_tab_and_connecting_again_closes_its_own(world):

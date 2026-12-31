@@ -38,9 +38,9 @@ from assistant.infrastructure.sources.teams_messages import call
 
 ASK_PROMPT = f"""
 
-The user wants people to be asked something in Teams, and to hear what they reply. You cannot send
-anything. You prepare it with suggest_question. The user then sends it with a button on a card below
-your answer.
+The user wants people to be asked something in Teams, and to hear what they reply. Do not send
+that yourself. You prepare it with suggest_question. The user then sends it with a button on a card
+below your answer.
 - It is now {{now}}. Give times as YYYY-MM-DDTHH:MM in the user's time zone.
 - Write the message the way the user would write it to a colleague: short, polite, first person,
   self-contained, in the language the user writes in. If the user gave the wording, keep it exactly.

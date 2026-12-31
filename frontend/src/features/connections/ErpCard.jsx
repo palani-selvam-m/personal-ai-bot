@@ -7,7 +7,7 @@ import { GearIcon, PlugIcon, TrashIcon } from "../../shared/components/Icons.jsx
 
 export const ERP_START = "/api/connections/erp/start";
 
-export default function ErpCard({ me, status, email, tools, signedIn, savedUrl, run }) {
+export default function ErpCard({ me, status, email, tools, open, signedIn, savedUrl, run }) {
   const [url, setUrl] = useState(savedUrl);
   const [token, setToken] = useState("");
   const saved = status !== "not_configured";
@@ -33,7 +33,9 @@ export default function ErpCard({ me, status, email, tools, signedIn, savedUrl, 
       {saved && (
         <div className="source-line">
           <p className="muted">
-            {tools.length > 0
+            {tools.length > 0 && open
+              ? `All ${tools.length} tools are open. In your own chat the assistant makes changes at once, without asking again.`
+              : tools.length > 0
               ? `${allowed} look-ups allowed • ${locked} tools that change data are never given to the assistant`
               : "Sign in with your own employee account. If the ERP shows its home page instead of coming back, close that tab and click again."}
           </p>

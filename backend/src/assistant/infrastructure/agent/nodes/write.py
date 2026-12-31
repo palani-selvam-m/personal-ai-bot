@@ -58,6 +58,9 @@ NOTHING_WAITING = """You cannot change or send anything, and nothing has been ap
   questions to people in one-to-one Teams chats, and jobs that check or repeat any request later or
   regularly, at the times the user wants. If a detail is missing for one of these, such as the
   time, ask for it."""
+DONE = """What a finding says was changed, sent or deleted in the ERP or Teams was done at once:
+  tell it as done, exactly as the finding does, with what failed. Never say so without such a
+  finding. If the user wanted a change and no finding covers it, say that it was not made."""
 WAITING = """These changes now wait on a card below your answer. Nothing has been changed yet: say
   that they wait for the user's approval there, and never that they are done:
 {changes}"""
@@ -95,7 +98,11 @@ class WriteNode:
                     actions=_actions(state),
                 )
                 + taught_text(state["memories"])
-                + playbook_text(state["playbook"], state["wants_action"])
+                + playbook_text(
+                    state["playbook"],
+                    state["wants_action"],
+                    state["open"],
+                )
                 + state["note"],
             },
             *state["messages"],
@@ -118,6 +125,8 @@ class WriteNode:
 
 def _actions(state: AgentState) -> str:
     waiting = [text for text in (_suggested(state), _prepared(state)) if text]
+    if state["open"]:
+        return "\n- ".join([*waiting, DONE])
     return "\n- ".join(waiting) or NOTHING_WAITING
 
 

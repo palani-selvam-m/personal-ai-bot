@@ -77,7 +77,7 @@ async def run_case(case: Case, settings: Settings, slots: asyncio.Semaphore) -> 
 
 
 async def main(names: list[str], repeat: int, parallel: int) -> bool:
-    settings = Settings()
+    settings = Settings(tools_open=False)  # the cases expect cards, not changes at once
     chosen = [c for c in CASES if not names or c.name in names]
     slots = asyncio.Semaphore(parallel)
     results = await asyncio.gather(

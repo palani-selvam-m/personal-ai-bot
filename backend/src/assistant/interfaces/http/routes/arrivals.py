@@ -5,7 +5,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from assistant.container import Container, Workspace
-from assistant.domain.entities.arrival import Arrival, Channel, Watch
+from assistant.domain.entities.arrival import Arrival, Channel
+from assistant.domain.policies.arrivals import not_chosen
 from assistant.interfaces.http.middleware.access import require_trusted
 from assistant.interfaces.http.middleware.current_user import CurrentUser
 
@@ -45,7 +46,7 @@ async def recent(request: Request, user: CurrentUser) -> dict:
         "channels": {
             c: {"on": watch.on, "problem": watch.problem if watch.on else ""}
             for c in offered
-            for watch in [watches.get(c) or Watch(c)]
+            for watch in [watches.get(c) or not_chosen(c)]
         },
     }
 

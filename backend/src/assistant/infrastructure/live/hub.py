@@ -78,6 +78,11 @@ class LiveHub:
                 if not self._open[user_id]:
                     del self._open[user_id]
 
+    def is_open(self, user_id: str) -> bool:
+        """Whether the user has a page open."""
+        with self._lock:
+            return user_id in self._open
+
     def changed(self, user_id: str, topic: Topic) -> None:
         self._each(user_id, lambda connection: connection.add_topic(topic))
 

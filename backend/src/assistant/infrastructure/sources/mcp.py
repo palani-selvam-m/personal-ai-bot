@@ -341,6 +341,9 @@ class UserMcpSources(McpSources):
     def teams_signed_in(self) -> bool:
         return self._teams.signed_in
 
+    async def teams_token(self) -> tuple[str, float]:
+        return await self._teams.token()
+
     def client(self, server: str) -> MultiServerMCPClient:
         client = super().client(server)
         if server == "teams":

@@ -6,7 +6,7 @@ from uuid import UUID
 from assistant.application.ports.arrivals import Begun, Due, News
 from assistant.application.ports.live import SILENT, LivePort
 from assistant.domain.entities.arrival import Arrival, Channel, Watch
-from assistant.domain.policies.arrivals import KEEP
+from assistant.domain.policies.arrivals import KEEP, ONLY_IF_ASKED
 from assistant.infrastructure.persistence.postgres import Postgres
 from assistant.infrastructure.security.knowledge_keys import Cipher
 
@@ -205,11 +205,23 @@ class PostgresArrivalRegistry:
             rows = await db.fetch(
                 "select c.user_id, c.name from connections c left join watches w "
                 "on w.user_id = c.user_id and w.channel = c.name where c.name = any($1::text[]) "
-                "and (w.user_id is null or (w.active and w.next_at <= $2)) order by w.next_at",
+                "and ((w.user_id is null and c.name <> all($3::text[])) "
+                "or (w.active and w.next_at <= $2)) order by w.next_at",
                 list(channels),
                 now,
+                list(ONLY_IF_ASKED),
             )
         return [Due(str(row["user_id"]), row["name"]) for row in rows]
+
+    async def watching(self, channel: Channel) -> list[str]:
+        async with self._database.system_connection() as db:
+            rows = await db.fetch(
+                "select w.user_id from watches w join connections c "
+                "on c.user_id = w.user_id and c.name = w.channel "
+                "where w.channel = $1 and w.active and w.cursor <> '' and w.problem = ''",
+                channel,
+            )
+        return [str(row["user_id"]) for row in rows]
 
     async def postpone(self, due: Due, by: timedelta) -> None:
         async with self._database.system_connection() as db:

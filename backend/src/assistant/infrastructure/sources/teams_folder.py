@@ -14,6 +14,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from assistant.application.ports.arrivals import SignInEnded
 from assistant.domain.errors import DomainError
 from assistant.infrastructure.security.token_store import TokenStore
 
@@ -23,6 +24,11 @@ WRITE = (
     "import(process.argv[1]).then(s => "
     "s.writeStore(JSON.parse(require('node:fs').readFileSync(0, 'utf8'))))"
 )
+
+TOKEN = """import(process.argv[1]).then((a) => a.getSkypeToken()).then(
+  (t) => ({ token: t.token, ends: t.expiresAt }),
+  (e) => ({ ended: Boolean(e.authExpired) || /^Not signed in/.test(e.message) }),
+).then((said) => process.stdout.write(JSON.stringify(said)))"""
 
 
 def user_folder(root: Path, owner: str) -> Path:
@@ -34,17 +40,19 @@ def environment(folder: Path) -> dict[str, str]:
     return {"APPDATA": str(folder), "HOME": str(folder)}
 
 
-def run_connector(script: str, folder: Path, code: str, given: str = "") -> str:
-    storage = Path(script).with_name("store.js")
-    if not storage.is_file():
+def run_connector(
+    script: str, folder: Path, code: str, given: str = "", part: str = "store.js"
+) -> str:
+    module = Path(script).with_name(part)
+    if not module.is_file():
         raise DomainError("This version of the Teams connector is not supported. See README.")
     done = subprocess.run(
-        ["node", "-e", code, storage.resolve().as_uri()],
+        ["node", "-e", code, module.resolve().as_uri()],
         input=given,
         capture_output=True,
         text=True,
         encoding="utf-8",
-        timeout=20,
+        timeout=60,
         env={**os.environ, **environment(folder)},
     )
     if done.returncode:  # its output could quote the sign-in
@@ -68,6 +76,21 @@ class TeamsFolder:
     @property
     def signed_in(self) -> bool:
         return self._store.load(NAME) is not None
+
+    async def token(self) -> tuple[str, float]:
+        """For asking Teams directly for a short time, and when that ends. The sign-in behind it is
+        renewed here like by a running connector, and never leaves this folder."""
+        async with self.open():
+            said = json.loads(
+                await asyncio.to_thread(
+                    run_connector, self._script, self._folder, TOKEN, part="auth.js"
+                )
+            )
+        if "token" in said:
+            return said["token"], said["ends"] / 1000
+        if said["ended"]:
+            raise SignInEnded("The Teams sign-in has ended. Disconnect Teams and connect it again.")
+        raise ConnectionError("Teams gave no token.")
 
     @asynccontextmanager
     async def open(self) -> AsyncIterator[None]:

@@ -6,10 +6,15 @@ from datetime import datetime, timedelta
 from typing import Protocol
 
 from assistant.domain.entities.arrival import Arrival, Channel, Watch
+from assistant.domain.errors import DomainError
 
 
 class CursorLost(Exception):
     """The service no longer knows where we were, so what came since then cannot be told."""
+
+
+class SignInEnded(DomainError):
+    """Only the user can help: trying again soon would be of no use."""
 
 
 @dataclass(frozen=True)
@@ -82,5 +87,8 @@ class ArrivalRegistry(Protocol):
 
     async def due(self, channels: Sequence[Channel], now: datetime) -> list[Due]:
         """Connected accounts that are not watched yet, or that have been quiet for a while."""
+
+    async def watching(self, channel: Channel) -> list[str]:
+        """Whose accounts are watched, and work."""
 
     async def postpone(self, due: Due, by: timedelta) -> None: ...

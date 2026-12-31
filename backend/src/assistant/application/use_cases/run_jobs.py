@@ -5,7 +5,7 @@ it does not matter how often it runs, or whether the app was stopped in between.
 """
 
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import replace
 from datetime import datetime, timedelta, tzinfo
 
@@ -147,6 +147,16 @@ class RunJobs:
             else:
                 theirs = isinstance(told, Colleague | Chain) and is_it(job.id)
             if theirs:
+                await self.step(job.id, now)
+
+    async def replied(self, chats: Collection[str], now: datetime) -> None:
+        """Something came in these chats: looks at the jobs that wait for a reply there."""
+        for job in await self._store.running():
+            if not isinstance(job.details, Ask):
+                continue
+            theirs = any(person.chat_id in chats for person in job.details.people)
+            # One that is just being sent belongs to the step that sends it.
+            if theirs and not any(m.state == "sending" for m in job.messages):
                 await self.step(job.id, now)
 
     async def _step(self, job: Job, now: datetime) -> datetime | None:

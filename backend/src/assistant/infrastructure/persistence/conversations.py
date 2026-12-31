@@ -49,7 +49,8 @@ class PostgresConversations:
     async def messages(self, conversation_id: str) -> list[SavedMessage]:
         async with self._database.connection(self._user_id) as db:
             rows = await db.fetch(
-                "select m.role, m.content, m.tools_used, m.warnings, m.actions, m.jobs, m.sources "
+                "select m.role, m.content, m.tools_used, m.warnings, m.actions, m.jobs, m.sources, "
+                "m.changes "
                 "from messages m "
                 "join conversations c on c.id = m.conversation_id "
                 "where c.user_id = $1 and c.id = $2 order by m.id",
@@ -67,6 +68,7 @@ class PostgresConversations:
                 actions=list(map(str, row["actions"])),
                 jobs=list(map(str, row["jobs"])),
                 sources=self._opened(row["sources"]),
+                changes=list(map(str, row["changes"])),
             )
             for row in rows
         ]
@@ -87,8 +89,8 @@ class PostgresConversations:
                 raise DomainError("That chat cannot be used.")
             await db.executemany(
                 "insert into messages "
-                "(conversation_id, role, content, tools_used, warnings, actions, jobs, sources) "
-                "values ($1, $2, $3, $4, $5, $6, $7, $8)",
+                "(conversation_id, role, content, tools_used, warnings, actions, jobs, sources, "
+                "changes) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
                 [
                     (
                         found,
@@ -99,6 +101,7 @@ class PostgresConversations:
                         list(map(UUID, m.actions)),
                         list(map(UUID, m.jobs)),
                         self._sealed(m.sources),
+                        list(map(UUID, m.changes)),
                     )
                     for m in messages
                 ],

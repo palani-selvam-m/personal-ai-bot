@@ -133,7 +133,7 @@ class Orchestrator:
             useful = await self._responder.useful(asked.text, [*asks, *off])
             asks = [t for t in asks if t in useful]
             off = [t for t in off if t in useful]
-            warnings += [f"{LABELS[t]} is set to “Never share”." for t in off]
+            warnings += [f"{LABELS[t]} is set to “Don’t share”." for t in off]
         asks = [] if about else [*asks, RequestType.QUESTION]
         whole = [asked.question]
         if not open_:

@@ -56,19 +56,15 @@ def test_a_read_thread_is_listed_by_its_newest_message():
     assert header_lines(text) == {"from": "b", "date": "2", "subject": "New"}
 
 
-@pytest.mark.parametrize(
-    ("allowed", "name"), [("get_current_user", "Jane Doe"), ("get_tasks", "")]
-)
-def test_user_name_comes_from_the_erp_only_if_that_tool_is_allowed(tmp_path, allowed, name):
+def test_user_name_comes_from_the_erp(tmp_path):
     settings = Settings(
         _env_file=None,
         data_dir=tmp_path,
         erp_mcp_command=sys.executable,
         erp_mcp_args=[SERVER],
-        erp_mcp_allowed_tools=allowed,
     )
 
-    assert asyncio.run(build_container(settings).mcp.user_name()) == name
+    assert asyncio.run(build_container(settings).mcp.user_name()) == "Jane Doe"
 
 
 def test_feedback_keeps_no_text(tmp_path):

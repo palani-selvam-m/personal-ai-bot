@@ -21,7 +21,7 @@ from assistant.infrastructure.agent.graph import LangGraphAgent
 from assistant.infrastructure.agent.nodes import specialist, supervise, write
 from assistant.infrastructure.agent.nodes.supervise import Plan, plan_schema
 from assistant.infrastructure.agent.specialists import SPECIALISTS
-from assistant.infrastructure.sources.mcp import McpSources, Objects
+from assistant.infrastructure.sources.mcp import Objects
 from evals.sources import FakeMemory
 
 
@@ -513,77 +513,12 @@ def test_only_the_right_specialist_can_prepare_a_follow_up(ask):
 
 
 def labelled(name, reads):
+    async def run():
+        return ""
+
     return StructuredTool.from_function(
-        lambda: "", name=name, description=name, metadata={"readOnlyHint": reads}
+        coroutine=run, name=name, description=name, metadata={"readOnlyHint": reads}
     )
-
-
-ERP = [labelled("get_list", True), labelled("run_report", True), labelled("delete_record", False)]
-TEAMS = [labelled("teams_get_messages", True), labelled("teams_send_message", False)]
-
-
-class LabelledMcp(McpSources):
-    """The real choice of tools, without a server behind it. The user ticked two for the ERP."""
-
-    configured = ["erp", "teams"]
-
-    def __init__(self):
-        self._settings = Settings(_env_file=None)
-
-    def allowed_erp_tools(self):
-        return {"get_list", "delete_record"}
-
-    @asynccontextmanager
-    async def _open(self, server, wanted):
-        yield [t for t in (TEAMS if server == "teams" else ERP) if wanted(t)]
-
-
-@pytest.fixture
-def opened(monkeypatch):
-    monkeypatch.setenv("TOOLS_OPEN", "true")
-
-
-def tools_of(ask, name, in_chat):
-    return run_follow_up(ask, plan(name), in_chat, LabelledMcp()).text
-
-
-def test_every_tool_is_open_only_in_the_users_own_chat(ask, opened):
-    assert tools_of(ask, "task", True) == "Read get_list+run_report+delete_record."
-    assert "teams_get_messages+teams_send_message" in tools_of(ask, "communication", True)
-    # A colleague's question and a scheduled check run without it.
-    assert tools_of(ask, "task", False) == "Read get_list+run_report."
-    elsewhere = tools_of(ask, "communication", False)
-    assert "teams_get_messages" in elsewhere and "teams_send_message" not in elsewhere
-
-
-def test_with_the_tools_closed_only_what_reads_and_was_ticked_is_given(ask):
-    assert tools_of(ask, "task", True) == "Read get_list."
-    assert "teams_send_message" not in tools_of(ask, "communication", True)
-
-
-def test_an_open_chat_needs_no_card_but_a_check_still_does(ask, opened):
-    approving = follow_up("", "task")
-    assert "suggest_actions" not in run_follow_up(ask, approving, True, LabelledMcp()).text
-    agent = ask.agent(approving, mcp=LabelledMcp())
-    checked = asyncio.run(agent.ask("status?", [], can_act=True))  # as RunJobs asks
-    assert checked.text == "Read get_list+run_report+suggest_actions."
-
-
-def test_what_is_told_to_the_models_fits_what_they_can_do(ask, opened, monkeypatch):
-    def told(in_chat):
-        run_follow_up(ask, plan(), in_chat, LabelledMcp())
-        return ask.supervisor.sent[0][0]["content"], ask.writer.sent[0]["content"]
-
-    supervisor, writer = told(True)
-    assert "change_now" in supervisor and "wants_action" not in supervisor
-    assert "was done at once" in writer and "You cannot change or send" not in writer
-    supervisor, writer = told(False)
-    assert "change_now" not in supervisor and "You cannot change or send" in writer
-    monkeypatch.setenv("TOOLS_OPEN", "false")
-    supervisor, writer = told(True)
-    assert "change_now" not in supervisor and "wants_action" in supervisor
-    assert "change_now" in plan_schema(["task"], open_=True).model_fields
-    assert "change_now" not in plan_schema(["task"]).model_fields
 
 
 def test_what_gemini_gives_as_text_reaches_the_server_as_an_object():

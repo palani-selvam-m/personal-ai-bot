@@ -17,8 +17,8 @@ SERVER = str(Path(__file__).with_name("fake_mcp_server.py"))
 
 class FakeModel(GenericFakeChatModel):
     def bind_tools(self, tools, **kwargs):
-        # delete_task is on the allow-list too, but it changes data
-        assert [t.name for t in tools] == ["get_tasks"]
+        # delete_task changes data, and nobody could be asked for a click here
+        assert {t.name for t in tools} == {"get_tasks", "get_current_user"}
         return self
 
 
@@ -51,13 +51,12 @@ def test_agent_calls_an_allowed_mcp_tool(tmp_path, monkeypatch):
         openai_api_key="test",
         erp_mcp_command=sys.executable,
         erp_mcp_args=[SERVER],
-        erp_mcp_allowed_tools="get_tasks,delete_task",
     )
 
     answer = asyncio.run(build_container(settings).ask_agent("Pending tasks?", []))
 
     assert answer.text == "T-2 is pending."
-    assert answer.tools_used == ["get_tasks"]
+    assert answer.tools_used == ["get_current_user", "get_tasks"]
     assert answer.warnings == []
 
 
@@ -67,7 +66,6 @@ def test_stopping_still_closes_the_mcp_process(tmp_path, monkeypatch):
         data_dir=tmp_path,
         erp_mcp_command=sys.executable,
         erp_mcp_args=[SERVER],
-        erp_mcp_allowed_tools="get_tasks,delete_task",
     )
     started = []
     create = stdio._create_platform_compatible_process
@@ -83,7 +81,7 @@ def test_stopping_still_closes_the_mcp_process(tmp_path, monkeypatch):
         # The web server stops a request with a cancel scope, which cancels every await in it.
         with anyio.move_on_after(30) as scope:
             async with mcp.tools("erp") as tools:
-                assert [t.name for t in tools] == ["get_tasks"]
+                assert [t.name for t in tools] == ["get_tasks", "get_current_user"]
                 scope.cancel()
                 await anyio.sleep(10)
         assert await asyncio.wait_for(started[0].wait(), 10) is not None

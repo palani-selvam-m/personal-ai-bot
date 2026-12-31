@@ -20,3 +20,4 @@ class SavedMessage:
     actions: list[str] = field(default_factory=list)  # IDs of those suggested with it
     jobs: list[str] = field(default_factory=list)  # the same for follow-ups
     sources: list[Source] = field(default_factory=list)  # records fetched for it
+    changes: list[str] = field(default_factory=list)  # IDs of those that waited for a click

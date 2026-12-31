@@ -9,7 +9,7 @@ import {
 } from "../../shared/components/Icons.jsx";
 import Loader from "../../shared/components/Loader.jsx";
 
-export default function TeamsCard({ status, email, open, run, reload }) {
+export default function TeamsCard({ status, email, run, reload }) {
   const [login, setLogin] = useState(null);
   const [copied, setCopied] = useState(false);
   const pending = login?.state === "pending" && status !== "connected";
@@ -48,31 +48,20 @@ export default function TeamsCard({ status, email, open, run, reload }) {
 
   if (status === "connected") {
     return (
-      <div className="source-line">
-        <p className="muted">{open
-            ? "All tools are open. In your own chat the assistant sends, changes and deletes at once, without asking again."
-            : "Reads chats. A message is only sent after your “Confirm and send”."}</p>
-        <Button
-          className="link danger"
-          onClick={() => run(() => apiDelete("/connections/teams")).then(() => setLogin(null))}
-        >
-          Disconnect
-        </Button>
-      </div>
+      <Button className="link danger" aria-label="Disconnect Teams"
+        onClick={() => run(() => apiDelete("/connections/teams")).then(() => setLogin(null))}>
+        Disconnect
+      </Button>
     );
   }
 
   return (
     <>
       {!pending && (
-        <div className="source-line">
-          <p className="muted">
-            For personal Microsoft accounts only.{email && " One user per computer for now."}
-          </p>
-          <Button className="primary" onClick={connect}>
-            <PlugIcon /> Connect personal Teams
-          </Button>
-        </div>
+        <>
+          <Button className="primary" aria-label="Connect Teams" onClick={connect}><PlugIcon /> Connect</Button>
+          <p className="muted">For personal Microsoft accounts only.{email && " One user per computer for now."}</p>
+        </>
       )}
       {pending && (
         <div className="device-login">

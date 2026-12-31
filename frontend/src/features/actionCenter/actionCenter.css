@@ -1,6 +1,5 @@
 .canvas-inner > .tabs { padding-bottom: 0.9rem; border-bottom: 1px solid var(--border-subtle); }
-.stack, .question { display: flex; flex-direction: column; gap: 0.9rem; }
-.stack .muted { margin-top: 0.3rem; line-height: 1.5; }
+.question { display: flex; flex-direction: column; gap: 0.9rem; }
 .question > header { display: flex; align-items: flex-start; gap: 0.8rem; }
 .question > header > div { flex: 1; min-width: 0; }
 .question > header p { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.6rem; }
@@ -20,9 +19,6 @@
 .talk form { display: flex; gap: 0.6rem; }
 .talk form input { flex: 1; min-width: 0; }
 .talk form button { flex: none; }
-.choice { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-top: 0.8rem;
-  border-top: 1px solid var(--border-subtle); font-size: 0.93rem; font-weight: 500; }
-.chosen { display: flex; align-items: center; gap: 0.6rem; }
 .exchange { display: flex; align-items: center; justify-content: space-between; gap: 0.3rem 1rem; flex-wrap: wrap;
   width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .exchange .open { font-size: 0.82rem; color: var(--brand-text); white-space: nowrap; }

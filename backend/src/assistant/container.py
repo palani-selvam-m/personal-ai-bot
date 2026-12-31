@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from assistant.application import tracing
 from assistant.application.ports.actions import ActionStorePort
+from assistant.application.ports.changes import ChangeStorePort, RulesPort
 from assistant.application.ports.conversations import ConversationPort
 from assistant.application.ports.jobs import JobStorePort
 from assistant.application.ports.memory import MemoryPort
@@ -18,6 +19,7 @@ from assistant.application.use_cases.ask_agent import AskAgent
 from assistant.application.use_cases.ask_people import AskPeople
 from assistant.application.use_cases.confirm_identity import ConfirmIdentity
 from assistant.application.use_cases.decide_actions import DecideActions
+from assistant.application.use_cases.decide_changes import DecideChanges
 from assistant.application.use_cases.find_people import FindPeople
 from assistant.application.use_cases.manage_jobs import ManageJobs
 from assistant.application.use_cases.orchestrator import Orchestrator, request_id_of
@@ -41,6 +43,7 @@ from assistant.infrastructure.org.erp_identity import ErpSignIn
 from assistant.infrastructure.org.profiles import Profiles
 from assistant.infrastructure.org.still_employed import StillEmployed
 from assistant.infrastructure.persistence.actions import PostgresActions
+from assistant.infrastructure.persistence.changes import PostgresChanges, PostgresRules
 from assistant.infrastructure.persistence.conversations import PostgresConversations
 from assistant.infrastructure.persistence.feedback import FeedbackLog
 from assistant.infrastructure.persistence.jobs import PostgresJobRegistry, PostgresJobs
@@ -60,6 +63,7 @@ from assistant.infrastructure.security.desktop_links import DesktopLinks
 from assistant.infrastructure.security.knowledge_keys import KnowledgeKeys
 from assistant.infrastructure.security.sessions import Sessions
 from assistant.infrastructure.security.token_store import TokenStore
+from assistant.infrastructure.sources.changes import ChangeRunner
 from assistant.infrastructure.sources.erp_actions import ErpActionRunner, ErpRecords
 from assistant.infrastructure.sources.erp_oauth import ErpOAuth
 from assistant.infrastructure.sources.gmail import Gmail
@@ -77,9 +81,12 @@ class Assistant:
     memories: MemoryPort
     conversations: ConversationPort
     actions: ActionStorePort
+    rules: RulesPort  # what this user lets their bot change
+    changes: ChangeStorePort  # what waits for their click because of that
     jobs: JobStorePort
     ask_agent: AskAgent
     decide_actions: DecideActions
+    decide_changes: DecideChanges
     manage_jobs: ManageJobs
     run_jobs: RunJobs
 
@@ -201,7 +208,7 @@ class Container(Assistant):
     def _build_workspace(self, user: Identity) -> Workspace:
         store = user_store(self.settings, self.vault, user.id)
         settings = self.settings.model_copy(update={"erp_mcp_token": "", "erp_mcp_command": ""})
-        config = UserConnectionConfig(self.settings, self.store, store)
+        config = UserConnectionConfig(self.settings, self.store)
         gmail = Gmail(settings, config, store)
         erp_oauth = ErpOAuth(store, settings.erp_redirect_uri)
         mcp = UserMcpSources(settings, config, erp_oauth, store, user.id)
@@ -332,22 +339,31 @@ def build_assistant(
     memories = PostgresMemories(postgres, user_id, partial(embed, settings), cipher)
     conversations = PostgresConversations(postgres, user_id, cipher)
     actions = PostgresActions(postgres, user_id)
+    rules = PostgresRules(postgres, user_id)
+    changes = PostgresChanges(postgres, user_id, cipher)
     jobs = PostgresJobs(postgres, user_id, cipher)
     zone = ZoneInfo(settings.timezone)
     own = own_data and OwnMcp(
-        own_data(conversations=conversations, actions=actions, jobs=jobs, memories=memories)
+        own_data(
+            conversations=conversations, actions=actions, jobs=jobs, memories=memories,
+            rules=rules, changes=changes,
+        )
     )
     agent = LangGraphAgent(
-        settings, gmail, mcp, jev, memories, outlook, ask_people, user_id, role, own=own
+        settings, gmail, mcp, jev, memories, outlook, ask_people, user_id, role, own=own,
+        rules=rules,
     )
-    ask_agent = AskAgent(agent, conversations, actions, jobs, tracer)
+    ask_agent = AskAgent(agent, conversations, actions, jobs, tracer, changes)
     return Assistant(
         memories=memories,
         conversations=conversations,
         actions=actions,
+        rules=rules,
+        changes=changes,
         jobs=jobs,
         ask_agent=ask_agent,
         decide_actions=DecideActions(actions, ErpActionRunner(mcp), tracer),
+        decide_changes=DecideChanges(changes, ChangeRunner(mcp, gmail), tracer),
         manage_jobs=ManageJobs(
             jobs,
             scheduler,
@@ -425,7 +441,7 @@ def build_container(settings: Settings | None = None) -> Container:
         sessions=Sessions(store),
         desktop_links=DesktopLinks(),
         microsoft=microsoft,
-        erp_sign_in=ErpSignIn(settings, UserConnectionConfig(settings, store, store), store),
+        erp_sign_in=ErpSignIn(settings, UserConnectionConfig(settings, store), store),
         confirm_identity=ConfirmIdentity(vault),
         still_employed=StillEmployed(vault, lambda user_id: container.workspace(user_id)),
         jev=jev,

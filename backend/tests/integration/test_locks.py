@@ -11,7 +11,9 @@ import asyncpg
 import pytest
 
 from assistant.application.ports.requests import Exchange
+from assistant.domain.entities.action import Outcome
 from assistant.domain.entities.answer import Source
+from assistant.domain.entities.change import Change
 from assistant.domain.entities.conversation import SavedMessage
 from assistant.domain.entities.identity import LOCAL_USER, Employee, Identity
 from assistant.domain.entities.job import Job, Person, Schedule
@@ -20,6 +22,7 @@ from assistant.domain.entities.timeline import Step
 from assistant.domain.errors import DomainError
 from assistant.domain.policies.access import RequestType
 from assistant.infrastructure.persistence.actions import PostgresActions
+from assistant.infrastructure.persistence.changes import PostgresRules
 from assistant.infrastructure.persistence.conversations import PostgresConversations
 from assistant.infrastructure.persistence.jobs import PostgresJobs
 from assistant.infrastructure.persistence.memories import PostgresMemories
@@ -36,6 +39,7 @@ from tests.integration.test_persistence import (
     ID,
     KEYS,
     SERVER,
+    changes_of,
     chats_of,
     jobs_of,
     memories_of,
@@ -45,7 +49,8 @@ from tests.integration.test_persistence import (
 )
 
 A, B = ID["asha"], ID["ravi"]
-TABLES = ("memories", "conversations", "messages", "actions", "jobs", "job_messages", "exchanges")
+TABLES = ("memories", "conversations", "messages", "actions", "jobs", "job_messages", "exchanges",
+          "bot_rules", "changes")
 SECRET = "Zanzibar"  # in every text that A saves
 NOW = datetime.now(UTC)
 
@@ -61,6 +66,16 @@ async def fill(database, name):
     asked = SavedMessage("user", f"{SECRET}?", [], [f"{SECRET} warning"], sources=[record])
     await chats.append(chat, [asked])
     (action,) = await PostgresActions(database, ID[name]).add([suggestion("T-1")])
+    await PostgresRules(database, ID[name]).choose("teams", {"final": "off"})
+    held = Change(
+        "teams", "teams_send_message", {"conversationId": SECRET}, "change", f"{SECRET} title",
+        f"{SECRET} chat", [["Text", SECRET]], f"{SECRET} text",
+    )  # fmt: skip
+    changes = changes_of(database, name)
+    (change,) = await changes.add([held])
+    await changes.claim([change.id])
+    await changes.finish(change.id, Outcome("done", f"{SECRET} result"))
+    await changes.add([held])
     (job,) = await jobs.add([Job(f"{SECRET} job", Schedule(f"{SECRET}?", ["mon"], "10:00"))], chat)
     await jobs.claim(job)
     await jobs.claim_message(job.id, Person("X", "19:x"), 0, f"{SECRET} message", NOW)
@@ -404,6 +419,8 @@ def test_the_assistants_own_tools_read_only_their_users_rows():
             "actions": PostgresActions(database, ID[name]),
             "jobs": jobs_of(database, name),
             "memories": memories_of(database, name),
+            "rules": PostgresRules(database, ID[name]),
+            "changes": changes_of(database, name),
         }
         return OwnMcp(
             OwnData(
@@ -437,8 +454,9 @@ def test_the_assistants_own_tools_read_only_their_users_rows():
         shown = {name for name, text in mine.items() if SECRET in text}
         assert shown == {
             "autobot_my_work", "autobot_past_chats", "autobot_read_chat", "autobot_memory",
-            "autobot_read_question",
+            "autobot_read_question", "autobot_waiting_for_me",
         }  # fmt: skip
+        assert "never" in mine["autobot_my_setup"]
         assert "Gmail connected" in others["autobot_connections"]  # but never what is in it
         assert "T-1" in mine["autobot_waiting_for_me"] and "Eli" in mine["autobot_asked_about_me"]
         assert "could not be read" not in str(mine)

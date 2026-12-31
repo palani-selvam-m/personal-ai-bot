@@ -1,11 +1,9 @@
 import { useState } from "react";
-import { apiDelete, apiPut } from "../../shared/api/client.js";
-import { openTab } from "../../shared/utils/openTab.js";
+import { apiPut } from "../../shared/api/client.js";
 import { useOnce } from "../../shared/utils/useOnce.js";
 import Button from "../../shared/components/Button.jsx";
-import { GearIcon, PlugIcon } from "../../shared/components/Icons.jsx";
-
-const GMAIL_START = "/api/connections/gmail/start";
+import { GearIcon } from "../../shared/components/Icons.jsx";
+import MailCard from "./MailCard.jsx";
 
 // Used while onboarding is off: one user, and the Google client can be entered here.
 export default function GmailCard({ status, run }) {
@@ -22,19 +20,7 @@ export default function GmailCard({ status, run }) {
 
   return (
     <>
-      <div className="source-line">
-        <p className="muted">Searches and reads mail. Sending is not possible.</p>
-        {(status === "disconnected" || status === "broken") && (
-          <Button className="primary" onClick={() => openTab(GMAIL_START)}>
-            <PlugIcon /> Sign in with Google
-          </Button>
-        )}
-        {status === "connected" && (
-          <Button className="link danger" onClick={() => run(() => apiDelete("/connections/gmail"))}>
-            Disconnect
-          </Button>
-        )}
-      </div>
+      <MailCard source="gmail" name="Gmail" status={status} run={run} />
       <details open={status === "not_configured"}>
         <summary>
           <GearIcon /> Google client settings

@@ -22,6 +22,7 @@ from mcp.types import TextContent, Tool, ToolAnnotations
 
 from assistant.application import tracing
 from assistant.application.ports.actions import ActionStorePort
+from assistant.application.ports.changes import ChangeStorePort, RulesPort
 from assistant.application.ports.conversations import ConversationPort
 from assistant.application.ports.jobs import JobStorePort
 from assistant.application.ports.memory import MemoryPort
@@ -31,6 +32,7 @@ from assistant.domain.entities.job import Job
 from assistant.domain.entities.timeline import Step
 from assistant.domain.errors import DomainError
 from assistant.domain.policies.access import LABELS, SHARING_DEFAULTS, RequestType, Sharing
+from assistant.domain.policies.control import rules_from
 from assistant.domain.policies.team_chart import ROLES, Chart, Place
 from assistant.infrastructure.persistence.org_chart import PostgresOrgChart
 from assistant.infrastructure.persistence.traces import GROUPS, SORTS, PostgresTraces
@@ -66,6 +68,11 @@ STEPS = {
 # Under which name each sign-in is saved.
 ACCOUNTS = {"ERP": "erp_token", "Teams": "teams", "Gmail": "gmail", "Outlook": "outlook"}
 SHARING = {Sharing.OFF: "never", Sharing.ASK: "only after my click", Sharing.ALLOW: "always"}
+
+SOURCE = {"teams": "Teams", "erp": "ERP", "gmail": "Gmail"}
+USES = {"change": "everyday changes",
+        "final": "important steps such as deleting, deciding and sending mail"}
+MAY = {"off": "never", "ask": "after my click", "allow": "at once when I ask for it"}
 
 
 USAGE = {
@@ -104,6 +111,8 @@ class OwnData:
         requests: RequestStore,
         conversations: ConversationPort,
         actions: ActionStorePort,
+        rules: RulesPort,
+        changes: ChangeStorePort,
         jobs: JobStorePort,
         memories: MemoryPort,
         connections: Callable[[], dict[str, str]],
@@ -115,6 +124,8 @@ class OwnData:
         self._requests = requests
         self._conversations = conversations
         self._actions = actions
+        self._rules = rules
+        self._changes = changes
         self._jobs = jobs
         self._memories = memories
         self._connections = connections
@@ -193,8 +204,8 @@ class OwnData:
             ),
             OwnTool(
                 "autobot_my_setup",
-                "The user's own connected accounts with their addresses, "
-                "and what the user shares with those above them.",
+                "The user's own connected accounts with their addresses, what the user shares with "
+                "those above them, and what they let this assistant change in Teams and the ERP.",
                 self.my_setup,
                 {},
             ),
@@ -239,6 +250,7 @@ class OwnData:
 
     async def waiting_for_me(self) -> str:
         actions = [a for a in await self._actions.recent() if a.status == "waiting"]
+        changes = [c for c in await self._changes.recent() if c.status == "waiting"]
         jobs = [j for j in await self._jobs.recent() if j.status == "waiting"]
         waiting = await self._requests.waiting(self._user.id)
         questions = [r for r in waiting if r.status != "drafting"]
@@ -257,6 +269,9 @@ class OwnData:
                 "Approvals": [
                     f"{a.decision} {a.doctype} {a.record}: {_short(a.title)} ({_flat(a.person)})"
                     for a in actions
+                ],
+                "Changes in Teams and the ERP": [
+                    _short(f"{c.title}: {c.place} {c.text}") for c in changes
                 ],
                 "Follow-ups not started yet": [_short(f"{j.title} ({_kind(j)})") for j in jobs],
                 "From colleagues": asked,
@@ -347,8 +362,14 @@ class OwnData:
             LABELS[RequestType(kind)]: SHARING[Sharing(chosen.get(kind, start))]
             for kind, start in SHARING_DEFAULTS.items()
         }
+        rules = rules_from(await self._rules.chosen())
         return _sections(
             {
+                "What the assistant may do (set on the page Connections)": [
+                    f"{SOURCE[connector]}, {USES[kind]}: {MAY[choice]}"
+                    for connector, kinds in rules.items()
+                    for kind, choice in kinds.items()
+                ],
                 "Connected accounts": [f"{k}: {v}" for k, v in connected.items()],
                 "Shared with those above the user": [f"{k}: {v}" for k, v in shared.items()],
             }

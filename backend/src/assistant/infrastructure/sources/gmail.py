@@ -22,7 +22,9 @@ from assistant.infrastructure.security.connection_config import ConnectionConfig
 from assistant.infrastructure.security.token_store import TokenStore
 from assistant.infrastructure.sources.google_flow import google_flow
 
-SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]
+READ = "https://www.googleapis.com/auth/gmail.readonly"
+CHANGE = "https://www.googleapis.com/auth/gmail.modify"  # reads, sends and sorts, never erases
+SCOPES = [CHANGE]
 MAX_THREAD_CHARS = 12000
 TIMEOUT = 15  # seconds; the library default is a minute or more, which would freeze an answer
 log = logging.getLogger("assistant")
@@ -63,6 +65,11 @@ class Gmail:
         return self._tokens.load("gmail_broken") is not None
 
     @property
+    def can_change(self) -> bool:
+        """Google allows more than reading. Sign-ins from before that was asked for do not."""
+        return CHANGE in (self._tokens.load("gmail") or {}).get("scopes", [])
+
+    @property
     def account(self) -> str:
         """The connected mail address, or ""."""
         return (self._tokens.load("gmail_account") or {}).get("email", "")
@@ -81,10 +88,14 @@ class Gmail:
         if flow is None:
             raise DomainError("Unknown or expired sign-in attempt. Start again.")
         token = flow.fetch_token(code=code)
-        if SCOPES[0] not in token.get("scope", []):
-            raise DomainError("Permission to read mail was not given. Try again and allow it.")
+        given = token.get("scope", [])
+        given = given.split() if isinstance(given, str) else given
+        scopes = [scope for scope in (CHANGE, READ) if scope in given]
+        if not scopes:
+            raise DomainError("Permission to use this mailbox was not given. Try again, allow it.")
         address = self._address(flow.credentials).lower()
-        self._save(flow.credentials)
+        self._save(flow.credentials, scopes)
+        self._credentials = None  # they may allow less than the new sign-in
         self._tokens.save("gmail_account", {"email": address})
 
     def disconnect(self) -> None:
@@ -100,13 +111,14 @@ class Gmail:
             log.warning("Gmail refused: %s %s", error.status_code, error.reason)
             raise DomainError(_why(error)) from error
 
-    def _save(self, credentials: Credentials) -> None:
+    def _save(self, credentials: Credentials, scopes: list[str]) -> None:
         self._tokens.save(
             "gmail",
             {
                 "token": credentials.token,
                 "refresh_token": credentials.refresh_token,
                 "expiry": credentials.expiry.isoformat() if credentials.expiry else "",
+                "scopes": scopes,
             },
         )
         if self.broken:
@@ -122,13 +134,15 @@ class Gmail:
             if current and current.valid and current.refresh_token == saved["refresh_token"]:
                 return current
             client_id, client_secret = self._config.google()
+            # Renewing with more than was allowed would be refused.
+            scopes = saved.get("scopes") or [READ]
             credentials = Credentials(
                 token=saved["token"],
                 refresh_token=saved["refresh_token"],
                 token_uri="https://oauth2.googleapis.com/token",
                 client_id=client_id,
                 client_secret=client_secret,
-                scopes=SCOPES,
+                scopes=scopes,
                 expiry=datetime.fromisoformat(saved["expiry"]) if saved.get("expiry") else None,
             )
             # Renew only when the access token has run out, or its expiry was never recorded.
@@ -145,17 +159,17 @@ class Gmail:
                     # that client came back, so it is kept.
                     self._tokens.save("gmail_broken", {"since": datetime.now(UTC).isoformat()})
                     raise DomainError("The Gmail sign-in ended. Connect again.") from error
-                self._save(credentials)
+                self._save(credentials, scopes)
             self._credentials = credentials
             return credentials
 
-    def _service(self):
+    def service(self):
         # One connection per call: httplib2 cannot be shared between threads.
         http = AuthorizedHttp(self._signed_in(), http=httplib2.Http(timeout=TIMEOUT))
         return build("gmail", "v1", http=http, cache_discovery=False)
 
     def _search(self, query: str, max_results: int) -> list[dict]:
-        service = self._service()
+        service = self.service()
         threads = service.users().threads()
         found = threads.list(userId="me", q=query, maxResults=min(max_results, 25)).execute()
         ids = [item["id"] for item in found.get("threads", [])]
@@ -197,7 +211,7 @@ class Gmail:
         return results
 
     def _read(self, thread_id: str) -> str:
-        thread = self._service().users().threads().get(userId="me", id=thread_id).execute()
+        thread = self.service().users().threads().get(userId="me", id=thread_id).execute()
         parts = []
         for message in thread["messages"]:
             headers = _headers(message)

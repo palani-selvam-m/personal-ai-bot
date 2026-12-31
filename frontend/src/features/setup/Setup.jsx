@@ -72,7 +72,7 @@ export default function Setup({ me, error, look, onSignOut, onDone }) {
             <ol>
               <li><span>Search across your <b>{company} ERP, Mail and Teams</b> at once.</span></li>
               <li><span>See the exact records behind every answer.</span></li>
-              <li><span>{me.tools_open ? "In your own chat it changes the ERP and Teams at once, when you ask for it." : "Zero silent changes: every action needs your own click."}</span></li>
+              <li><span>You decide what it may change, and what needs your click first.</span></li>
             </ol>
             <p className="muted">Sign in with your ERP account</p>
           </aside>

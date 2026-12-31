@@ -21,6 +21,7 @@ import Robot, { RobotFace } from "../../shared/components/Robot.jsx";
 import { desktop } from "../../shared/utils/desktop.js";
 import { useSpeech } from "../../shared/utils/useSpeech.js";
 import ActionCard from "../actions/ActionCard.jsx";
+import ChangeCard from "../changes/ChangeCard.jsx";
 import ChatJobs from "../jobs/ChatJobs.jsx";
 import Mentioned from "./Mentioned.jsx";
 import MentionList, { optionId } from "./MentionList.jsx";
@@ -241,6 +242,7 @@ export default function Chat({
           learned: answer.learned,
           playbook: answer.playbook,
           suggested: answer.actions,
+          held: answer.changes,
           prepared: answer.jobs,
           sources: answer.sources,
         },
@@ -248,7 +250,7 @@ export default function Chat({
       onAnswer();
       desktop?.report({ mood: "done" });
       if (answer.learned.length) onMemory();
-      if (answer.actions.length) onAction();
+      if (answer.actions.length || answer.changes.length) onAction();
       if (answer.jobs.length) jobs.refresh();
     } catch (e) {
       if (!run.signal.aborted) desktop?.report({ mood: "failed" });
@@ -408,6 +410,9 @@ export default function Chat({
                   version={actionsVersion}
                   onChange={onAction}
                 />
+              )}
+              {(m.held?.length > 0 || m.changes?.length > 0) && (
+                <ChangeCard items={m.held} ids={m.changes} version={actionsVersion} onChange={onAction} />
               )}
               {(m.prepared?.length > 0 || m.jobs?.length > 0) && (
                 <ChatJobs items={m.prepared} ids={m.jobs} jobs={jobs} />

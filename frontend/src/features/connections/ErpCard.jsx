@@ -8,13 +8,11 @@ import { GearIcon, PlugIcon, TrashIcon } from "../../shared/components/Icons.jsx
 
 export const ERP_START = "/api/connections/erp/start";
 
-export default function ErpCard({ me, status, email, tools, open, signedIn, savedUrl, run }) {
+export default function ErpCard({ me, status, email, signedIn, savedUrl, run }) {
   const [url, setUrl] = useState(savedUrl);
   const [token, setToken] = useState("");
   const saved = status !== "not_configured";
   const broken = saved && (!signedIn || status === "error");
-  const allowed = tools.filter((t) => t.allowed).length;
-  const locked = tools.filter((t) => !t.read_only).length;
 
   const [save, saving] = useOnce(() =>
     run(async () => {
@@ -31,28 +29,18 @@ export default function ErpCard({ me, status, email, tools, open, signedIn, save
 
   return (
     <>
+      {broken && (
+        <Button className="primary" aria-label="Connect the ERP" onClick={() => openTab(ERP_START)}>
+          <PlugIcon /> Connect
+        </Button>
+      )}
+      {saved && signedIn && <Button className="link danger" onClick={signOut}>Sign out</Button>}
       {email && !saved && <p className="muted">The ERP address is missing. It is set in .env.</p>}
-      {saved && (
-        <div className="source-line">
-          <p className="muted">
-            {tools.length > 0 && open
-              ? `All ${tools.length} tools are open. In your own chat the assistant makes changes at once, without asking again.`
-              : tools.length > 0
-              ? `${allowed} look-ups allowed • ${locked} tools that change data are never given to the assistant`
-              : "Sign in with your own employee account. If the ERP shows its home page instead of coming back, close that tab and click again."}
-          </p>
-          <div>
-            {broken && (
-              <Button className="primary" onClick={() => openTab(ERP_START)}>
-                <PlugIcon /> {status === "error" ? "Reconnect to ERP" : "Connect to ERP"}
-              </Button>
-            )}
-            {!broken && me.employee_id && (
-              <Button className="link" onClick={() => openTab(ERP_START)}>Reconnect</Button>
-            )}
-            {signedIn && <Button className="link danger" onClick={signOut}>Sign out</Button>}
-          </div>
-        </div>
+      {broken && (
+        <p className="muted">
+          Sign in with your own employee account. If the ERP shows its home page instead of coming back, close
+          that tab and click again.
+        </p>
       )}
       {/* With sign-in on, the server is the same for everyone and is not changed here. */}
       {!email && (

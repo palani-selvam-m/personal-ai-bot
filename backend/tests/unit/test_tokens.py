@@ -25,7 +25,7 @@ def make(tmp_path, expires_in_minutes):
 def test_a_valid_access_token_is_reused(tmp_path, monkeypatch):
     monkeypatch.setattr(Credentials, "refresh", lambda *_: pytest.fail("refreshed too early"))
     monkeypatch.setattr(gmail_module, "build", lambda *_, **__: "service")
-    assert make(tmp_path, 30)._service() == "service"
+    assert make(tmp_path, 30).service() == "service"
 
 
 @pytest.mark.parametrize(("error", "kept"), [("invalid_grant: expired", False), ("timeout", True)])
@@ -36,7 +36,7 @@ def test_only_an_ended_sign_in_is_removed(tmp_path, monkeypatch, error, kept):
     monkeypatch.setattr(Credentials, "refresh", refuse)
     gmail = make(tmp_path, -5)
     with pytest.raises((DomainError, RefreshError)):
-        gmail._service()
+        gmail.service()
     assert gmail.connected is kept
     assert gmail.broken is not kept
 
@@ -50,8 +50,8 @@ def test_a_sign_in_of_another_google_client_is_shown_as_broken_until_it_works(
     monkeypatch.setattr(Credentials, "refresh", refuse)
     gmail = make(tmp_path, -5)
     with pytest.raises(DomainError, match="Connect again"):
-        gmail._service()
+        gmail.service()
     assert gmail.connected and gmail.broken
     monkeypatch.setattr(Credentials, "refresh", lambda *_: None)
     monkeypatch.setattr(gmail_module, "build", lambda *_, **__: "service")
-    assert gmail._service() == "service" and not gmail.broken
+    assert gmail.service() == "service" and not gmail.broken

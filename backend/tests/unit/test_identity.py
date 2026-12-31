@@ -61,7 +61,6 @@ class World:
     def __init__(self, tmp_path, monkeypatch, vault):
         settings = Settings(
             _env_file=None, data_dir=tmp_path, onboarding_enabled=True, erp_mcp_url=URL,
-            erp_mcp_allowed_tools="get_list",
         )  # fmt: skip
         self.container, self.vault = build_container(settings), vault
         self.erp, self.patch = Erp(), monkeypatch
@@ -118,7 +117,6 @@ def test_the_erp_alone_signs_someone_in_and_is_connected(world):
     }
     person = world.container.workspace(user_id)
     assert person.erp_oauth.signed_in(URL)
-    assert person.mcp.allowed_erp_tools() == {"get_list"}  # nothing left to set up
 
 
 def test_signing_in_stays_in_the_tab_and_connecting_again_closes_its_own(world):

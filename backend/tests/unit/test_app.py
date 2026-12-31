@@ -151,6 +151,7 @@ def test_ask_stream_ends_with_the_answer(tmp_path):
             "playbook": "",
             "actions": [],
             "jobs": [],
+            "changes": [],
         },
     ]
 

@@ -4,8 +4,10 @@ from typing import Annotated, Literal, TypedDict
 from assistant.application.use_cases.ask_people import NOBODY, Contact, PeopleQuestion
 from assistant.domain.entities.action import Action
 from assistant.domain.entities.answer import Source
+from assistant.domain.entities.change import Change
 from assistant.domain.entities.job import Job
 from assistant.domain.entities.memory import Memory, MemoryChange
+from assistant.domain.policies.control import Rules
 from assistant.domain.policies.team_chart import Place
 
 FollowUp = Literal["", "ask", "watch", "schedule"]
@@ -48,7 +50,7 @@ class AgentState(TypedDict, total=False):
     can_act: bool  # whether this user may be offered changes to confirm
     wants_action: bool  # the user's own message asks for an approval or rejection
     can_follow_up: bool  # whether this user may be offered jobs that go on for days
-    open: bool  # every tool of the ERP and Teams is given, and changes are made at once
+    rules: Rules  # what the user lets their bot change; empty where it can only read
     change_now: bool  # the user's own message asks for such a change
     follow_up: FollowUp  # the kind the user's own message asks for, if any
     can_ask_people: bool  # whether this user may have other people's assistants asked
@@ -74,6 +76,7 @@ class AgentState(TypedDict, total=False):
     failed: Annotated[list[str], add]  # sources that could not be read
     sources: Annotated[list[Source], add]  # records fetched, for the user to open
     suggested: Annotated[list[Action], add]  # changes for the user to confirm; none is made
+    held: Annotated[list[Change], add]  # wait for the user's click; none is made
     jobs: Annotated[list[Job], add]  # for the user to start; none is
 
 
@@ -89,7 +92,7 @@ class SpecialistInput(TypedDict):
     playbook: Memory | None
     assignment: Assignment
     wants_action: bool
-    open: bool
+    rules: Rules
     change_now: bool
     follow_up: FollowUp
     contact: str
@@ -151,9 +154,10 @@ def playbook_text(
     )
     if open_:
         acting = (
-            "- Where a step changes something in the ERP or Teams, the specialist for it does that "
-            "at once, if the user asked for this playbook to be carried out."
-        )
+            "- Where a step changes something in the ERP or Teams, the specialist for it calls the "
+            "tool, if the user asked for this playbook to be carried out. Nothing of a playbook is "
+            "done at once: all of it waits on one card for the user's click."
+        ) + (f"\n{acting}" if wants_action else "")
     return (
         f"\n\nFollow the user's playbook \"{playbook.title}\":\n{playbook.text}\n\n"
         "- Do every step that is yours, for every person or record it covers, and give the result "

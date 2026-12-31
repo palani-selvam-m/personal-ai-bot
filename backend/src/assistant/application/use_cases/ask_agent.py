@@ -5,6 +5,7 @@ from dataclasses import replace
 from assistant.application import tracing
 from assistant.application.ports.actions import ActionStorePort
 from assistant.application.ports.agent import AgentPort
+from assistant.application.ports.changes import ChangeStorePort
 from assistant.application.ports.conversations import ConversationPort
 from assistant.application.ports.jobs import JobStorePort
 from assistant.domain.entities.answer import Answer, AnswerEvent, Message
@@ -22,11 +23,13 @@ class AskAgent:
         actions: ActionStorePort | None = None,
         jobs: JobStorePort | None = None,
         tracer: tracing.Tracer | None = None,
+        changes: ChangeStorePort | None = None,
     ) -> None:
         self._agent = agent
         self._conversations = conversations
         self._actions = actions
         self._jobs = jobs
+        self._changes = changes
         self._tracer = tracer or tracing.Tracer()
 
     async def __call__(
@@ -103,6 +106,12 @@ class AskAgent:
             except DomainError as error:
                 problem = f"There is no card to confirm, so ask again later. {error}"
                 answer = replace(answer, actions=[], warnings=[*answer.warnings, problem])
+        if answer.changes:
+            try:
+                answer = replace(answer, changes=await self._changes.add(answer.changes))
+            except DomainError as error:
+                problem = f"Nothing was changed: there is no card to click, so ask again. {error}"
+                answer = replace(answer, changes=[], warnings=[*answer.warnings, problem])
         if answer.jobs:
             try:
                 answer = replace(answer, jobs=await self._jobs.add(answer.jobs, conversation_id))
@@ -120,6 +129,7 @@ class AskAgent:
             [action.id for action in answer.actions],
             [job.id for job in answer.jobs],
             answer.sources,
+            [change.id for change in answer.changes],
         )
         try:
             await self._conversations.append(conversation_id, [asked, reply])

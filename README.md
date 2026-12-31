@@ -1,8 +1,7 @@
 # Autobot (prototype)
 
 Ask questions about your mail, ERP and Teams data. A prototype that runs on one computer.
-For the trial all tools of the ERP and Teams are open: if you ask for it in your own chat, it changes, sends or deletes there at once, without a button.
-With `TOOLS_OPEN=false` it changes nothing by itself: it prepares ERP approvals, Teams questions and watches, which you confirm with a button.
+It can also change things in Teams, the ERP and Gmail. When it asks first is set by each person under Connections. It also prepares ERP approvals, Teams questions and watches, which you confirm with a button.
 
 ## Run
 
@@ -39,7 +38,6 @@ When on, there are two steps, and only the first one after that:
    connects the ERP. Without an active employee record there is no access, and nothing is stored.
 2. **Connect** mail and Teams. These can be any accounts of yours, and are not used for signing in.
 
-- Put the ERP's read tools in `ERP_MCP_ALLOWED_TOOLS`, so that the ERP works right after signing in.
   Otherwise each person first has to choose them under Connections.
 - About once a day, and whenever you sign in, the app checks that you are still an active employee.
   If you are not, you cannot get in and your follow-ups stop. If your ERP sign-in has ended, you

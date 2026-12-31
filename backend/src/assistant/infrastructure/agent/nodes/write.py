@@ -60,7 +60,9 @@ NOTHING_WAITING = """You cannot change or send anything, and nothing has been ap
   time, ask for it."""
 DONE = """What a finding says was changed, sent or deleted in the ERP or Teams was done at once:
   tell it as done, exactly as the finding does, with what failed. Never say so without such a
-  finding. If the user wanted a change and no finding covers it, say that it was not made."""
+  finding, or of what waits on a card. If the user wanted a change and no finding covers it, say
+  that it was not made. If they only agree to what an earlier answer says waits on a card, tell them
+  to use the button there, because agreeing in the chat does nothing."""
 WAITING = """These changes now wait on a card below your answer. Nothing has been changed yet: say
   that they wait for the user's approval there, and never that they are done:
 {changes}"""
@@ -101,7 +103,7 @@ class WriteNode:
                 + playbook_text(
                     state["playbook"],
                     state["wants_action"],
-                    state["open"],
+                    bool(state["rules"]),
                 )
                 + state["note"],
             },
@@ -124,8 +126,8 @@ class WriteNode:
 
 
 def _actions(state: AgentState) -> str:
-    waiting = [text for text in (_suggested(state), _prepared(state)) if text]
-    if state["open"]:
+    waiting = [text for text in (_suggested(state), _held(state), _prepared(state)) if text]
+    if state["rules"]:
         return "\n- ".join([*waiting, DONE])
     return "\n- ".join(waiting) or NOTHING_WAITING
 
@@ -141,6 +143,12 @@ def _suggested(state: AgentState) -> str:
         return WAITING.format(
             changes="\n".join(f"  {a.decision} {a.record} of {a.person}" for a in suggested)
         )
+    return ""
+
+
+def _held(state: AgentState) -> str:
+    if held := state.get("held"):
+        return WAITING.format(changes="\n".join(f"  {c.title}: {c.place}" for c in held))
     return ""
 
 

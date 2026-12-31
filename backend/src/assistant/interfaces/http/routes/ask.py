@@ -23,7 +23,7 @@ from assistant.domain.entities.answer import (
 from assistant.domain.errors import DomainError
 from assistant.interfaces.http.middleware.access import is_trusted
 from assistant.interfaces.http.middleware.current_user import CurrentUser
-from assistant.interfaces.http.routes import jobs
+from assistant.interfaces.http.routes import changes, jobs
 
 router = APIRouter()
 PING_EVERY = 15  # seconds; a proxy such as Cloudflare ends a connection that stays silent
@@ -63,7 +63,11 @@ class Feedback(BaseModel):
 
 
 def as_dict(answer: Answer) -> dict:
-    data = {**asdict(answer), "jobs": [jobs.as_dict(job) for job in answer.jobs]}
+    data = {
+        **asdict(answer),
+        "jobs": [jobs.as_dict(job) for job in answer.jobs],
+        "changes": [changes.as_dict(change) for change in answer.changes],
+    }
     del data["failed"]  # the warnings say it to the user
     if not data["sources"]:
         del data["sources"]  # nothing was fetched, so there is nothing to list

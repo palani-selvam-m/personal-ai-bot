@@ -24,11 +24,6 @@ class Settings(BaseSettings):
     # Who may open the team chart: ERP emails, comma separated. Empty: everyone who is signed in.
     admin_emails: str = ""
 
-    # For the trial: in the user's own chat the assistant gets every tool of the ERP and Teams, and
-    # changes, sends or deletes at once. Off: only tools that read, those ticked for the ERP, and
-    # changes wait on a card.
-    tools_open: bool = True
-
     # Who answers. Gemini is for trying things out: on its free plan Google may read and keep
     # what is sent, and the latest facts and playbooks are used, not the closest.
     ai_provider: Literal["openai", "gemini"] = "openai"
@@ -71,7 +66,6 @@ class Settings(BaseSettings):
     erp_mcp_token: str = ""
     erp_mcp_command: str = ""
     erp_mcp_args: list[str] = []
-    erp_mcp_allowed_tools: str = ""
 
     teams_mcp_path: str = ""
     # Used when TEAMS_MCP_PATH is not set and the MCP has been installed here.

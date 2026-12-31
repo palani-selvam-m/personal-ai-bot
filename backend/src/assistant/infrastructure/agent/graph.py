@@ -8,11 +8,14 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
 
 from assistant.application import tracing
+from assistant.application.ports.changes import RulesPort
 from assistant.application.ports.memory import MemoryPort
 from assistant.application.use_cases.ask_people import AskPeople
 from assistant.config import Settings
 from assistant.domain.entities.answer import Answer, AnswerEvent, Message
 from assistant.domain.errors import Busy, DomainError
+from assistant.domain.policies.access import Sharing
+from assistant.domain.policies.control import rules_from
 from assistant.infrastructure.agent.nodes.colleagues import COLLEAGUE, ColleaguesNode
 from assistant.infrastructure.agent.nodes.recall import RecallNode
 from assistant.infrastructure.agent.nodes.remember import RememberNode
@@ -48,7 +51,7 @@ def delegate(state: AgentState) -> list[Send] | str:
             "memories",
             "playbook",
             "wants_action",
-            "open",
+            "rules",
             "change_now",
             "follow_up",
             "contact",
@@ -105,6 +108,7 @@ class LangGraphAgent:
         role: Callable[[], Awaitable[str]] | None = None,
         note: str = "",
         own: OwnMcp | None = None,  # never when it answers somebody else
+        rules: RulesPort | None = None,  # the same: without them it can only read
     ) -> None:
         self._settings = settings
         self._gmail = gmail
@@ -114,6 +118,7 @@ class LangGraphAgent:
         self._role = role
         self._note = note
         self._own = own
+        self._rules = rules
         self._runs: set[asyncio.Task] = set()
 
         builder = StateGraph(AgentState)
@@ -185,9 +190,9 @@ class LangGraphAgent:
         state["role"] = await self._role() if self._role else ""
         state["note"] = self._note
         # Follow-ups are only offered in the user's own chat, never to a check or a colleague.
-        state["open"] = can_follow_up and self._settings.tools_open
-        # What can be done at once needs no card.
-        state |= {"can_act": can_act and not state["open"], "can_follow_up": can_follow_up}
+        state |= {"rules": {}, "can_act": can_act, "can_follow_up": can_follow_up}
+        if self._rules and (can_act or can_follow_up):
+            state |= await self._controlled(can_act, can_follow_up)
         ask_people = self._ask_people if can_ask_people else None
         state["can_ask_people"] = bool(ask_people and await ask_people.available())
         if state["can_ask_people"]:
@@ -217,7 +222,19 @@ class LangGraphAgent:
             jobs=state.get("jobs", []),
             sources=list(dict.fromkeys(sources))[:MAX_SOURCES],
             failed=list(dict.fromkeys(state.get("failed", []))),
+            changes=state.get("held", []),
         )
+
+    async def _controlled(self, can_act: bool, own_chat: bool) -> AgentState:
+        """What the user's rules leave of it. If they cannot be read, only reading."""
+        try:
+            rules = rules_from(await self._rules.chosen())
+        except DomainError as error:
+            warning = f"Your choices under Connections could not be read, so I only read. {error}"
+            return {"can_act": False, "warnings": [warning] if own_chat else []}
+        can_act = can_act and rules["erp"]["final"] != Sharing.OFF
+        # A scheduled run only reads, and may prepare approvals.
+        return {"rules": rules, "can_act": can_act} if own_chat else {"can_act": can_act}
 
     async def _parts(self, state: AgentState) -> AsyncGenerator[tuple[str, Any], None]:
         """Runs the graph: "custom" parts are events from nodes, "values" the state after a step.

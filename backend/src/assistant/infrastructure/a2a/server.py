@@ -52,11 +52,11 @@ class Entrance(RequestHandler):
         self._orchestrator = orchestrator
         self._passes = passes
 
-    def _caller(self, context: ServerCallContext) -> str:
-        return self._read(context)[0]
+    async def _caller(self, context: ServerCallContext) -> str:
+        return (await self._read(context))[0]
 
-    def _read(self, context: ServerCallContext) -> tuple[str, str]:
-        requester, leg = self._passes.read(context.user.given, context.tenant)
+    async def _read(self, context: ServerCallContext) -> tuple[str, str]:
+        requester, leg = await self._passes.read(context.user.given, context.tenant)
         if not requester:
             raise InvalidRequestError(message="The pass is missing, used up or not for this bot.")
         return requester, leg
@@ -64,7 +64,7 @@ class Entrance(RequestHandler):
     async def on_message_send(
         self, params: a2a.SendMessageRequest, context: ServerCallContext
     ) -> a2a.Task:
-        requester, leg = self._read(context)
+        requester, leg = await self._read(context)
         text, wanted, topics = read_question(params.message)
         try:
             if topics is None:
@@ -78,13 +78,13 @@ class Entrance(RequestHandler):
         return as_task(reply, str(uuid.uuid4()))
 
     async def on_get_task(self, params: a2a.GetTaskRequest, context: ServerCallContext) -> a2a.Task:
-        return await self._task(self._caller(context), context.tenant, params.id)
+        return await self._task(await self._caller(context), context.tenant, params.id)
 
     async def on_cancel_task(
         self, params: a2a.CancelTaskRequest, context: ServerCallContext
     ) -> a2a.Task:
         """The asker needs it no more. An answer they have picked up is deleted this way too."""
-        requester = self._caller(context)
+        requester = await self._caller(context)
         await self._task(requester, context.tenant, params.id)
         await self._orchestrator.withdraw(requester, params.id)
         return await self._task(requester, context.tenant, params.id)

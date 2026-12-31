@@ -1,11 +1,11 @@
 import { useState } from "react";
 
-// The user's ERP picture. Shows `children` while there is none.
-export default function Avatar({ name, children }) {
+// An ERP picture: of `src`, or else the user's own. Shows `children` while there is none.
+export default function Avatar({ name, src, children }) {
   const [failed, setFailed] = useState("");
   if (!name || failed === name) return children;
   return (
-    <img className="photo" alt="" onError={() => setFailed(name)}
-      src={`/api/connections/erp/photo?user=${encodeURIComponent(name)}`} />
+    <img className="photo" alt="" loading="lazy" draggable={false} onError={() => setFailed(name)}
+      src={src || `/api/connections/erp/photo?user=${encodeURIComponent(name)}`} />
   );
 }

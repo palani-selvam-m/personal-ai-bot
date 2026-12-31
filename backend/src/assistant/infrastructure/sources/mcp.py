@@ -42,6 +42,7 @@ def server_configs(settings: Settings, config: ConnectionConfig) -> dict[str, di
 
 
 PHOTO_LIMIT = 3_000_000  # bytes
+PEOPLE_LIMIT = 1000  # records read for the team chart's pictures
 
 
 def photo_address(erp_url: str, path: str) -> str:
@@ -162,6 +163,9 @@ class McpSources(ToolSource):
         self._oauth = oauth
         self._user = ("", "")  # (ERP connection it was read with, full name)
         self._photo: tuple[str, tuple[bytes, str] | None] = ("", None)  # the same, for the picture
+        # Colleagues' pictures: the connection, where each one is, and those already fetched.
+        self._team: tuple[str, dict[str, str], dict] = ("", {}, {})
+        self._team_lock = asyncio.Lock()
 
     @property
     def configured(self) -> list[str]:
@@ -231,6 +235,46 @@ class McpSources(ToolSource):
         erp_url = self.erp_url
         address = photo_address(erp_url, path) if path else ""
         return await self._download(erp_url, address) if address else None
+
+    async def team_photo(self, employee_id: str) -> tuple[bytes, str] | None:
+        """A colleague's ERP picture, as far as this user's ERP account may see it, or None."""
+        try:
+            connection = str(self.client("erp").connections)
+            async with self._team_lock:  # the chart asks for everyone at once
+                if self._team[0] != connection:
+                    self._team = (connection, await self._read_pictures(), {})
+            _, paths, fetched = self._team
+            if employee_id not in fetched:
+                erp_url = self.erp_url
+                path = paths.get(employee_id)
+                address = photo_address(erp_url, path) if path else ""
+                fetched[employee_id] = await self._download(erp_url, address) if address else None
+            return fetched[employee_id]
+        except Exception:
+            return None  # the page shows initials instead
+
+    async def _read_pictures(self) -> dict[str, str]:
+        """Employee ID -> where the picture is, read in one go."""
+        async with self.tools("erp") as found:
+            tool = {t.name: t for t in found}["get_list"]
+
+            async def rows(doctype: str, fields: list[str]) -> list[dict]:
+                result = await tool.ainvoke(
+                    {"doctype": doctype, "fields": fields, "limit": PEOPLE_LIMIT}
+                )
+                return json.loads(result[0]["text"])["data"]
+
+            employees = await rows("Employee", ["name", "user_id", "image"])
+            try:  # the picture is on the Employee record, or on the User record
+                records = await rows("User", ["name", "user_image"])
+                users = {u["name"]: u["user_image"] for u in records}
+            except Exception:
+                users = {}  # not every user may read these
+        return {
+            e["name"]: path
+            for e in employees
+            if (path := e.get("image") or users.get(e.get("user_id")))
+        }
 
     async def _download(self, erp_url: str, address: str) -> tuple[bytes, str] | None:
         token = self._oauth.access_token(erp_url) or self._config.erp()["token"]

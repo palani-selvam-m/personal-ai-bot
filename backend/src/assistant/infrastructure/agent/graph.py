@@ -133,9 +133,10 @@ class LangGraphAgent:
         add("specialist", SpecialistNode(settings, gmail, mcp, outlook, ask_people, own))
         add("colleagues", ColleaguesNode(settings, ask_people))
         add("write", WriteNode(settings))
+        # Neither needs the other, so they run at the same time.
         builder.add_edge(START, "route")
-        builder.add_edge("route", "recall")
-        builder.add_edge("recall", "supervise")
+        builder.add_edge(START, "recall")
+        builder.add_edge(["route", "recall"], "supervise")
         builder.add_conditional_edges(
             "supervise", delegate, ["specialist", "remember", "colleagues", "write"]
         )
@@ -189,6 +190,7 @@ class LangGraphAgent:
         state = {"messages": messages, "connected": connected, "can_teach": can_teach}
         state["role"] = await self._role() if self._role else ""
         state["note"] = self._note
+        state["change_now"] = False
         # Follow-ups are only offered in the user's own chat, never to a check or a colleague.
         state |= {"rules": {}, "can_act": can_act, "can_follow_up": can_follow_up}
         if self._rules and (can_act or can_follow_up):

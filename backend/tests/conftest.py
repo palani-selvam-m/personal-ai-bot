@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 import pytest
 
 from assistant import container
+from assistant.config import Settings
 from assistant.domain.entities.identity import Identity
 
 HERE = {"localhost", "127.0.0.1", "::1", "0.0.0.0", "", None}
@@ -17,6 +18,12 @@ SECRETS = (
 
 class RealServiceError(BaseException):
     """Not an Exception, so that no error handling in the app can hide it."""
+
+
+@pytest.fixture(autouse=True)
+def no_local_env_file(monkeypatch):
+    """Tests must not pick up the developer's own .env: its keys and database are real."""
+    monkeypatch.setitem(Settings.model_config, "env_file", None)
 
 
 @pytest.fixture(autouse=True)

@@ -21,7 +21,7 @@
 .rail { overflow: hidden; visibility: hidden; min-height: 0; transition: visibility 0.2s; }
 .open > .rail { visibility: visible; }
 .rail-inner { width: 280px; height: 100%; display: flex; flex-direction: column; overflow-y: auto;
-  background: var(--bg-card); border-right: 1px solid var(--border-subtle); }
+  background: var(--bg-rail); border-right: 1px solid var(--border-subtle); }
 .rail-top { padding: 0.9rem 0.85rem 0.8rem; border-bottom: 1px solid var(--border-subtle); }
 .rail-top .primary { width: 100%; padding: 0.62rem; font-size: 0.93rem; }
 .rail .caps { padding: 0 0.6rem; }

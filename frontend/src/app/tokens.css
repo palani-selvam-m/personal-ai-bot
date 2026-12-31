@@ -2,11 +2,12 @@
    than in the design, so that small text stays readable. */
 :root {
   color-scheme: light;
-  --bg-base: #f4f0ec; --bg-card: #fff; --bg-elevated: #fffdfb; --bg-subtle: #ebe5df;
-  --text-primary: #181311; --text-secondary: #574b45; --text-muted: #675a52;
-  --border-subtle: #cfc2b6; --border-strong: #ad9c8f; --field-line: #827368;
-  --brand-50: #fff3ed; --brand-500: #e84e24; --brand-600: #c83e18; --brand-700: #a33011;
-  --brand-text: #b93814;
+  --bg-base: #ffdfc9; --bg-card: #ffebdd; --bg-elevated: #ffd3b5; --bg-subtle: #ffd5ba;
+  --bg-rail: #ffd3b5;
+  --text-primary: #181311; --text-secondary: #4d3a30; --text-muted: #644c3f;
+  --border-subtle: #eeaf87; --border-strong: #d48658; --field-line: #8f5a3c;
+  --brand-50: #ffc6a2; --brand-500: #e84e24; --brand-600: #c83e18; --brand-700: #a33011;
+  --brand-text: #932a0c;
   --dot-color: rgb(200 62 24 / 13%); --header-bar-bg: #141110;
   --ok-bg: #e4f6ec; --ok-text: #0b6b45; --ok-dot: #10b07a;
   --warn-bg: #fff3dc; --warn-line: #eac27a; --warn-text: #8a4b00; --warn-solid: #b45309;
@@ -20,7 +21,7 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg-base: #0d0e12; --bg-card: #15171e; --bg-elevated: #1c1f28; --bg-subtle: #222632;
+  --bg-base: #0d0e12; --bg-rail: #15171e; --bg-card: #15171e; --bg-elevated: #1c1f28; --bg-subtle: #222632;
   --text-primary: #f2f3f7; --text-secondary: #a7aebf; --text-muted: #8e97ad;
   --border-subtle: #262a38; --border-strong: #383e52; --field-line: #656d86;
   --brand-50: rgb(232 78 36 / 15%); --brand-500: #f25c33; --brand-600: #cf4218; --brand-700: #b83813;

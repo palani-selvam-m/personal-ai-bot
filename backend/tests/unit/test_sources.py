@@ -1,6 +1,7 @@
 import asyncio
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,7 +11,7 @@ from assistant.config import Settings
 from assistant.container import build_container
 from assistant.infrastructure.agent.sources import collect
 from assistant.infrastructure.sources.gmail import header_lines
-from assistant.infrastructure.sources.mcp import photo_address
+from assistant.infrastructure.sources.mcp import McpSources, photo_address
 from assistant.interfaces.http.app import create_app
 
 SERVER = str(Path(__file__).parents[1] / "integration" / "fake_mcp_server.py")
@@ -92,3 +93,34 @@ def test_feedback_keeps_no_text(tmp_path):
 )
 def test_the_erp_token_only_goes_to_picture_files_on_the_erp(path, address):
     assert photo_address("https://erp.example/api/mcp", path) == address
+
+
+def test_colleagues_pictures_are_read_once_and_only_from_the_erp(monkeypatch):
+    reads, fetched = [], []
+
+    class Sources(McpSources):
+        erp_url = "https://erp.example.com/mcp"
+
+        def client(self, server):
+            return SimpleNamespace(connections="one")
+
+        async def _read_pictures(self):
+            reads.append(1)
+            return {"E1": "/files/a.png", "E2": "https://elsewhere.example.com/files/b.png"}
+
+        async def _download(self, erp_url, address):
+            fetched.append(address)
+            return b"picture", "image/png"
+
+    async def look():
+        sources = Sources(None, None, None)
+        return await asyncio.gather(*[sources.team_photo(i) for i in ("E1", "E2", "E3")]), (
+            await sources.team_photo("E1")
+        )
+
+    (first, outside, unknown), again = asyncio.run(look())
+
+    assert first == again == (b"picture", "image/png")
+    assert outside is None and unknown is None
+    assert len(reads) == 1
+    assert fetched == ["https://erp.example.com/files/a.png"]

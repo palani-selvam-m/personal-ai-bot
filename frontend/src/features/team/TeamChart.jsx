@@ -124,7 +124,8 @@ export default function TeamChart({ me, go, onChange }) {
       <li key={id}>
         <div className={`person${over === id || picked === id ? " over" : ""}`} {...dragged(id)}
           {...target(id)} title={[name, about(person)].filter(Boolean).join(" • ")}>
-          <Initials name={name} look={you ? "brand" : role === "employee" ? "" : "dark"} />
+          <Initials name={name} look={you ? "brand" : role === "employee" ? "" : "dark"}
+            src={`/api/admin/photos/${encodeURIComponent(person.employee_id)}`} />
           {/* A button for the keyboard; its click is handled by the card around it. */}
           <button className="person-name" aria-pressed={picked === id}>
             <span>{name}{you && <b className="you">You</b>}</span>

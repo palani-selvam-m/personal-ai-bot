@@ -21,7 +21,7 @@ from assistant.infrastructure.agent.graph import LangGraphAgent
 from assistant.infrastructure.agent.summarise import SummariseReplies
 from assistant.infrastructure.models.jev import JevRouter
 from assistant.infrastructure.sources.own_data import OwnMcp
-from evals.cases import CASES, Case
+from evals.cases import CASES, OPTIONS, Case, in_the_app
 from evals.sources import FakeGmail, FakeMcp, FakeMemory, FakeOwnData, FakePeople
 
 REPORTS = Path(__file__).parents[1] / "exports" / "evals"  # git-ignored
@@ -34,7 +34,7 @@ async def run_case(case: Case, settings: Settings, slots: asyncio.Semaphore) -> 
     people = FakePeople(case.people, case.leads)
     agent = LangGraphAgent(
         settings, *sources, memory, ask_people=people, user_id=memory.USER,
-        own=OwnMcp(FakeOwnData()),
+        own=OwnMcp(FakeOwnData()), **OPTIONS,
     )  # fmt: skip
     async with slots:
         started = time.perf_counter()
@@ -47,7 +47,8 @@ async def run_case(case: Case, settings: Settings, slots: asyncio.Semaphore) -> 
                 if case.replies:
                     answer = Answer(await SummariseReplies(settings)(case.replies))
                 else:
-                    answer = await agent.ask(case.question, history, *ALLOWED, bool(case.people))
+                    seen = in_the_app(history, settings)
+                    answer = await agent.ask(case.question, seen, *ALLOWED, bool(case.people))
                 known = await memory.all()
                 failed = [label for label, check in case.checks if not check(answer)]
                 failed += [label for label, check in case.remembers if not check(known)]

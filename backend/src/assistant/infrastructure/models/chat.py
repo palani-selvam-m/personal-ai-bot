@@ -89,9 +89,11 @@ def chat_model(settings: Settings) -> BaseChatModel:
     return openai.chat_model(settings)
 
 
-async def embed(settings: Settings, text: str) -> list[float] | None:
-    """None while Gemini is used: its numbers cannot be compared with those already stored."""
-    return None if settings.ai_provider == "gemini" else await openai.embed(settings, text)
+async def embed(settings: Settings, text: str, size: int | None = None) -> list[float] | None:
+    """None while Gemini is used: its numbers cannot be compared with those already stored.
+
+    `size`: how many numbers, if fewer than usual are wanted."""
+    return None if settings.ai_provider == "gemini" else await openai.embed(settings, text, size)
 
 
 def problem(error: Exception) -> str:

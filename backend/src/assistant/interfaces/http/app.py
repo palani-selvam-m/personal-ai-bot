@@ -48,6 +48,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         logging.getLogger("assistant").addFilter(trace_number)
         container.scheduler.open()
         container.cleanup.open()
+        container.quiet_chats.open()
         if container.settings.onboarding_enabled:
             container.gmail_push.open()
             container.keeper.open()
@@ -58,6 +59,8 @@ def create_app(container: Container | None = None) -> FastAPI:
         await container.run_answers.close()
         await container.gmail_push.close()
         await container.keeper.close()
+        await container.quiet_chats.close()
+        await container.close_notes()
         await container.cleanup.close()
         await container.scheduler.close()
         await container.chain.close()

@@ -20,6 +20,7 @@ from assistant.domain.entities.conversation import SavedMessage
 from assistant.domain.entities.identity import LOCAL_USER, Employee, Identity
 from assistant.domain.entities.job import Job, Person, Schedule
 from assistant.domain.entities.memory import Memory
+from assistant.domain.entities.note import Note
 from assistant.domain.entities.run import Run
 from assistant.domain.entities.timeline import Step
 from assistant.domain.errors import DomainError
@@ -30,6 +31,7 @@ from assistant.infrastructure.persistence.changes import PostgresRules
 from assistant.infrastructure.persistence.conversations import PostgresConversations
 from assistant.infrastructure.persistence.jobs import PostgresJobs
 from assistant.infrastructure.persistence.memories import PostgresMemories
+from assistant.infrastructure.persistence.notes import PostgresNotes
 from assistant.infrastructure.persistence.org_chart import PostgresOrgChart
 from assistant.infrastructure.persistence.postgres import MIGRATIONS, Postgres
 from assistant.infrastructure.persistence.requests import PostgresRequests
@@ -55,9 +57,13 @@ from tests.integration.test_persistence import (
 
 A, B = ID["asha"], ID["ravi"]
 TABLES = ("memories", "conversations", "messages", "actions", "jobs", "job_messages", "exchanges",
-          "bot_rules", "changes", "runs", "arrivals", "watches")
+          "bot_rules", "changes", "runs", "arrivals", "watches", "chat_notes")
 SECRET = "Zanzibar"  # in every text that A saves
 NOW = datetime.now(UTC)
+
+
+async def no_embedding(_):
+    return None
 
 
 async def fill(database, name):
@@ -79,6 +85,8 @@ async def fill(database, name):
     record = Source("erp", f"{SECRET} record", f"{SECRET} state")
     asked = SavedMessage("user", f"{SECRET}?", [], [f"{SECRET} warning"], sources=[record])
     await chats.append(chat, [asked])
+    notes = PostgresNotes(database, ID[name], no_embedding, KEYS.of(ID[name]), 1000)
+    await notes.save(chat, [Note(f"{SECRET} title", f"{SECRET} text")], 0)
     (action,) = await PostgresActions(database, ID[name]).add([suggestion("T-1")])
     await PostgresRules(database, ID[name]).choose("teams", {"final": "off"})
     held = Change(

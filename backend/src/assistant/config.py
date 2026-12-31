@@ -2,6 +2,7 @@ from pathlib import Path
 from typing import Literal, Self
 from urllib.parse import urlsplit
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -43,6 +44,14 @@ class Settings(BaseSettings):
 
     # Deletes what is older than it is kept, once a day. Off: the log only says how much that is.
     cleanup_enabled: bool = False
+
+    # How much of a chat goes along with a question, in tokens (about 4 characters each). What no
+    # longer fits is in the chat's notes. More costs more with every question.
+    chat_tokens: int = Field(default=12_000, ge=2_000)
+    # Notes about chats, so that a matter can be picked up later: written once a chat has been quiet
+    # for so long, and kept for so long after they last changed.
+    notes_after_minutes: int = Field(default=60, ge=5)
+    notes_keep_days: int = Field(default=180, ge=1)
 
     # Langfuse, for charts of the AI calls: only names, times, tokens and cost are sent. Optional.
     langfuse_public_key: str = ""

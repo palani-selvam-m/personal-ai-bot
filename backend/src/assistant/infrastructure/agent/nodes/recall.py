@@ -3,6 +3,7 @@ import logging
 from assistant.application.ports.memory import MemoryPort
 from assistant.domain.errors import ForeignKnowledge
 from assistant.domain.policies.knowledge import require_own
+from assistant.infrastructure.agent.nodes.understand import meant
 from assistant.infrastructure.agent.state import AgentState
 
 
@@ -20,10 +21,8 @@ class RecallNode:
     async def __call__(self, state: AgentState) -> AgentState:
         if not self._memory or not self._memory.configured:
             return {"memories": [], "can_teach": False}
-        # A follow-up such as "and last week?" says too little on its own to search with.
-        asked = [m["content"] for m in state["messages"] if m["role"] == "user"][-2:]
         try:
-            memories = await self._memory.recall("\n".join(asked))
+            memories = await self._memory.recall(meant(state))
             require_own(memories, self._user_id)
             return {"memories": memories}
         except ForeignKnowledge:

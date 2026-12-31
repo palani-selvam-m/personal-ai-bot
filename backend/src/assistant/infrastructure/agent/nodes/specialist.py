@@ -19,6 +19,7 @@ from assistant.domain.entities.action import Action
 from assistant.domain.entities.answer import Progress, TextDelta, TextReset
 from assistant.domain.entities.job import Job
 from assistant.domain.policies.access import Sharing
+from assistant.domain.policies.history import nearby
 from assistant.infrastructure.agent import contact, follow_up, sources, suggest
 from assistant.infrastructure.agent.gate import Gate
 from assistant.infrastructure.agent.specialists import SPECIALISTS, Call, Specialist
@@ -26,6 +27,7 @@ from assistant.infrastructure.agent.state import (
     AgentState,
     SpecialistInput,
     described,
+    noted_text,
     playbook_text,
     taught_text,
 )
@@ -101,6 +103,7 @@ def _changes(prepares: list[str], opened: list[str]) -> str:
     return f"- Apart from {named} you can only read." if prepares else READ_ONLY
 
 
+NEARBY = 4  # a specialist gets this part of the chat, because it reads it at every step
 RETRY_AFTER = 1.0  # seconds before a connection is tried once more
 TOOL_CALL_LIMIT = 12  # per assignment; after that it must answer from what it has
 PLAYBOOK_CALL_LIMIT = 30  # a procedure may have to go through every member of a team
@@ -233,13 +236,16 @@ class SpecialistNode:
                 missing=", ".join(missing) or "none",
                 changes=NOT_ASKED if not_asked else _changes(prepares, opened),
             )
+            + noted_text(state.get("noted", []))
             + taught_text(state["memories"])
             + playbook_text(state["playbook"], acting, bool(opened))
             + extra
             + state["note"],
             middleware=[ToolCallLimitMiddleware(run_limit=limit)],
         )
-        *history, question = state["messages"]
+        *history, question = nearby(
+            state["messages"], state.get("leans_on", []), self._settings.chat_tokens // NEARBY
+        )
         reply = await self._follow(
             agent.astream(
                 {"messages": [*history, *reference, question]},

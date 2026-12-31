@@ -13,6 +13,7 @@ from assistant.application.ports.memory import MemoryPort
 from assistant.application.use_cases.ask_people import AskPeople
 from assistant.config import Settings
 from assistant.domain.entities.answer import Answer, AnswerEvent, Message
+from assistant.domain.entities.note import Note
 from assistant.domain.errors import Busy, DomainError
 from assistant.domain.policies.access import Sharing
 from assistant.domain.policies.control import rules_from
@@ -22,6 +23,7 @@ from assistant.infrastructure.agent.nodes.remember import RememberNode
 from assistant.infrastructure.agent.nodes.route import RouteNode
 from assistant.infrastructure.agent.nodes.specialist import SpecialistNode
 from assistant.infrastructure.agent.nodes.supervise import SuperviseNode
+from assistant.infrastructure.agent.nodes.understand import UnderstandNode
 from assistant.infrastructure.agent.nodes.write import WriteNode
 from assistant.infrastructure.agent.sources import MAX_SOURCES
 from assistant.infrastructure.agent.state import AgentState
@@ -57,6 +59,7 @@ def delegate(state: AgentState) -> list[Send] | str:
             "contact",
         )
     }
+    shared |= {key: state.get(key, []) for key in ("leans_on", "noted")}
     # As in `write`: a lone finding is the answer.
     shared["is_answer"] = (
         len(assignments) == 1
@@ -80,6 +83,11 @@ def after_work(state: AgentState) -> str:
     if state["needs_followup"]:
         return "supervise"
     return "colleagues" if state.get("ask_later") else "write"
+
+
+def understood(state: AgentState) -> list[str]:
+    """If it is not clear what the user means, nothing is looked for, and they are asked."""
+    return ["write"] if state.get("unclear") else ["route", "recall"]
 
 
 def recorded(name: str, node: Callable[[Any], Awaitable[AgentState]]) -> Callable:
@@ -109,6 +117,7 @@ class LangGraphAgent:
         note: str = "",
         own: OwnMcp | None = None,  # never when it answers somebody else
         rules: RulesPort | None = None,  # the same: without them it can only read
+        understands: bool = False,  # only in the user's own chat: it can ask back
     ) -> None:
         self._settings = settings
         self._gmail = gmail
@@ -134,8 +143,13 @@ class LangGraphAgent:
         add("colleagues", ColleaguesNode(settings, ask_people))
         add("write", WriteNode(settings))
         # Neither needs the other, so they run at the same time.
-        builder.add_edge(START, "route")
-        builder.add_edge(START, "recall")
+        if understands:
+            add("understand", UnderstandNode(settings, user_id))
+            builder.add_edge(START, "understand")
+            builder.add_conditional_edges("understand", understood, ["route", "recall", "write"])
+        else:
+            builder.add_edge(START, "route")
+            builder.add_edge(START, "recall")
         builder.add_edge(["route", "recall"], "supervise")
         builder.add_conditional_edges(
             "supervise", delegate, ["specialist", "remember", "colleagues", "write"]
@@ -154,9 +168,10 @@ class LangGraphAgent:
         can_follow_up: bool = False,
         can_ask_people: bool = False,
         mentions: Sequence[str] = (),
+        notes: Sequence[Note] = (),
     ) -> Answer:
         events = self.stream(
-            question, history, can_teach, can_act, can_follow_up, can_ask_people, mentions
+            question, history, can_teach, can_act, can_follow_up, can_ask_people, mentions, notes
         )
         async with aclosing(events):
             async for event in events:
@@ -173,6 +188,7 @@ class LangGraphAgent:
         can_follow_up: bool = False,
         can_ask_people: bool = False,
         mentions: Sequence[str] = (),
+        notes: Sequence[Note] = (),
     ) -> AsyncGenerator[AnswerEvent, None]:
         if missing := missing_key(self._settings):
             raise DomainError(f"Set {missing} in .env.")
@@ -190,6 +206,7 @@ class LangGraphAgent:
         messages.append({"role": "user", "content": question})
         state = {"messages": messages, "connected": connected, "can_teach": can_teach}
         state["unseen"] = unseen
+        state["notes"] = list(notes)
         state["role"] = await self._role() if self._role else ""
         state["note"] = self._note
         state["change_now"] = False

@@ -248,6 +248,7 @@ export default function Chat({
   }
 
   // `before` is the chat to continue from: all of it, or without a failed turn being retried.
+  // How much of it goes along with the question is decided by the server.
   function send(text, before = messages) {
     text = text.trim();
     if (!text || busy) return;
@@ -261,7 +262,6 @@ export default function Chat({
     }
     const history = before
       .filter((m) => !m.failed && !m.stopped)
-      .slice(-10)
       .map(({ role, content }) => ({ role, content }));
     setMessages([...before, { role: "user", content: text }]);
     setQuestion("");

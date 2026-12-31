@@ -7,6 +7,7 @@ export const KINDS = {
   answer: "Reply to a colleague",
   approval: "Approval",
   chain: "Question passed along the team",
+  notes: "Notes about a chat",
 };
 
 const NAMES = {
@@ -25,6 +26,7 @@ const NAMES = {
 };
 
 const STEPS = {
+  "stage:understand": "Understand what is meant",
   "stage:route": "Choose sources",
   "stage:recall": "Recall what was taught",
   "stage:supervise": "Plan",

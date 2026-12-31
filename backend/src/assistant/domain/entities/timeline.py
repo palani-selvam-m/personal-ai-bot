@@ -5,7 +5,7 @@ bots below it, so nobody learns more than what came back to them anyway.
 """
 
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Literal
 
@@ -39,10 +39,13 @@ class Step:
     found: Found = ""
     text: str = ""  # what was answered, or which parts went on
     note: str = ""
+    depth: int = 0  # of a question to a team: how far below the first bot
 
 
 def timeline(leg: "Leg", tree: "list[Leg]") -> list[Step]:
     """The steps of this bot, with those of everyone below it in their place."""
+    if leg.team:
+        return _by_team(leg, tree)
     below = [
         [s for s in timeline(child, tree) if (s.kind, s.who) != ("received", child.owner)]
         for child in tree
@@ -53,6 +56,24 @@ def timeline(leg: "Leg", tree: "list[Leg]") -> list[Step]:
     if not below or not last:
         return list(leg.trail)
     return [*leg.trail[:last], *_merged(below), *leg.trail[last:]]
+
+
+def _by_team(leg: "Leg", tree: "list[Leg]") -> list[Step]:
+    """Person by person and not by the clock: each works at the same time as the others."""
+    passed = {s.to: s for s in leg.trail if s.kind == "passed"}
+    steps = [s for s in leg.trail if s.kind == "received"]
+    children = [child for child in tree if child.parent == leg.id]
+    for child in sorted(children, key=lambda c: c.owner != leg.owner):
+        below = [s for s in timeline(child, tree) if (s.kind, s.who) != ("received", child.owner)]
+        if child.owner == leg.owner:  # the lead's own part goes into the lead's report
+            steps += [
+                replace(s, to=s.who, to_name=s.name) if s.kind in ("returned", "sent") else s
+                for s in below
+            ]
+            continue
+        steps += [passed[child.owner]] if child.owner in passed else []
+        steps += [replace(s, depth=s.depth + 1) for s in below]
+    return steps + [s for s in leg.trail if s.kind not in ("received", "passed")]
 
 
 def _merged(lists: list[list[Step]]) -> list[Step]:
@@ -75,6 +96,7 @@ def shown(steps: Iterable[Step]) -> list[dict]:
             "found": s.found,
             "text": s.text,
             "note": s.note,
+            "depth": s.depth,
         }
         for s in steps
     ]

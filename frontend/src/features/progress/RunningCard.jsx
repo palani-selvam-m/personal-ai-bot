@@ -74,7 +74,9 @@ function What({ job }) {
         <h3>{job.progress || "Being asked"}</h3>
         <p className="quoted">“{d.question}”</p>
         <p className="muted">
-          About {d.people.map((p) => p.person).join(", ")} • {d.direct ? "asked directly" : `through ${between(job)}`}
+          {d.team
+            ? `Asked: ${d.people.map((p) => p.person).join(", ")}`
+            : <>About {d.people.map((p) => p.person).join(", ")} • {d.direct ? "asked directly" : `through ${between(job)}`}</>}
         </p>
       </>
     );

@@ -56,7 +56,7 @@ def question(
 
 
 def read_question(message: a2a.Message) -> tuple[str, str, list[RequestType] | None]:
-    """The text, the parts of it that are wanted, and what the owner decides on, if it is theirs."""
+    """The text, the same with marks if there are any, and what the owner decides on."""
     text = "\n".join(p.text for p in message.parts if p.text)
     extra = MessageToDict(message.metadata)
     wanted, given = str(extra.get("wanted") or ""), extra.get("ask_owner")
@@ -80,6 +80,7 @@ def as_task(reply: Reply, task_id: str) -> a2a.Task:
             "can_ask": [t.value for t in reply.can_ask],
             "warnings": reply.warnings,
             "open": reply.open,
+            "rest": reply.rest,
             "looked": [t.value for t in reply.looked],
             "found": reply.found,
         }
@@ -97,6 +98,7 @@ def as_reply(task: a2a.Task) -> Reply:
         warnings=[str(w) for w in extra.get("warnings", [])],
         request_id=task.id,
         open=[str(part) for part in extra.get("open", [])],
+        rest=str(extra.get("rest") or ""),
         looked=[RequestType(t) for t in extra.get("looked", [])],
         found=extra.get("found", ""),
     )

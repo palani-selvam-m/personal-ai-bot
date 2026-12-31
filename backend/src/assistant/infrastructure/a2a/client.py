@@ -13,12 +13,12 @@ from a2a.utils.errors import A2AError, TaskNotFoundError
 from assistant.application.ports.requests import Reply
 from assistant.application.use_cases.orchestrator import request_id_of
 from assistant.domain.errors import DomainError
-from assistant.domain.policies.access import ANSWER_TIME, RequestType
+from assistant.domain.policies.access import MOST_TIME, RequestType
 from assistant.infrastructure.a2a.messages import BINDING, as_reply, card, question
 from assistant.infrastructure.a2a.passes import Passes
 
 ADDRESS = "http://localhost/a2a"
-TIMEOUT = ANSWER_TIME.total_seconds() + 10  # the other side gives up first, and says why
+TIMEOUT = MOST_TIME.total_seconds() + 10  # the other side gives up first, and says why
 
 
 class A2ANetwork:

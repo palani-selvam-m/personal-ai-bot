@@ -7,6 +7,7 @@ from assistant.application.use_cases.ask_people import NOBODY, AskPeople, People
 from assistant.config import Settings
 from assistant.domain.entities.answer import Progress, Source
 from assistant.domain.errors import DomainError
+from assistant.domain.policies.goal import mark
 from assistant.infrastructure.agent import pass_on
 from assistant.infrastructure.agent.state import AgentState, Finding, findings_text
 
@@ -67,16 +68,18 @@ class ColleaguesNode:
         return {"findings": findings, "jobs": jobs}
 
     async def _missing(self, item: PeopleQuestion, findings: list[Finding]) -> PeopleQuestion:
-        """Only what the user's own sources left open, and what is meant for this person anyway.
-        If they told nothing, or that cannot be judged, all of it."""
+        """The same message, with what the user's own sources answer marked. If they told nothing,
+        or that cannot be judged, nothing is."""
+        if item.team:  # what the user can see is no reason to leave out what each of them says
+            return item
         found = findings_text(findings)
         try:
             checked = await pass_on.review(self._settings, item.question, found, own=False)
         except Exception as error:
             log.warning("What is missing could not be told: %s", type(error).__name__)
-            return replace(item, wanted="")
+            return item
         open_ = [*checked.open, *checked.unsure]
         if not checked.facts or not open_:
-            return replace(item, wanted="")
-        parts = dict.fromkeys([*item.wanted.splitlines(), *(f"- {part}" for part in open_)])
-        return replace(item, wanted="\n".join(parts))
+            return item
+        by = "the agent of the person who asks"
+        return replace(item, wanted=mark(item.question, checked.answered, open_, by))

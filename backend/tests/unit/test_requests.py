@@ -73,10 +73,10 @@ class Company:
         find = FindPeople(self.org, self.store, self.jev)
         return AskPeople(Identity(ID[user], "E-1", user), find, self.store, self.network, now)
 
-    def ask(self, user, question=QUESTION, *names):
+    def ask(self, user, question=QUESTION, *names, team=False):
         self.told = []
         return asyncio.run(
-            self.asks(user)([PeopleQuestion(question, list(names))], self.told.append)
+            self.asks(user)([PeopleQuestion(question, list(names), team=team)], self.told.append)
         )
 
     def browser(self, user=None):
@@ -192,6 +192,53 @@ def test_for_people_further_down_the_user_first_chooses_the_way(company):
         (ID[ELI], ["Kumaresan S"]), (ID[RAJ], ["Palani M"]),
     ]  # fmt: skip
     assert all("Nothing was asked yet" in s.text and not s.reached for s in asked.said)
+
+
+def on_card(asked):
+    (job,) = asked.jobs
+    return job.title, {p.user_id for p in job.details.people}
+
+
+def test_a_named_lead_is_asked_with_everyone_below(company):
+    asked = company.ask(KARTHIK, QUESTION, "Palani", team=True)
+    assert company.bots.asked == [] and company.jev.sent == []  # one click first, and no model
+    assert on_card(asked) == (
+        "Ask Palani M and their team (3 people)", {ID[PALANI], ID[MIA], ID[RAJ]},
+    )  # fmt: skip
+    (job,) = asked.jobs
+    assert job.details.team and not job.details.direct
+    assert {p.person: p.through for p in job.details.people} == {
+        "Palani M": [], "Mia Rao": ["Palani M"], "Raj Iyer": ["Palani M"],
+    }  # fmt: skip
+    (said,) = asked.said
+    assert "Nothing was asked yet" in said.text and not said.reached
+
+
+def test_nobody_named_means_all_teams_and_nobody_is_left_out(company):
+    title, people = on_card(company.ask(KARTHIK, QUESTION, team=True))
+    assert title == "Ask your 2 teams (6 people)" and people == set(ID.values()) - {ID[KARTHIK]}
+    assert company.jev.sent == []
+
+
+def test_a_lead_named_alone_and_someone_without_a_team_are_asked_alone(company):
+    asked = company.ask(KARTHIK, QUESTION, "Palani")
+    assert asked.jobs == [] and company.bots.who == [PALANI]
+    (job,) = company.ask(KARTHIK, QUESTION, "Eli", team=True).jobs  # the model was wrong
+    assert not job.details.team and [p.user_id for p in job.details.people] == [ID[ELI]]
+
+
+def test_a_leads_own_team_is_asked_at_once_each_for_themselves(company):
+    asked = company.ask(KUMARESAN, QUESTION, team=True)
+    assert asked.jobs == [] and company.bots.who == sorted([DEV, ELI])
+    assert all(q.startswith(QUESTION) and "own part" in q for _, _, q, _ in company.bots.asked)
+
+
+def test_a_team_outside_the_chart_or_too_large_is_not_asked(company, monkeypatch):
+    (said,) = company.ask(PALANI, QUESTION, "Karthik", team=True).said
+    assert "nobody called Karthik" in said.text
+    monkeypatch.setattr("assistant.application.use_cases.find_people.MAX_PEOPLE", 5)
+    asked = company.ask(KARTHIK, QUESTION, team=True)
+    assert asked.jobs == [] and "at most 5" in asked.said[0].text and company.bots.asked == []
 
 
 def test_only_what_is_always_shared_is_used_and_the_rest_waits_on_a_card(company):

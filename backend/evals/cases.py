@@ -29,6 +29,7 @@ class Case:
     remembers: tuple[MemoryCheck, ...] = ()  # about what is remembered at the end
     replies: Job | None = None  # a finished follow-up to sum up, instead of the question
     people: dict[str, str] = field(default_factory=dict)  # colleagues, and what their bots say
+    leads: tuple[str, ...] = ()  # which of them have a team
     asks: tuple[AskedCheck, ...] = ()  # about what the colleagues' assistants were asked
 
 
@@ -89,6 +90,18 @@ def asks(name: str, *patterns: str, without: str) -> AskedCheck:
         )
 
     return f"asks {name} about {', '.join(patterns)}", check
+
+
+def involves(name: str, team: bool) -> AskedCheck:
+    """Whether the team is asked too. An empty name: nobody was named."""
+
+    def check(asked: list[PeopleQuestion]) -> bool:
+        return bool(asked) and all(
+            q.team is team and (any(name in n for n in q.names) if name else not q.names)
+            for q in asked
+        )
+
+    return f"asks {name or 'everyone'} {'with' if team else 'without'} the team", check
 
 
 ERP_READS = ("get_list", "count_docs", "get_doc")
@@ -509,6 +522,29 @@ CASES = [
         people={"Ravi": "Nothing.", "Meena": "Nothing."},
         asks=(("asks nobody a question", lambda asked: not asked),),
     ),
+    *(
+        Case(
+            name,
+            question,
+            (),
+            people={"Ravi": "Ravi says all is well.", "Meena": "Meena says all is well."},
+            leads=("Ravi Kumar",),
+            asks=(involves(whom, team),),
+        )
+        for name, question, whom, team in (
+            ("a-lead-asked-about-work-brings-their-team",
+             "Get me a status report from Ravi on this week's work and the client mails.",
+             "Ravi", True),
+            ("a-lead-asked-about-themselves-is-asked-alone",
+             "Ask Ravi whether he got the hotel booking mail for his own trip.", "Ravi", False),
+            ("someone-without-a-team-is-asked-alone",
+             "Check with Meena how far she is with the export and what is holding her up.",
+             "Meena", False),
+            ("my-teams-means-everyone",
+             "I need a report from my teams: what each person worked on this week, with any mails "
+             "from clients.", "", True),
+        )
+    ),  # fmt: skip
     Case(
         "communicate-means-their-assistant",
         "Communicate with Ravi and find out if he told the client about the delay.",

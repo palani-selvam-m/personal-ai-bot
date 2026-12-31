@@ -2,15 +2,16 @@
 
 import asyncio
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 
+from assistant.application.patience import patient
 from assistant.application.ports.requests import (
     BotNetwork,
     Reply,
     RequestStore,
 )
-from assistant.application.use_cases.find_people import FindPeople
+from assistant.application.use_cases.find_people import FindPeople, Team
 from assistant.application.use_cases.run_chain import RunChain, Standing
 from assistant.domain.entities.identity import Identity
 from assistant.domain.entities.job import Chain, Colleague, Job, Notice, Recipient, Target
@@ -20,9 +21,11 @@ from assistant.domain.policies.access import (
     MAX_AT_ONCE,
     MAX_PEOPLE,
     MAX_WORKING,
+    MOST_TIME,
     OWNER_TIME,
     QUESTION_TIME,
     RequestType,
+    for_each,
     worded,
 )
 from assistant.domain.policies.team_chart import Place
@@ -37,8 +40,9 @@ OWN = "the user themselves"
 class PeopleQuestion:
     question: str
     names: list[str] = field(default_factory=list)  # empty: find out who could know
-    wanted: str = ""  # only these parts of it, one on each line. Empty: all of it
+    wanted: str = ""  # the question with what is answered marked. Empty: all is open
     ids: tuple[str, ...] = ()  # people the user picked with @
+    team: bool = False  # also everyone below them, or below the user if nobody is named
 
     @property
     def text(self) -> str:
@@ -99,15 +103,38 @@ class AskPeople:
         except DomainError:  # if the chart cannot be read, nobody is asked
             return False
 
+    async def leads(self) -> list[str]:
+        """Who below the user has a team. A model has to know that to tell who is meant."""
+        try:
+            return [p.name for p in await self._find.leads(self._user.id)]
+        except DomainError:
+            return []
+
     async def __call__(self, questions: list[PeopleQuestion], tell: Callable[[str], None]) -> Asked:
         said: list[Said] = []
         warnings: list[str] = []
         todo: list[tuple[Place, PeopleQuestion]] = []
         further: list[Job] = []  # nothing goes to them before the user has chosen the way
         try:
-            async with asyncio.timeout(QUESTION_TIME.total_seconds()):
+            async with patient(QUESTION_TIME, MOST_TIME):
                 tell("Finding the right people")
+                asking = []
                 for item in questions:
+                    if item.team:
+                        team = await self._find.team(self._user.id, item.names, item.ids)
+                        if team.problem or team.leads:
+                            text, reached = team.problem, []
+                            if not text:
+                                further.append(self._team(item, team))
+                                text = _gathered(team, further[-1])
+                            said.append(Said(NOBODY, item.text, text, False))
+                            continue
+                        # Nobody has a team, so these few are asked like anyone else.
+                        ids = tuple(p.user_id for p in team.people)
+                        text = for_each(item.question) if len(ids) > 1 else item.question
+                        item = replace(item, question=text, names=[], ids=ids)
+                    asking.append(item)
+                for item in asking:
                     found = await self._find(self._user.id, item.question, item.names, item.ids)
                     warnings += found.warnings
                     if found.problem:
@@ -130,7 +157,7 @@ class AskPeople:
                     problem = f"I can ask at most {MAX_PEOPLE} people for one message."
                     return Asked([Said(NOBODY, "", problem, False)], [], warnings)
                 if len(asked) > MAX_AT_ONCE:  # each costs an answer, so this needs a click
-                    for item in questions:
+                    for item in asking:
                         targets = [Target(m.name, m.user_id, []) for m, q in todo if q is item]
                         if not targets:
                             continue
@@ -184,6 +211,23 @@ class AskPeople:
             details=Chain(
                 item.question, targets, self._now() + OWNER_TIME, wanted=item.wanted
             ),
+        )
+
+    def _team(self, item: PeopleQuestion, team: Team) -> Job:
+        """One card for all of it: each lead's bot asks everyone below and reports once."""
+        many = f"({len(team.people)} people)"
+        if not item.names and not item.ids:
+            count = len(team.leads)
+            title = f"Ask your {count} teams {many}" if count > 1 else f"Ask your team {many}"
+        elif len(team.heads) == 1:
+            title = f"Ask {team.heads[0].name} and their team {many}"
+        else:
+            title = f"Ask {_listed(h.name for h in team.heads)} with their teams {many}"
+        people = [Target(p.name, p.user_id, team.through[p.user_id]) for p in team.people]
+        deadline = self._now() + OWNER_TIME
+        return Job(
+            title=title,
+            details=Chain(item.question, people, deadline, wanted=item.wanted, team=True),
         )
 
     # For messages that people confirm, without any AI on their side
@@ -265,8 +309,9 @@ class AskPeople:
         way: Chain = job.details
         people = [t.user_id for t in way.people]
         return await self._chain.look(
-            self._user.id, job.id, way.question, people, way.direct, way.deadline, way.wanted
-        )
+            self._user.id, job.id, way.question, people, way.direct, way.deadline, way.wanted,
+            team=way.team,
+        )  # fmt: skip
 
     # For the questions their owner decides on, once the user has confirmed
 
@@ -325,6 +370,15 @@ def _choose(target: Target) -> str:
     return (
         f"Nothing was asked yet. {target.person} works for {_listed(target.through)}. Choose on "
         "the card below whether to ask through them or directly."
+    )
+
+
+def _gathered(team: Team, job: Job) -> str:
+    leads = _listed(p.name for p in team.leads)
+    return (
+        f"Nothing was asked yet. The card below, “{job.title}”, asks each of these for their own "
+        f"part: {_listed(p.name for p in team.people)}. There is then one report per team, put "
+        f"together by the assistant of its lead ({leads}). It needs the button on the card."
     )
 
 

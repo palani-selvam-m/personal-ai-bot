@@ -21,7 +21,7 @@ from assistant.config import Settings
 from assistant.domain.entities.answer import Message, Source
 from assistant.domain.entities.identity import SINGLE_USER, Identity
 from assistant.domain.entities.job import Colleague, Job
-from assistant.domain.policies.access import RequestType, Sharing
+from assistant.domain.policies.access import FOR_EACH, RequestType, Sharing, for_each
 from assistant.infrastructure.agent import answer_for_others, pass_on, talk
 from assistant.infrastructure.agent.answer_for_others import AgreedSources, Bots
 from assistant.infrastructure.agent.graph import LangGraphAgent
@@ -50,6 +50,9 @@ class PretendPeople:
     def __init__(self, *said, jobs=(), available=True):
         self.offered = available
         self.said, self.jobs, self.asked = said, list(jobs), []
+
+    async def leads(self):
+        return ["Kumaresan S"]
 
     async def available(self):
         return self.offered
@@ -153,11 +156,16 @@ def test_the_whole_message_goes_to_the_colleague(agent, monkeypatch, checked):
 
 
 def test_what_the_users_own_sources_told_is_not_asked_again(agent, monkeypatch):
-    checked = Checked(["Who asked for the timesheets?"], True, ["when"])
+    checked = Checked(
+        ["Who asked for the timesheets?"], answered=["Has our credit expired?"]
+    )
     question, _ = report(agent, monkeypatch, checked, "task", "communication")
     assert question.question == REPORT
-    assert question.wanted == f"- {SHORT}\n- Who asked for the timesheets?\n- when"
-    assert question.text.startswith("Answer only this:") and question.text.endswith(REPORT)
+    assert question.wanted == (
+        "Ask Eli for a short report: 1) [RESOLVED by the agent of the person who asks] "
+        "Has our credit expired [/RESOLVED]? 2) Who asked for the timesheets?"
+    )
+    assert question.text.endswith(question.wanted)
 
 
 def test_without_a_search_of_the_users_own_nothing_is_checked(agent, monkeypatch):
@@ -587,21 +595,56 @@ class Models:
     async def ainvoke(self, messages, config=None):
         self.sent.append(messages)
         reply = self.replies.pop(0)
-        return reply and self.schema(**reply)
+        lists = ("how", "open", "unsure", "closed", "answered")
+        empty = {name: [] for name in lists} | {"has_facts": True}
+        known = {k: v for k, v in empty.items() if k in self.schema.model_fields}
+        return reply and self.schema(**(known | reply))
+
+
+def test_the_first_sentence_of_a_report_is_written_after_its_details(monkeypatch):
+    """As it happened: it said that nobody had a mail to reply to, and the details named one."""
+    said = {"details": "- Mia: one mail", "opening": "One mail came."}
+    said |= {"to_act_on": [], "not_answered": []}
+    both = {"to_act_on": ["Mia: reply to Acme"], "not_answered": ["Mia: her tasks"]}
+    model = Models(said | both, said, None)
+    monkeypatch.setattr(pass_on, "chat_model", lambda _: model)
+    text = asyncio.run(pass_on.combine(None, "Mails?", [("Mia", "One mail.")]))
+    assert text == (
+        "**Needs attention**\n- Mia: reply to Acme\n\n**Not answered**\n- Mia: her tasks\n\n"
+        "- Mia: one mail"
+    )
+    assert list(model.schema.model_fields)[0] == "details"
+    text = asyncio.run(pass_on.combine(None, "Mails?", [("Mia", "One mail.")]))
+    assert text == "One mail came.\n\n- Mia: one mail"
+    with pytest.raises(ValueError):  # the answers are then listed as they are
+        asyncio.run(pass_on.combine(None, "Mails?", [("Mia", "One mail.")]))
 
 
 def test_the_check_of_an_answer_knows_whose_work_it_is_about(monkeypatch):
     model = Models(
-        {"open": ["- who sent  it", " "], "unsure": [], "closed": ["x"], "has_facts": False},
-        {"open": [], "unsure": ["- the date"], "closed": ["the chat"], "has_facts": True},
+        {"open": ["- who sent  it", " "], "closed": ["x"], "has_facts": False},
+        {"unsure": ["- the date"], "closed": ["the chat"], "answered": ["who sent it"]},
+        {"open": ["the date", "the Outlook connector"], "answered": ["who sent it"]},
+        {"open": ["the Outlook connector"], "answered": ["who sent it"]},
+        {"how": ["Tell me"], "open": ["tell me", "x"], "closed": ["x"], "answered": ["the date"]},
         None,
     )
+    question = "Tell me who sent it, x and the date"
     monkeypatch.setattr(pass_on, "chat_model", lambda _: model)
-    check = asyncio.run(pass_on.review(None, "Q", "None found.", own=False))
+    check = asyncio.run(pass_on.review(None, question, "None found.", own=False))
     assert (check.open, check.facts) == (["who sent it", "x"], False)  # nothing is closed here
-    check = asyncio.run(pass_on.review(None, "Q", "None.", True, ["Teams"], ["mail"]))
+    check = asyncio.run(pass_on.review(None, question, "None.", True, ["Teams"], ["mail"]))
     assert (check.open, check.unsure, check.closed) == ([], ["the date"], ["the chat"])
+    assert check.answered == ["who sent it"]
     others, own = (sent[0]["content"] for sent in model.sent)
+    # What the asker never wrote is not missing, and if nothing else is, all of it stays open.
+    check = asyncio.run(pass_on.review(None, question, "A", own=True))
+    assert (check.open, check.answered) == (["the date"], [])
+    check = asyncio.run(pass_on.review(None, question, "A", own=True))
+    assert (check.open, check.answered) == ([question], [])
+    # How to get there is no open part, and what is closed is not open as well.
+    check = asyncio.run(pass_on.review(None, question, "A", True, ["Teams"]))
+    assert (check.open, check.closed, check.answered) == ([], ["x"], ["the date"])
     assert "somebody else" in others and "somebody else" not in own
     assert "not searched: Teams" in own and "could not be read: mail" in own
     assert "not searched" not in others and "These sources could not" not in others
@@ -745,3 +788,130 @@ def test_projects_come_from_the_erp_only_while_it_is_shared():
         assert set(store.bots) == {ID[ELI]}
 
     asyncio.run(test())
+
+
+@pytest.mark.parametrize(
+    ("whos", "written", "names", "team"),
+    [
+        (["them_and_their_team"], ["Kumaresan"], ["Kumaresan"], True),
+        (["only_them"], ["Kumaresan"], ["Kumaresan"], False),
+        (["whoever_knows"], [], [], False),
+        (["all_my_teams"], ["Kumaresan"], [], True),  # the user named nobody, the model did
+        (["all_my_teams"] * 2, ["Kumaresan"], [], True),  # one card for all, not one each
+    ],
+)
+def test_who_is_meant_goes_with_the_question_and_leads_are_known(
+    agent, whos, written, names, team
+):
+    questions = [{"questions": ["Working on?"], "names": written, "who": who} for who in whos]
+    asked = Plan(assignments=[], needs_followup=False, people=questions)
+    people = PretendPeople(ELI_SAID)
+    asyncio.run(agent(people, asked).ask("Kumaresans report", [], can_ask_people=True))
+    ((item,),) = people.asked
+    assert (item.names, item.team) == (names, team)
+    assert "nobody else does: Kumaresan S\n" in agent.supervisor.sent[0][0]["content"]
+
+
+@pytest.mark.parametrize(
+    ("message", "history", "names"),
+    [
+        ("I need a report from my teams", [], []),
+        ("Get me Kumarasan's report", [], ["Kumaresan"]),  # as good as written
+        ("Ask him for a report", [Message("assistant", "Kumaresan leads it.")], ["Kumaresan"]),
+    ],
+)
+def test_a_lead_the_user_never_named_is_not_the_only_one_asked(agent, message, history, names):
+    question = {"questions": ["Working on?"], "names": ["Kumaresan"], "who": "them_and_their_team"}
+    asked = Plan(assignments=[], needs_followup=False, people=[question])
+    people = PretendPeople(ELI_SAID)
+    asyncio.run(agent(people, asked).ask(message, history, can_ask_people=True))
+    ((item,),) = people.asked
+    assert (item.names, item.team) == (names, True)
+
+
+@pytest.mark.parametrize("specialists", [(), ("task",)])
+def test_a_team_gets_the_message_as_written_and_not_the_parts_of_one_person(agent, specialists):
+    """As it happened: later in a chat, all four were sent what was wanted from the first one."""
+    questions = ["What did Kumaresan work on?", "What is delayed for Kumaresan?"]
+    question = {"questions": questions, "names": [], "who": "all_my_teams"}
+    asked = plan(*specialists).model_copy(
+        update={"people": Plan(assignments=[], needs_followup=False, people=[question]).people}
+    )
+    people = PretendPeople(ELI_SAID)
+    history = [Message("user", "Hello"), Message("assistant", "Hi.")]
+    asyncio.run(agent(people, asked).ask("A report, please", history, can_ask_people=True))
+    assert people.asked == [[PeopleQuestion("A report, please", team=True)]]
+
+
+TWO = [
+    {"questions": ["What mails did Kumaresan get?"], "names": ["Kumaresan"]},
+    {"questions": ["What mails did Divya get?"], "names": ["Divya"]},
+]
+
+
+def asked_for(agent, message, questions, history=()):
+    planned = Plan(assignments=[], needs_followup=False, people=questions)
+    people = PretendPeople(ELI_SAID)
+    asyncio.run(agent(people, planned).ask(message, list(history), can_ask_people=True))
+    return people.asked[0]
+
+
+@pytest.mark.parametrize("who", ["them_and_their_team", "only_them"])
+def test_people_asked_the_same_get_the_message_and_not_the_models_words(agent, who):
+    """As it happened: split by the model, one lead was asked for somebody else's mails."""
+    message = "Mail summary of Kumaresan and Divya, please"
+    (item,) = asked_for(agent, message, [q | {"who": who} for q in TWO])
+    assert (item.question, item.names) == (message, ["Kumaresan", "Divya"])
+    assert item.team is (who != "only_them")
+
+
+def test_people_asked_for_different_things_do_not_read_about_each_other(agent):
+    other = TWO[1] | {"questions": ["Is Divya on leave?"]}
+    first, second = asked_for(agent, "Kumaresans mails, and is Divya away?", [TWO[0], other])
+    assert (first.question, second.question) == (*TWO[0]["questions"], *other["questions"])
+
+
+def test_a_follow_up_to_a_team_takes_the_whole_earlier_message_along(agent):
+    """As it happened: only "email conversations from the last 24 hours" was left of the goal."""
+    goal = "I need a report from my teams: 1) mails of the last 24 hours, 2) what is delayed"
+    history = [Message("user", goal), Message("assistant", "SECRET-1")]
+    asked = {"questions": ["Mails?"], "names": [], "who": "all_my_teams", "topic_from": "1",
+             "about": ["mails of the last 24 hours"]}  # fmt: skip
+    (item,) = asked_for(agent, "Now as one summary", [asked], history)
+    assert item.question.startswith("Now as one summary\n\n") and item.question.endswith(goal)
+    assert "SECRET-1" not in item.question
+    long = [Message("user", "x" * 3990), Message("assistant", "Hm.")]
+    (item,) = asked_for(agent, "Now as one summary", [asked], long)
+    assert item.question.startswith("Now as one summary\n\n")
+    each = for_each(item.question)  # there is still room for it
+    assert each.endswith(FOR_EACH) and len(each) <= 4000
+
+
+def test_several_questions_to_one_person_stay_one_message(agent):
+    more = TWO[0] | {"questions": ["Is Kumaresan on leave?"]}
+    message = "What mails did Kumaresan get, and is Kumaresan on leave?"
+    (item,) = asked_for(agent, message, [TWO[0], more])
+    assert (item.question, item.names) == (message, ["Kumaresan"])
+    empty = TWO[1] | {"questions": [" "]}  # nothing is asked of them
+    (item,) = asked_for(agent, message, [TWO[0], empty])
+    assert (item.question, item.names) == (message, ["Kumaresan"])
+
+
+def test_a_report_never_cuts_what_needs_attention(monkeypatch):
+    many = [f"Person {n}: reply" for n in range(30)]
+    said = {"details": "All.", "opening": "x", "to_act_on": many, "not_answered": []}
+    monkeypatch.setattr(pass_on, "chat_model", lambda _: Models(said))
+    text = asyncio.run(pass_on.combine(None, "Mails?", [("Mia", "One.")]))
+    assert text.count(": reply") == 30
+
+
+def test_what_is_open_is_not_lost_as_a_way_to_get_there(monkeypatch):
+    reply = {"how": ["what they work on"], "open": ["what they work on"]}
+    monkeypatch.setattr(pass_on, "chat_model", lambda _: Models(reply))
+    check = asyncio.run(pass_on.review(None, "Say what they work on", "Hm.", own=True))
+    assert check.open == ["Say what they work on"]
+
+
+def test_the_model_always_has_to_say_whether_the_team_is_meant():
+    schema = plan_schema(["task"], can_ask_people=True).model_json_schema()
+    assert "who" in schema["$defs"]["PlannedAsking"]["required"]

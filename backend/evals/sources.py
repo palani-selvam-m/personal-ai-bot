@@ -17,6 +17,7 @@ from typing import Any
 from langchain_core.tools import BaseTool, StructuredTool
 
 from assistant.application.use_cases.ask_people import (
+    NOBODY,
     Asked,
     Contact,
     PeopleQuestion,
@@ -769,13 +770,17 @@ Nothing."""
 class FakePeople:
     """In place of AskPeople: every person's assistant gives a fixed reply."""
 
-    def __init__(self, replies: dict[str, str]) -> None:
+    def __init__(self, replies: dict[str, str], leads: tuple[str, ...] = ()) -> None:
         self._replies = replies
+        self._leads = list(leads)
         self.asked: list[PeopleQuestion] = []
         self.told: list[tuple[str, list[Contact]]] = []
 
     async def available(self) -> bool:
         return bool(self._replies)
+
+    async def leads(self) -> list[str]:
+        return self._leads
 
     async def mentioned(self, ids: list[str]) -> list:
         return []
@@ -788,12 +793,14 @@ class FakePeople:
 
     async def __call__(self, questions: list[PeopleQuestion], tell: Callable) -> Asked:
         self.asked += questions
+        card = "Nothing was asked yet. The card below asks everyone of the team. It needs a click."
         return Asked(
-            [
+            [Said(NOBODY, q.text, card, False) for q in questions if q.team]
+            + [
                 Said(name, q.text, reply)
                 for q in questions
                 for name, reply in self._replies.items()
-                if any(name in wanted for wanted in q.names)
+                if not q.team and any(name in wanted for wanted in q.names)
             ]
         )
 

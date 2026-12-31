@@ -3,11 +3,14 @@
 import asyncio
 from dataclasses import replace
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 
 from assistant.application import tracing
+from assistant.application.patience import waiting
 from assistant.application.tracing import Tracer
+from assistant.application.use_cases import orchestrator
 from assistant.application.use_cases.manage_jobs import ManageJobs
 from assistant.application.use_cases.orchestrator import Orchestrator, request_id_of
 from assistant.application.use_cases.run_chain import RunChain
@@ -17,10 +20,11 @@ from assistant.domain.entities.job import Job, Target
 from assistant.domain.entities.timeline import shown
 from assistant.domain.errors import DomainError
 from assistant.domain.policies.access import MAX_WORKING, RequestType, Sharing
+from assistant.domain.policies.goal import REST
 from assistant.interfaces.http.routes.jobs import as_dict
-from tests.unit.company import ID, KARTHIK, KUMARESAN, MIA, PALANI, RAJ, Legs, now
+from tests.unit.company import DEV, ID, KARTHIK, KUMARESAN, MIA, PALANI, RAJ, Legs, now
 from tests.unit.test_activity import Sink
-from tests.unit.test_jobs import CHAT, START, ZONE, FakeJobs
+from tests.unit.test_jobs import CHAT, START, ZONE, FakeJobs, FakeScheduler
 from tests.unit.test_requests import ELI, ERP, MAIL, QUESTION, TEAMS, Company
 
 OFF = dict.fromkeys((ERP, TEAMS, MAIL), Sharing.OFF)
@@ -90,17 +94,57 @@ def test_a_complete_answer_of_the_lead_never_reaches_the_member(firm):
     asyncio.run(test())
 
 
-def test_only_what_is_missing_goes_on_in_the_askers_own_words(firm):
+MARKED = QUESTION.replace(
+    "is the client portal late",
+    "[RESOLVED by Kumaresan S's agent] is the client portal late [/RESOLVED]",
+)
+
+
+def test_the_whole_question_goes_on_with_what_is_answered_marked(firm):
     async def test():
         firm.bots.gaps = {KUMARESAN: "- Is the banner approved"}
+        firm.bots.settled = {KUMARESAN: ["is the client portal late"]}
         result = await firm.passed(ELI)
         assert [a[0] for a in firm.bots.asked] == [KUMARESAN, ELI]
         asked = firm.bots.asked[1][2]
-        assert asked.startswith("Answer only this:\n- Is the banner approved\n")
-        assert asked.endswith(QUESTION)  # to understand it
+        assert asked == f"{REST}{MARKED}"
+        assert "kumaresan@x.com says" not in asked  # that it is answered, never what was said
         ((question, said),) = firm.bots.combined
         assert question == QUESTION and [name for name, _ in said] == ["Kumaresan S", "Eli Thomas"]
         assert result.text == "SUMMARY of 2" and firm.store.requests == {}
+
+    asyncio.run(test())
+
+
+def test_nobody_reads_the_words_around_the_marks(firm):
+    """The check gets the marked text, and says that all of it is open."""
+
+    async def test():
+        firm.bots.gaps = {KUMARESAN: "- Is the banner approved", ELI: f"{REST}{MARKED}"}
+        firm.bots.settled = {KUMARESAN: ["is the client portal late"]}
+        plain = firm.bots.review
+
+        async def review(question, *rest):
+            checked = await plain(question, *rest)
+            return replace(checked, open=[question]) if len(checked.open) > 1 else checked
+
+        firm.bots.review = review
+        result = await firm.passed(ELI)
+        (request,) = await firm.store.waiting(ID[ELI])
+        assert request.wanted == MARKED
+        await firm.answers(ELI)
+        seen = [request.talk, result.steps, *firm.store.exchanges.values()]
+        assert "Parts of the message below" not in repr(seen)
+
+    asyncio.run(test())
+
+
+def test_what_is_not_surely_answered_goes_on_as_it_was_written(firm):
+    async def test():
+        firm.bots.gaps = {KUMARESAN: "- something the asker never wrote"}
+        firm.bots.settled = {KUMARESAN: ["is the client portal late"]}
+        await firm.passed(ELI)
+        assert [a[2] for a in firm.bots.asked] == [QUESTION, QUESTION]
 
     asyncio.run(test())
 
@@ -110,13 +154,12 @@ def test_only_what_the_asker_misses_is_asked_along_the_whole_way(firm):
         firm.bots.gaps = {KUMARESAN: "- the date"}
         until, about = firm.time_at(3), [ID[ELI]]
         for _ in range(2):
-            await firm.chain.look(ID[KARTHIK], "job", QUESTION, about, False, until, "- the date")
+            await firm.chain.look(ID[KARTHIK], "job", QUESTION, about, False, until, MARKED)
             await firm.settle()
         for *_, question, _ in firm.bots.asked:
-            assert question.startswith("Answer only this:\n- the date\n")
-            assert question.endswith(QUESTION)
+            assert question == f"{REST}{MARKED}"
         assert len(firm.bots.asked) == 2
-        assert firm.bots.combined[0][0].startswith("Answer only this:")
+        assert firm.bots.combined[0][0] == f"{REST}{MARKED}"
 
     asyncio.run(test())
 
@@ -135,9 +178,9 @@ def test_i_cannot_see_it_is_no_answer_and_ends_with_the_person_who_knows(firm):
         assert firm.bots.reviewed == [(KUMARESAN, False), (ELI, True)]  # whose own work it is
         assert not result.done and result.waiting_for == ["Eli Thomas"]
         assert "kumaresan" not in result.text  # nothing was found there, so nothing is said
-        assert tasks in firm.bots.asked[1][2]
+        assert firm.bots.asked[1][2] == QUESTION
         (request,) = await firm.store.waiting(ID[ELI])
-        assert (request.wanted, request.status) == (f"- {mail}", "pending")
+        assert (request.wanted, request.status) == ("", "pending")
         assert request.draft == "eli@x.com says: fine."  # what was found waits there too
         assert "eli@x.com" not in repr(await firm.look(ELI))
         assert len(firm.bots.asked) == 2  # what is always shared is not searched a second time
@@ -258,7 +301,8 @@ def test_an_uncertain_answer_waits_for_the_user_of_the_last_bot(firm):
         assert result.waiting_for == ["Eli Thomas"] and "eli@x.com" not in repr(result)
         assert told(result.steps)[-2:] == ["Eli looked task_status unsure", "Eli put Eli"]
         (request,) = await firm.store.waiting(ID[ELI])
-        assert request.wanted == "- the date (not certain)"
+        assert request.question == QUESTION and request.wanted == ""
+        assert "Still open:\n- the date (not certain)" in request.talk[0].text
         # Teams and mail are on "Ask me", so what they hold is added to what was found.
         assert request.draft == "eli@x.com says: fine.\n\neli@x.com says: fine."
         assert firm.bots.asked[-1][3] == {"teams", "gmail"}
@@ -281,8 +325,159 @@ def test_an_uncertain_lead_gives_nothing_and_passes_all_of_it_on(firm):
         firm.bots.doubts = {KUMARESAN: ["the date"]}
         result = await firm.passed(ELI)
         assert result.text == "eli@x.com says: fine.\n(From Eli Thomas's ERP.)"
-        assert firm.bots.asked[1][2].startswith(f"Answer only this:\n- {QUESTION}")
+        assert firm.bots.asked[1][2] == QUESTION
         assert await firm.store.waiting(ID[KUMARESAN]) == []
+
+    asyncio.run(test())
+
+
+class Teams:
+    """A question to whole teams. The people are as `AskPeople` takes them from the chart."""
+
+    def __init__(self, firm, *about, asker=KARTHIK):
+        self.firm, self.about, self.asker = firm, [ID[p] for p in about], asker
+
+    async def look(self):
+        return await self.firm.chain.look(
+            ID[self.asker], "job", QUESTION, self.about, False, self.firm.time_at(3), team=True
+        )
+
+    async def passed(self):
+        await self.look()
+        await self.firm.settle()
+        return await self.look()
+
+
+def test_a_team_is_asked_whole_even_if_the_lead_knows_everything(firm):
+    async def test():
+        result = await Teams(firm, KUMARESAN, ELI, DEV).passed()
+        assert sorted(a[0] for a in firm.bots.asked) == sorted([KUMARESAN, ELI, DEV])  # once each
+        assert all(about == [] for _, about in firm.bots.about)  # each about their own work
+        assert all(own for _, own in firm.bots.reviewed)
+        assert all(q.startswith(QUESTION) and "own part" in q for _, _, q, _ in firm.bots.asked)
+        askers = {who: asker for who, asker, *_ in firm.bots.asked}
+        assert askers[KUMARESAN] == "Karthik V"
+        ((question, said),) = firm.bots.combined  # one report, by the lead's bot
+        assert question == QUESTION
+        assert {n for n, _ in said} == {"Kumaresan S", "Eli Thomas", "Dev Thomas"}
+        assert result.done and result.text == "SUMMARY of 3"
+        assert firm.store.requests == {}
+
+    asyncio.run(test())
+
+
+def test_all_teams_give_one_report_each_with_whose_it_is(firm):
+    async def test():
+        result = await Teams(firm, PALANI, MIA, RAJ, KUMARESAN, ELI, DEV).passed()
+        assert len(firm.bots.asked) == 6 and len(firm.bots.combined) == 2
+        assert result.text == (
+            "**Report of Palani M’s team**\n\nSUMMARY of 3\n\n"
+            "**Report of Kumaresan S’s team**\n\nSUMMARY of 3"
+        )
+
+    asyncio.run(test())
+
+
+def test_the_report_waits_for_a_lead_who_has_to_answer_themselves(firm):
+    async def test():
+        firm.bots.doubts = {KUMARESAN: ["the date"]}
+        teams = Teams(firm, KUMARESAN, ELI, DEV)
+        result = await teams.passed()
+        assert result.waiting_for == ["Kumaresan S"] and firm.bots.combined == []
+        assert "eli@x.com says" in result.text and "kumaresan@x.com" not in result.text
+        (request,) = await firm.store.waiting(ID[KUMARESAN])
+        assert (request.requester, request.origin) == (ID[KARTHIK], "")
+        await firm.settle()
+        firm.wire()  # a restart
+        await firm.answers(KUMARESAN, "On Friday.")
+        result = await teams.look()
+        assert result.done and result.text == "SUMMARY of 3" and len(firm.bots.combined) == 1
+        assert dict(firm.bots.combined[0][1])["Kumaresan S"].startswith("On Friday.")
+
+    asyncio.run(test())
+
+
+def test_whoever_of_a_team_gives_nothing_is_named_and_the_others_still_count(firm):
+    async def test():
+        firm.store.choices[ID[KUMARESAN]] = firm.store.choices[ID[ELI]] = OFF
+        result = await Teams(firm, KUMARESAN, ELI, DEV).passed()
+        assert result.done and result.text.startswith("dev@x.com says: fine.")
+        assert "- Kumaresan S: does not share this" in result.text
+        assert "- Eli Thomas: does not share this" in result.text
+
+    asyncio.run(test())
+
+
+def test_someone_only_in_between_is_not_asked_themselves(firm):
+    async def test():
+        boss = MIA  # becomes the one above Karthik
+        firm.org.put(boss, "ceo")
+        firm.org.put(KARTHIK, "pm", boss)
+        result = await Teams(firm, KUMARESAN, ELI, DEV, asker=boss).passed()
+        assert KARTHIK not in firm.bots.who and len(firm.bots.asked) == 3
+        assert result.done and result.text == "SUMMARY of 3"
+
+    asyncio.run(test())
+
+
+def test_what_a_lead_sees_of_a_question_to_their_team(firm):
+    async def test():
+        result = await Teams(firm, KUMARESAN, ELI, DEV).passed()
+        assert told(result.steps) == [
+            "you passed Kumaresan",
+            "Kumaresan looked task_status all", "Kumaresan returned Kumaresan",  # for the report
+            "Kumaresan passed Eli", "Eli looked task_status all", "Eli returned Kumaresan",
+            "Kumaresan passed Dev", "Dev looked task_status all", "Dev returned Kumaresan",
+            "Kumaresan summed you",
+        ]  # fmt: skip
+        assert [s.depth for s in result.steps] == [0, 1, 1, 1, 2, 2, 1, 2, 2, 1]
+        kept = [e for (who, _), e in firm.store.exchanges.items() if who == ID[KUMARESAN]]
+        (whole,) = [e for e in kept if e.note.startswith("Asked about")]
+        assert whole.note == "Asked about Eli Thomas, Dev Thomas."
+
+    asyncio.run(test())
+
+
+def test_waiting_for_a_turn_at_the_ai_is_not_being_slow(firm, monkeypatch):
+    """As it happened: four assistants shared the free plan, and all were stopped at 2 minutes."""
+
+    async def test():
+        monkeypatch.setattr(orchestrator, "ANSWER_TIME", timedelta(seconds=0.2))
+
+        async def turn():
+            with waiting():
+                await asyncio.sleep(0.4)
+
+        async def slow():
+            await asyncio.sleep(0.4)
+
+        firm.bots.fails = {ELI: [turn], KUMARESAN: [turn], DEV: [slow]}
+        result = await Teams(firm, KUMARESAN, ELI, DEV).passed()
+        assert result.waiting_for == ["Dev Thomas"]  # who really was too slow
+        assert "eli@x.com says" in result.text and "kumaresan@x.com says" in result.text
+
+    asyncio.run(test())
+
+
+def test_the_teams_are_told_one_after_the_other(firm):
+    async def test():
+        result = await Teams(firm, KUMARESAN, ELI, DEV, PALANI, MIA, RAJ).passed()
+        names = [s.name for s in result.steps if s.depth]
+        first = {"Kumaresan S", "Eli Thomas", "Dev Thomas"}
+        half = len(names) // 2
+        assert set(names[:half]) == first and not set(names[half:]) & first
+
+    asyncio.run(test())
+
+
+def test_the_page_cannot_skip_the_lead_of_a_team(firm, tmp_path):
+    async def test():
+        jobs = FakeJobs(SimpleNamespace(now=now))
+        people = [Target("Kumaresan S", ID[KUMARESAN], []), Target("Eli", ID[ELI], ["Kumaresan S"])]
+        way = Way(QUESTION, people, firm.time_at(3), team=True)
+        (job,) = await jobs.add([Job("Ask", way)], CHAT)
+        manage = ManageJobs(jobs, FakeScheduler(), now)
+        assert not (await manage.confirm(job.id, direct=True)).details.direct
 
     asyncio.run(test())
 
@@ -314,13 +509,13 @@ def test_what_is_never_shared_goes_back_with_the_rest_of_the_card(firm):
         firm.bots.only_closed = {ELI: ["the chat"]}
         await firm.passed(ELI)
         (request,) = await firm.store.waiting(ID[ELI])
-        assert request.wanted == "- the mail"
+        assert "Still open:\n- the mail" in request.talk[0].text
         assert request.draft == f"eli@x.com says: fine.\n\n{SHUT}"
         await firm.container.orchestrator.redraft(ID[ELI], request.id)
         await firm.settle()
         (request,) = await firm.store.waiting(ID[ELI])
         assert request.draft == f"eli@x.com says: fine.\n\n{SHUT}"  # all of it once more
-        assert firm.bots.asked[-1][2].startswith("Answer only this:\n- all\n")
+        assert firm.bots.asked[-1][2] == QUESTION
 
     asyncio.run(test())
 
@@ -355,13 +550,14 @@ def test_a_card_made_right_before_a_restart_is_not_made_again(firm):
 
 def test_the_member_sees_who_began_it_and_decides(firm):
     async def test():
-        firm.bots.gaps = {KUMARESAN: "- mail", ELI: "- mail"}
+        firm.bots.gaps = dict.fromkeys((KUMARESAN, ELI), "- is the banner approved")
+        firm.bots.settled = {KUMARESAN: ["is the client portal late"]}
         result = await firm.passed(ELI)
         assert not result.done and result.waiting_for == ["Eli Thomas"]
         assert "kumaresan@x.com says" in result.text  # what is known already
         (request,) = await firm.store.waiting(ID[ELI])
         assert (request.requester, request.origin) == (ID[KUMARESAN], ID[KARTHIK])
-        assert (request.question, request.wanted) == (QUESTION, "- mail")
+        assert (request.question, request.wanted) == (QUESTION, MARKED)
         assert set(request.topics) == {TEAMS, MAIL, RequestType.QUESTION}
         await firm.answers(ELI)
         result = await firm.look(ELI)

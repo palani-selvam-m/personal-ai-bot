@@ -11,7 +11,7 @@ from assistant.infrastructure.security.knowledge_keys import KnowledgeKeys
 TEXTS = ("question", "wanted", "answer", "summary", "note")
 COLUMNS = (
     "id, root, parent, requester, owner, about, direct, question, wanted, answer, summary, note, "
-    "status, attempts, trace, expires_at, trail, notice"
+    "status, attempts, trace, expires_at, trail, notice, team"
 )
 KEEP = "interval '7 days'"  # after the end, for an asker whose job never came for it
 
@@ -75,8 +75,8 @@ class PostgresLegs:
             seal = self._keys.of(leg.owner).seal
             await db.execute(
                 "insert into chain_legs (id, root, parent, requester, owner, about, direct, "
-                "question, wanted, note, status, trace, expires_at, notice) "
-                "values ($1, $2, $3, $4, $5, $6::uuid[], $7, $8, $9, $10, $11, $12, $13, $14) "
+                "question, wanted, note, status, trace, expires_at, notice, team) "
+                "values ($1, $2, $3, $4, $5, $6::uuid[], $7, $8, $9, $10, $11, $12, $13, $14, $15) "
                 "on conflict do nothing",
                 UUID(leg.id),
                 UUID(leg.root),
@@ -92,6 +92,7 @@ class PostgresLegs:
                 leg.trace,
                 leg.expires_at,
                 leg.notice,
+                leg.team,
             )
 
     def _leg(self, row) -> Leg:

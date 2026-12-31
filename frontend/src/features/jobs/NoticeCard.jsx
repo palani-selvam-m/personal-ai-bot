@@ -2,6 +2,7 @@ import { useState } from "react";
 import { desktop } from "../../shared/utils/desktop.js";
 import { apiPost } from "../../shared/api/client.js";
 import Button from "../../shared/components/Button.jsx";
+import { confirm } from "../../shared/components/Confirm.jsx";
 
 const MANY = 10; // more people than these need one more click, which the server checks too
 const LONGEST = 2000;
@@ -52,8 +53,9 @@ export default function NoticeCard({ job, onChange, extra }) {
     }
   }
 
-  function send(direct) {
-    if (chosen.length > MANY && !window.confirm(`Send this to ${chosen.length} people?`)) return;
+  async function send(direct) {
+    const title = `Send this to ${chosen.length} people?`;
+    if (chosen.length > MANY && !(await confirm({ title, text: message, action: "Send" }))) return;
     const telling = { people: chosen.map((p) => p.user_id), message, sure: chosen.length > MANY };
     return decide(direct ? "direct" : "send", "confirm", { direct, telling });
   }

@@ -7,6 +7,7 @@ import { readLink } from "../features/desktop/link.js";
 import RobotWindow from "../features/desktop/RobotWindow.jsx";
 import Setup from "../features/setup/Setup.jsx";
 import { apiGet, apiPost, apiPut } from "../shared/api/client.js";
+import ConfirmHost from "../shared/components/Confirm.jsx";
 import { PageLoader } from "../shared/components/Loader.jsx";
 import { APP_NAME } from "../shared/utils/appName.js";
 import { desktop } from "../shared/utils/desktop.js";
@@ -29,7 +30,12 @@ const LINK = desktop ? null : readLink();
 if (desktop) document.documentElement.classList.add("in-desktop");
 
 export default function App() {
-  return desktop && window.location.pathname === "/robot" ? <RobotWindow /> : <Main />;
+  return (
+    <>
+      {desktop && window.location.pathname === "/robot" ? <RobotWindow /> : <Main />}
+      <ConfirmHost />
+    </>
+  );
 }
 
 function Main() {

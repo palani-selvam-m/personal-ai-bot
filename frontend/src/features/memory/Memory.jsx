@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { apiDelete, apiPost, apiPut } from "../../shared/api/client.js";
 import Button from "../../shared/components/Button.jsx";
+import { confirm } from "../../shared/components/Confirm.jsx";
 import Loader from "../../shared/components/Loader.jsx";
 import Modal from "../../shared/components/Modal.jsx";
 import Tabs from "../../shared/components/Tabs.jsx";
@@ -80,7 +81,8 @@ export default function Memory({ memories, onChange }) {
   }
 
   async function forget(memory) {
-    if (window.confirm(`Forget this ${memory.kind}?\n\n${memory.title || memory.text}`))
+    const text = memory.title || memory.text;
+    if (await confirm({ title: `Forget this ${memory.kind}?`, text, action: "Forget", danger: true }))
       await change(() => apiDelete(`/memories/${memory.id}`));
   }
 

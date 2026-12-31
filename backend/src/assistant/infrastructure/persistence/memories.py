@@ -43,6 +43,8 @@ class PostgresMemories:
         # While everything fits there is nothing to choose, so no need for an embedding.
         choose = any(row["total"] > CLOSEST[row["kind"]] for row in counts)
         vector = await self._vector(question) if choose else None
+        if vector is not None:
+            await self._add_missing_vectors()
         async with self._database.connection(self._user_id) as db:
             for row in counts:
                 rows += await db.fetch(
@@ -137,12 +139,27 @@ class PostgresMemories:
     async def _vector_of(self, memory: Memory) -> str | None:
         if memory.kind == "rule":
             return None
-        vector = await self._vector(memory.searched_by)
-        if vector is None:
-            raise DomainError(
-                "New facts and playbooks cannot be saved while the free model is used. Rules can."
+        return await self._vector(memory.searched_by)
+
+    async def _add_missing_vectors(self) -> None:
+        """For what was saved while the model in use could not compare texts. Without one, it
+        would come last and might never be recalled."""
+        async with self._database.connection(self._user_id) as db:
+            rows = await db.fetch(
+                f"select {COLUMNS} from memories "
+                "where user_id = $1 and active and kind <> 'rule' and embedding is null",
+                self._user_id,
             )
-        return vector
+        for memory in map(self._memory, rows):
+            vector = await self._vector(memory.searched_by)
+            async with self._database.connection(self._user_id) as db:
+                await db.execute(
+                    "update memories set embedding = $3::text::vector "
+                    "where user_id = $1 and id = $2 and embedding is null",
+                    self._user_id,
+                    _uuid(memory.id),
+                    vector,
+                )
 
     async def _vector(self, text: str) -> str | None:
         """None if the model in use cannot compare texts. Then the latest are recalled."""

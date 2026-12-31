@@ -7,6 +7,7 @@ from urllib.parse import quote, urlsplit
 from assistant.domain.entities.answer import Source
 
 MAX_SOURCES = 15
+MAIL_READS = ("_search", "_read_thread")
 
 
 def kind_of(tool_name: str) -> str:
@@ -63,7 +64,7 @@ def failed(messages: list) -> list[str]:
             continue
         # Mail tools tell the model what went wrong, and leave out the records.
         bad = getattr(message, "status", "") == "error" or (
-            kind in ("gmail", "outlook") and message.artifact is None
+            name.endswith(MAIL_READS) and message.artifact is None
         )
         worked[kind] = worked.get(kind, False) or not bad
     return [kind for kind, fine in worked.items() if not fine]

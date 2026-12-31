@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 const PAGES = ["chat", "actions", "progress", "memory", "connections", "team", "activity"];
-const OLD = { admin: "team" };
+const OLD = { admin: "team", access: "connections" };
 
 function current() {
   const name = window.location.pathname.split("/")[1];

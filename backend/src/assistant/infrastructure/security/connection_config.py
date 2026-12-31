@@ -28,16 +28,11 @@ class ConnectionConfig:
 
     def erp(self) -> dict:
         saved = self._store.load("erp") or {}
-        allowed = saved.get("allowed")
-        if allowed is None:
-            raw = self._settings.erp_mcp_allowed_tools
-            allowed = [name.strip() for name in raw.split(",") if name.strip()]
         url = saved.get("url")
         return {
             "url": url or self._settings.erp_mcp_url,
             # A token from .env is only ever sent to the URL from .env.
             "token": saved.get("token", "") if url else self._settings.erp_mcp_token,
-            "allowed": allowed,
         }
 
     def save_erp(self, url: str, token: str) -> None:
@@ -51,43 +46,21 @@ class ConnectionConfig:
             {
                 "url": url,
                 "token": token or (saved.get("token", "") if same else ""),
-                # A different server means the tool choice has to be made again.
-                "allowed": saved.get("allowed", []) if same else [],
             },
         )
-
-    def save_erp_tools(self, names: list[str]) -> None:
-        saved = self._store.load("erp")
-        if not saved and self._settings.erp_mcp_url:  # the server comes from .env
-            saved = {"url": self._settings.erp_mcp_url, "token": self._settings.erp_mcp_token}
-        if not saved:
-            raise DomainError("Save the ERP MCP URL first.")
-        self._store.save("erp", {**saved, "allowed": sorted(set(names))})
 
     def delete_erp(self) -> None:
         self._store.delete("erp")
 
 
 class UserConnectionConfig(ConnectionConfig):
-    """The same servers, without the fixed ERP token, and with the ERP tools this user chose.
+    """The same servers, without the fixed ERP token.
 
     A fixed token is one ERP account, so sharing it would show every user that account's data.
     """
 
-    def __init__(self, settings: Settings, store: TokenStore, own: TokenStore) -> None:
-        super().__init__(settings, store)
-        self._own = own
-
     def erp(self) -> dict:
-        erp = {**super().erp(), "token": ""}
-        chosen = self._own.load("erp_tools")
-        # The choice was made for one server.
-        if chosen and chosen["url"] == erp["url"]:
-            erp["allowed"] = chosen["allowed"]
-        return erp
-
-    def save_erp_tools(self, names: list[str]) -> None:
-        self._own.save("erp_tools", {"url": self.erp()["url"], "allowed": sorted(set(names))})
+        return {**super().erp(), "token": ""}
 
     # The servers belong to everyone. A false ERP could even confirm a false identity.
 

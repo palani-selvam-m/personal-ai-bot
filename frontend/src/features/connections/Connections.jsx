@@ -2,9 +2,9 @@ import { useEffect, useState } from "react";
 import ErpCard from "./ErpCard.jsx";
 import GmailCard from "./GmailCard.jsx";
 import MailCard from "./MailCard.jsx";
+import Rules from "./Rules.jsx";
 import TeamsCard from "./TeamsCard.jsx";
-import ToolsModal from "./ToolsModal.jsx";
-import Button from "../../shared/components/Button.jsx";
+import { apiGet } from "../../shared/api/client.js";
 import {
   AlertIcon,
   CheckIcon,
@@ -13,71 +13,86 @@ import {
   GmailLogo,
   OutlookLogo,
   PlugIcon,
-  RetryIcon,
   TeamsLogo,
 } from "../../shared/components/Icons.jsx";
 import Loader from "../../shared/components/Loader.jsx";
 import "./connections.css";
 
+// In the order they are shown.
 const SOURCES = {
-  gmail: { name: "Gmail", about: "Client mail and threads", Logo: GmailLogo, Card: GmailCard },
-  outlook: { name: "Outlook", about: "Office mail", Logo: OutlookLogo, Card: MailCard },
-  erp: { name: "ERP", about: "Projects and tasks", Logo: ErpLogo, Card: ErpCard },
-  teams: { name: "Microsoft Teams", about: "Chats, mentions and follow-ups", Logo: TeamsLogo, Card: TeamsCard },
+  teams: { name: "Microsoft Teams", about: "Your chats and groups", Logo: TeamsLogo, Card: TeamsCard },
+  erp: { name: "ERP", about: "Your projects and tasks", Logo: ErpLogo, Card: ErpCard },
+  gmail: { name: "Gmail", about: "Your mail", Logo: GmailLogo, Card: GmailCard },
+  outlook: { name: "Outlook", about: "Your office mail", Logo: OutlookLogo, Card: MailCard },
 };
 
 const BADGES = {
   connected: { label: "Connected", Icon: CheckIcon },
   disconnected: { label: "Not connected", Icon: PlugIcon },
   not_configured: { label: "Set up needed", Icon: GearIcon },
-  broken: { label: "Reconnect", Icon: AlertIcon },
+  broken: { label: "Not working", Icon: AlertIcon },
   error: { label: "Error", Icon: AlertIcon },
 };
 
-function subtitle(item, about, me) {
-  if (item.status === "broken") return "The sign-in has stopped working, so your assistant cannot read this. Connect it again.";
-  if (item.status === "error") return item.detail || "It could not be reached.";
-  if (item.name === "erp" && me.employee_id)
-    return <>Bound to Employee ID <strong>{me.employee_id}</strong> • You see what your ERP role allows</>;
-  if (item.name !== "erp" && item.detail) return <>Signed in as <strong>{item.detail}</strong></>;
-  return item.detail || about;
+function subtitle({ status, name, detail }, label, about, me) {
+  if (status === "broken") return "The sign-in has stopped working, so your bot cannot read this. Connect it again.";
+  if (status === "error") return detail || "It could not be reached.";
+  if (status === "not_configured" && name !== "erp" && name !== "teams" && me.enabled)
+    return `${label} sign-in is not set up yet. Ask the person running the app.`;
+  if (name === "erp" && me.employee_id) return <>Signed in as employee <strong>{me.employee_id}</strong></>;
+  if (name !== "erp" && detail) return <>Signed in as <strong>{detail}</strong></>;
+  return detail || about;
 }
 
-// `compact`: as a step of the sign-in, without a title of its own.
-export default function Connections({ me, connections, compact = false }) {
-  const { data, error, load, run } = connections;
-  const [tools, setTools] = useState(""); // the source whose tools are shown
+// "Asha (Team Lead) and Karin (PM)"
+const people = (list) => new Intl.ListFormat("en").format(list.map((p) => `${p.name} (${p.role})`));
 
-  // A sign-in may have finished while another page was open.
+// Each app with its sign-in, what the bot may do with it and what others get from it.
+// `compact`: as a step of the sign-in, with the sign-ins only and without a title of its own.
+export default function Connections({ me, connections, requests, compact = false }) {
+  const { data, error, load, run } = connections;
+  const [rules, setRules] = useState(null);
+  const [failed, setFailed] = useState("");
+
+  const loadRules = () => apiGet("/access").then(setRules).catch((e) => setFailed(e.message));
   useEffect(() => {
-    if (data) load();
+    if (data) load(); // a sign-in may have finished while another page was open
+    if (!compact) loadRules();
   }, []);
 
-  const refresh = (
-    <Button onClick={() => run(async () => {})}>
-      <RetryIcon /> Sync all connectors
-    </Button>
-  );
-  const items = data?.items ?? [];
-  const shown = items.find((i) => i.name === tools);
+  async function save(change, reload) {
+    setFailed("");
+    try {
+      await change();
+    } catch (e) {
+      setFailed(e.message);
+    }
+    await reload();
+  }
+
+  const items = Object.keys(SOURCES).flatMap((name) => data?.items.find((i) => i.name === name) ?? []);
+  const usable = (name) => ["connected", "error"].includes(items.find((i) => i.name === name)?.status);
+  const sharing = (requests?.data?.configured && requests.data.sharing) || null;
+  const problem = error || failed;
+  // Both are shown at once, so that nothing moves under the pointer.
+  const loading = !problem && !(data && (compact || rules));
 
   const list = (
     <>
-      {error && <p className="notice error" role="alert">{error}</p>}
-      {!data && !error && <Loader label="Checking your sources" cards={3} />}
+      {problem && <p className="notice error" role="alert">{problem}</p>}
+      {loading && <Loader label="Checking your apps" cards={3} />}
       {data && !data.editable && (
         <p className="notice">Change connections on the computer running the app.</p>
       )}
-      {items.map((item) => {
+      {rules && !rules.configured && (
+        <p className="notice">Your bot can only look things up, because the database is not set up.</p>
+      )}
+      {!loading && items.map((item) => {
         const { about, Logo, ...source } = SOURCES[item.name];
         // With sign-in on, the Google client is set for everyone, so it is not entered here.
         const Card = item.name === "gmail" && me.enabled ? MailCard : source.Card;
         const name = item.name === "erp" && me.company ? `${me.company} ERP` : source.name;
-        const verified = item.name === "erp" && me.employee_id && item.status === "connected";
         const badge = BADGES[item.status];
-        const allowed = item.tools.filter((t) => t.allowed).length;
-        const canChoose = data.editable && !data.open && item.name === "erp" && item.status !== "not_configured" &&
-          (item.signed_in || item.status === "connected");
         return (
           <section key={item.name} className="card source" aria-label={name}>
             <header>
@@ -85,76 +100,66 @@ export default function Connections({ me, connections, compact = false }) {
               <div className="source-title">
                 <h2>
                   {name}
-                  <span className={`badge ${item.status}`}>
-                    <badge.Icon /> {verified ? "Employee Verified" : badge.label}
-                  </span>
+                  <span className={`badge ${item.status}`}><badge.Icon /> {badge.label}</span>
                 </h2>
-                <p>{subtitle(item, about, me)}</p>
+                <p>{subtitle(item, name, about, me)}</p>
               </div>
-              {canChoose ? (
-                <button className={item.status === "connected" && !compact ? "primary" : ""}
-                  onClick={() => setTools(item.name)}>
-                  Configure Tools{item.tools.length > 0 && ` (${allowed} of ${item.tools.length})`}
-                </button>
-              ) : (
-                item.tools.length > 0 && (
-                  <button onClick={() => setTools(item.name)}>
-                    Tools ({allowed} of {item.tools.length})
-                  </button>
-                )
-              )}
-            </header>
-            {data.editable && (
-              <div className="source-body">
+              {data.editable && (
                 <Card
                   me={me}
                   email={me.email}
                   source={item.name}
                   name={name}
                   status={item.status}
-                  tools={item.tools}
-                  open={data.open}
                   signedIn={item.signed_in}
                   savedUrl={data.erp_url}
                   run={run}
                   reload={load}
                 />
-              </div>
+              )}
+            </header>
+            {rules && usable(item.name) && (
+              <Rules
+                app={item.name}
+                level={rules.levels[item.name]}
+                sharing={sharing}
+                sameAsGmail={item.name === "outlook" && usable("gmail")}
+                onlyReads={item.only_reads}
+                save={save}
+                reload={loadRules}
+                refresh={requests?.refresh}
+              />
             )}
           </section>
         );
       })}
-      {shown && (
-        <ToolsModal
-          title={`Tools: ${SOURCES[shown.name].name}`}
-          tools={shown.tools}
-          editable={shown.name === "erp" && data.editable && !data.open}
-          run={run}
-          onClose={() => setTools("")}
-        />
-      )}
     </>
   );
 
-  if (compact) {
-    return (
-      <div className="sources-step">
-        {list}
-        <div className="end">{refresh}</div>
-      </div>
-    );
-  }
+  if (compact) return <div className="sources-step">{list}</div>;
   return (
     <main className="canvas">
       <div className="canvas-inner">
         <div className="page-title">
           <div>
-            <h1>Connected Sources &amp; Tool Scopes</h1>
-            <p>Manage your own accounts, and see exactly what the assistant may {data?.open ? "use" : "look up"} in each.</p>
+            <h1>Connections</h1>
+            <p>Connect your apps and decide what your bot may do with each one. Only you can change this.</p>
           </div>
-          {refresh}
         </div>
         {list}
+        {rules?.configured && (
+          <p className="muted">
+            {sharing && (
+              <>
+                {rules.asking.length > 0
+                  ? `${people(rules.asking)} can ask your bot questions, but never have it send or change something for you.`
+                  : "Nobody is above you on the team chart, so nobody can ask your bot yet."}{" "}
+                Your private chats with your bot are never shared.{" "}
+              </>
+            )}
+            When your bot follows a playbook, every change waits for your click.
+          </p>
+        )}
         {me.enabled && (
           <p className="muted">
             Sign-ins, connections and use of the assistant (times, tokens and cost) are recorded.

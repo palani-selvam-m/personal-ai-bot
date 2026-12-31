@@ -1,70 +1,32 @@
 import { useRef, useState } from "react";
-import { apiPut } from "../../shared/api/client.js";
 import Button from "../../shared/components/Button.jsx";
 import Loader from "../../shared/components/Loader.jsx";
 import PageLink from "../../shared/components/PageLink.jsx";
 import Past from "../../shared/components/Past.jsx";
 import Tabs from "../../shared/components/Tabs.jsx";
 import ActionCard, { ActionLine } from "../actions/ActionCard.jsx";
+import ChangeCard, { ChangeLine } from "../changes/ChangeCard.jsx";
 import JobCard from "../jobs/JobCard.jsx";
 import Exchange from "../requests/Exchange.jsx";
 import Notice from "../requests/Notice.jsx";
 import Question from "../requests/Question.jsx";
-import { CHOICES, NAMES, OUTCOMES } from "../requests/names.js";
-import { useOnce } from "../../shared/utils/useOnce.js";
+import { NAMES, OUTCOMES } from "../requests/names.js";
 import "./actionCenter.css";
 
-const AT_ONCE = 20; // one card can confirm this many at most
+const AT_ONCE = { actions: 20, changes: 50 }; // one card can confirm this many at most
 
 // One card per chat, so that each can lead back to where it was suggested.
-function cardsOf(actions) {
+function cardsOf(actions, most) {
   const chats = new Map();
   for (const action of actions) {
     const key = action.conversation_id;
     chats.set(key, [...(chats.get(key) ?? []), action.id]);
   }
   return [...chats].flatMap(([chat, ids]) =>
-    Array.from({ length: Math.ceil(ids.length / AT_ONCE) }, (_, i) => ({
+    Array.from({ length: Math.ceil(ids.length / most) }, (_, i) => ({
       chat,
-      ids: ids.slice(i * AT_ONCE, (i + 1) * AT_ONCE),
+      ids: ids.slice(i * most, (i + 1) * most),
     })),
-  );
-}
-
-function Choice({ request, choice, run }) {
-  const [save, saving] = useOnce((e) => {
-    const body = { request, choice: e.target.value };
-    return run(() => apiPut("/requests/sharing", body));
-  });
-  return (
-    <label className="choice">
-      {NAMES[request] || request}
-      <span className="chosen">
-        {saving && <span className="spinner" role="status" aria-label="Saving" />}
-        <select value={choice} disabled={saving} onChange={save}>
-          {Object.entries(CHOICES).map(([value, label]) => (
-            <option key={value} value={value}>{label}</option>
-          ))}
-        </select>
-      </span>
-    </label>
-  );
-}
-
-function Sharing({ sharing, run }) {
-  return (
-    <section className="card stack">
-      <div>
-        <h2>Privacy boundaries</h2>
-        <p className="muted">
-          What your assistant may tell the people above you on the team chart. “Always share” answers
-          at once, without asking you. If they ask through your lead, your lead sees it too. Your memory and your chats with the assistant are never used.
-        </p>
-      </div>
-      {Object.entries(sharing).map(([request, choice]) => (
-        <Choice key={request} request={request} choice={choice} run={run} />
-      ))}
-    </section>
   );
 }
 
@@ -81,7 +43,7 @@ function Alerts() {
 }
 
 // Everything that waits for the user, from all chats and colleagues, and what became of the rest.
-export default function ActionCenter({ go, actions, version, onAction, jobs, requests, onOpenChat }) {
+export default function ActionCenter({ go, actions, changes, version, onAction, jobs, requests, onOpenChat }) {
   const [tab, setTab] = useState("all");
   const [failed, setFailed] = useState("");
   const [done, setDone] = useState("");
@@ -90,8 +52,13 @@ export default function ActionCenter({ go, actions, version, onAction, jobs, req
 
   const waitingActions = actions.items.filter((a) => a.status === "waiting");
   waitingActions.forEach((a) => seen.current.add(a.id));
-  const cards = cardsOf(actions.items.filter((a) => seen.current.has(a.id)));
-  const decided = actions.items.filter((a) => a.status !== "waiting" && !seen.current.has(a.id));
+  const cards = cardsOf(actions.items.filter((a) => seen.current.has(a.id)), AT_ONCE.actions);
+  const waitingChanges = changes.items.filter((c) => c.status === "waiting");
+  waitingChanges.forEach((c) => seen.current.add(c.id));
+  const changeCards = cardsOf(changes.items.filter((c) => seen.current.has(c.id)), AT_ONCE.changes);
+  const decided = [...actions.items, ...changes.items]
+    .filter((a) => a.status !== "waiting" && !seen.current.has(a.id))
+    .sort((a, b) => new Date(b.decided_at ?? b.created_at) - new Date(a.decided_at ?? a.created_at));
   const waitingJobs = jobs.items.filter((j) => j.status === "waiting");
   waitingJobs.forEach((j) => seen.current.add(j.id));
   const jobCards = jobs.items.filter(
@@ -99,7 +66,8 @@ export default function ActionCenter({ go, actions, version, onAction, jobs, req
   );
   const { data } = requests;
   const pending = data?.pending ?? [];
-  const all = waitingActions.length + pending.length + waitingJobs.length;
+  const toConfirm = waitingActions.length + waitingChanges.length;
+  const all = toConfirm + pending.length + waitingJobs.length;
 
   async function run(action, message = "") {
     setFailed("");
@@ -119,11 +87,11 @@ export default function ActionCenter({ go, actions, version, onAction, jobs, req
       <Button className="link brand" onClick={() => openChat(id)}>Open in Chat →</Button>
     );
   const shows = (name) => tab === "all" || tab === name;
-  const problems = [failed, actions.error, jobs.error, requests.error].filter(Boolean);
-  const loading = !(actions.loaded && jobs.loaded && requests.loaded);
+  const problems = [failed, actions.error, changes.error, jobs.error, requests.error].filter(Boolean);
+  const loading = !(actions.loaded && changes.loaded && jobs.loaded && requests.loaded);
   const nothing = !loading && {
-    all: all === 0 && !cards.length && !jobCards.length,
-    actions: !cards.length,
+    all: all === 0 && !cards.length && !changeCards.length && !jobCards.length,
+    actions: !cards.length && !changeCards.length,
     questions: !pending.length,
     jobs: !jobCards.length,
   }[tab];
@@ -134,12 +102,12 @@ export default function ActionCenter({ go, actions, version, onAction, jobs, req
         <div className="page-title">
           <div>
             <h1>Action Center &amp; Requests</h1>
-            <p>Everything waiting for your explicit confirmation: ERP changes, colleague questions and follow-ups to start.</p>
+            <p>Everything waiting for your explicit confirmation: changes, colleague questions and follow-ups to start.</p>
           </div>
         </div>
         <Tabs label="Show" value={tab} onChange={setTab} items={[
           ["all", `All Waiting (${all})`],
-          ["actions", `ERP Approvals (${waitingActions.length})`],
+          ["actions", `Changes to Confirm (${toConfirm})`],
           data && ["questions", `Colleague Questions (${pending.length})`],
           ["jobs", `Follow-ups to Start (${waitingJobs.length})`],
         ].filter(Boolean)} />
@@ -167,6 +135,9 @@ export default function ActionCenter({ go, actions, version, onAction, jobs, req
         {shows("actions") && cards.map(({ chat, ids }) => (
           <ActionCard key={ids[0]} ids={ids} version={version} onChange={onAction} extra={toChat(chat)} />
         ))}
+        {shows("actions") && changeCards.map(({ chat, ids }) => (
+          <ChangeCard key={ids[0]} ids={ids} version={version} onChange={onAction} extra={toChat(chat)} />
+        ))}
         {shows("jobs") && jobCards.map((j) => (
           <JobCard key={j.id} job={j} onChange={jobs.refresh}
             extra={j.status === "waiting" ? toChat(j.conversation_id) : (
@@ -174,7 +145,12 @@ export default function ActionCenter({ go, actions, version, onAction, jobs, req
             )} />
         ))}
 
-        {shows("questions") && data?.configured && <Sharing sharing={data.sharing} run={run} />}
+        {shows("questions") && data?.configured && (
+          <p className="muted">
+            What others may get from your bot is set under{" "}
+            <PageLink to="connections" go={go}>Connections</PageLink>.
+          </p>
+        )}
         {data && !data.configured && shows("questions") && (
           <p className="notice">Questions between people need the database, which is not set up.</p>
         )}
@@ -182,16 +158,20 @@ export default function ActionCenter({ go, actions, version, onAction, jobs, req
         {shows("actions") && (
           <Past title="Decided changes" count={decided.length}>
             <ul className="follows">
-              {decided.map((a) => (
-                <li key={a.id} className="action">
-                  <ActionLine action={a}>
-                    {a.result && <span className={`result ${a.status}`}>{a.result}</span>}
-                    <span className="muted">
-                      {new Date(a.decided_at ?? a.created_at).toLocaleString()}
-                    </span>
-                  </ActionLine>
-                </li>
-              ))}
+              {decided.map((a) => {
+                const Line = a.connector ? ChangeLine : ActionLine;
+                return (
+                  <li key={a.id} className="action">
+                    <Line action={a} change={a}>
+                      {a.text && <q className="message-text">{a.text}</q>}
+                      {a.result && <span className={`result ${a.status}`}>{a.result}</span>}
+                      <span className="muted">
+                        {new Date(a.decided_at ?? a.created_at).toLocaleString()}
+                      </span>
+                    </Line>
+                  </li>
+                );
+              })}
             </ul>
           </Past>
         )}

@@ -60,6 +60,7 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
   const connections = useConnections();
   const memories = useMemories(taught);
   const actions = useActions(decided);
+  const changes = useActions(decided, "/changes");
   const requests = useRequests(me.enabled);
   const agent = APP_NAME;
   const jobs = useJobs(agent, (job) => {
@@ -71,7 +72,7 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
 
   const sources = sourcesOf(connections.data);
   const rules = memories.items.filter((m) => m.kind === "rule" && m.active).length;
-  const waitingActions = actions.items.filter((a) => a.status === "waiting");
+  const waitingActions = [...actions.items, ...changes.items].filter((a) => a.status === "waiting");
   const waitingJobs = jobs.items.filter((j) => j.status === "waiting");
   // What needs a click from the user. Follow-ups that are running do not.
   const waiting = waitingActions.length + waitingJobs.length + (requests.data?.pending.length ?? 0);
@@ -169,14 +170,14 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
             />
           </div>
           {page === "actions" && (
-            <ActionCenter {...shared} actions={actions} version={decided} onAction={onAction}
+            <ActionCenter {...shared} actions={actions} changes={changes} version={decided} onAction={onAction}
               jobs={jobs} requests={requests} onOpenChat={openChat} />
           )}
           {page === "progress" && (
             <Progress go={show} jobs={jobs} requests={requests} onOpenChat={openChat} />
           )}
           {page === "memory" && <Memory memories={memories} onChange={onMemory} />}
-          {page === "connections" && <Connections {...shared} />}
+          {page === "connections" && <Connections {...shared} requests={requests} />}
           {page === "activity" && <Activity />}
           {page === "team" && <TeamChart me={me} go={show} onChange={onChart} />}
         </div>

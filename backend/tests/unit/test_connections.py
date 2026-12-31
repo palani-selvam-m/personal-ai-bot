@@ -22,15 +22,13 @@ def test_google_client_entered_in_the_ui_is_stored_encrypted(tmp_path):
     assert b"my-secret" not in (tmp_path / "google.token").read_bytes()
 
 
-def test_changing_the_erp_url_drops_the_old_token_and_tools(tmp_path):
+def test_changing_the_erp_url_drops_the_old_token(tmp_path):
     container, client = make(tmp_path)
     client.put("/api/connections/erp", json=ERP)
-    client.put("/api/connections/erp/tools", json={"allowed": ["get_tasks"]})
     client.put("/api/connections/erp", json={"url": ERP["url"]})
-    assert container.config.erp() == {**ERP, "allowed": ["get_tasks"]}
+    assert container.config.erp() == ERP
     client.put("/api/connections/erp", json={"url": "https://other.example/mcp"})
     assert container.config.erp()["token"] == ""
-    assert container.config.erp()["allowed"] == []
 
 
 def test_env_token_is_not_sent_to_a_url_from_the_ui(tmp_path):
@@ -58,4 +56,4 @@ def test_status_lists_gmail_tools(tmp_path):
     _, client = make(tmp_path)
     gmail = client.get("/api/connections").json()["items"][0]
     assert [t["name"] for t in gmail["tools"]] == ["gmail_read_thread", "gmail_search"]
-    assert all(t["allowed"] for t in gmail["tools"])
+    assert gmail["only_reads"] is False  # not connected

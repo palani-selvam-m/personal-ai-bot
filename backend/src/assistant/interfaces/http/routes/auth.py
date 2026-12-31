@@ -30,7 +30,6 @@ async def me(request: Request, response: Response) -> dict:
         "may_see_activity": False,
         "role": "",
         "company": container.settings.company_name,
-        "tools_open": container.settings.tools_open,
         "desktop_app": False,
     }
     if not container.settings.onboarding_enabled:

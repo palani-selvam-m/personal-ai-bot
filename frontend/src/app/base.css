@@ -57,6 +57,8 @@ summary { cursor: pointer; }
 
 .card { background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 16px;
   box-shadow: var(--shadow); padding: 1.35rem; }
+.stack { display: flex; flex-direction: column; gap: 0.9rem; }
+.stack .muted { margin-top: 0.3rem; line-height: 1.5; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .badge { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.75rem; font-weight: 550;
   padding: 0.18rem 0.6rem; border-radius: 99px; white-space: nowrap; background: var(--bg-subtle);

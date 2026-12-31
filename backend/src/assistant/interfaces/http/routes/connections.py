@@ -10,7 +10,6 @@ from pydantic import BaseModel, Field
 from assistant.container import Container, Workspace
 from assistant.domain.errors import AnotherBrowser, DomainError, NotCompleted
 from assistant.infrastructure.errors import explain
-from assistant.infrastructure.sources.mcp import is_read_only
 from assistant.interfaces.http.middleware.access import is_trusted, require_trusted
 from assistant.interfaces.http.middleware.current_user import (
     STATE_COOKIE,
@@ -41,42 +40,19 @@ class ErpServer(BaseModel):
     token: str = Field(default="", max_length=4000)
 
 
-class ErpTools(BaseModel):
-    allowed: list[str]
-
-
 def _item(name: str, status: str, detail: str = "", tools: list[dict] | None = None) -> dict:
     return {"name": name, "status": status, "detail": detail, "tools": tools or []}
 
 
-def _describe(tools: list, allowed: set[str] | None = None, labelled: bool = False) -> list[dict]:
-    """Tools for the sidebar. `allowed` says whether the assistant may use each one, None is all.
-
-    `labelled`: the tools say themselves whether they only read, as those of an MCP server do.
-    """
+def _describe(tools: list) -> list[dict]:
     listed = [
         {
             "name": tool.name,
             "description": (tool.description or "").strip().split("\n")[0][:200],
-            "allowed": allowed is None or (tool.name in allowed and is_read_only(tool)),
-            "read_only": not labelled or is_read_only(tool),
         }
         for tool in tools
     ]
-    return sorted(listed, key=lambda t: (not t["allowed"], t["name"]))
-
-
-def _usable(user: Workspace, tools: list) -> list[dict]:
-    """Every tool while they are all open, otherwise those that only read."""
-    reading = {tool.name for tool in tools if is_read_only(tool)}
-    return _describe(tools, None if user.mcp.tools_open else reading, labelled=True)
-
-
-async def _erp_tools(user: Workspace) -> list[dict]:
-    tools = await user.mcp.all_tools("erp")
-    if user.mcp.tools_open:
-        return _usable(user, tools)
-    return _describe(tools, user.mcp.allowed_erp_tools(), labelled=True)
+    return sorted(listed, key=lambda t: t["name"])
 
 
 async def _erp_status(user: Workspace, editable: bool) -> dict:
@@ -85,7 +61,7 @@ async def _erp_status(user: Workspace, editable: bool) -> dict:
     erp = user.config.erp()
     signed_in = bool(erp["url"]) and user.erp_oauth.signed_in(erp["url"])
     try:
-        tools = await _erp_tools(user)
+        tools = _describe(await user.mcp.all_tools("erp"))
     except Exception as error:
         # The attempt may have found the sign-in ended and removed it.
         signed_in = bool(erp["url"]) and user.erp_oauth.signed_in(erp["url"])
@@ -94,9 +70,7 @@ async def _erp_status(user: Workspace, editable: bool) -> dict:
             return _item("erp", "disconnected", "Sign in needed")
         item = _item("erp", "error", explain(error) if editable else "")
     else:
-        count = sum(t["allowed"] for t in tools)
-        detail = f"{count} tools allowed" if count else "Choose which tools to allow"
-        item = _item("erp", "connected" if count else "disconnected", detail, tools)
+        item = _item("erp", "connected", tools=tools)
     return {**item, "signed_in": signed_in}
 
 
@@ -109,6 +83,8 @@ async def status(request: Request, user: CurrentUser) -> dict:
         gmail = "not_configured"
     items = [_item("gmail", gmail, user.gmail.account, _describe(user.gmail.tools()))]
     items[0]["broken"] = user.gmail.broken
+    # Connected before the app could send mail: Google has to be asked again.
+    items[0]["only_reads"] = user.gmail.connected and not user.gmail.can_change
 
     if user.outlook:
         outlook = "connected" if user.outlook.connected else "disconnected"
@@ -124,7 +100,7 @@ async def status(request: Request, user: CurrentUser) -> dict:
         items.append(_item("teams", "not_configured"))
     else:
         try:
-            tools = _usable(user, await user.mcp.all_tools("teams"))
+            tools = _describe(await user.mcp.all_tools("teams"))
             signed_in = (await user.teams.status()).get("signedIn")
             state = "connected" if signed_in else "disconnected"
             items.append(_item("teams", state, tools=tools))
@@ -138,7 +114,6 @@ async def status(request: Request, user: CurrentUser) -> dict:
     user_name = await user.mcp.user_name() if editable and "erp" in user.mcp.configured else ""
     return {
         "editable": editable,
-        "open": user.mcp.tools_open,
         "erp_url": erp_url,
         "user_name": user_name,
         "items": items,
@@ -248,20 +223,6 @@ def erp_save(
     body: ErpServer, user: CurrentUser
 ) -> None:
     user.config.save_erp(body.url, body.token)
-
-
-@router.get("/erp/tools", dependencies=trusted)
-async def erp_tools(user: CurrentUser) -> list[dict]:
-    if "erp" not in user.mcp.configured:
-        return []
-    return await _erp_tools(user)
-
-
-@router.put("/erp/tools", status_code=204, dependencies=trusted)
-def erp_allow(
-    body: ErpTools, user: CurrentUser
-) -> None:
-    user.config.save_erp_tools(body.allowed)
 
 
 @router.delete("/erp", status_code=204, dependencies=trusted)

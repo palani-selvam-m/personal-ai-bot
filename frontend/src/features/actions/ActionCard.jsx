@@ -1,10 +1,9 @@
-import { useEffect, useState } from "react";
-import { apiGet, apiPost } from "../../shared/api/client.js";
 import Button from "../../shared/components/Button.jsx";
 import Loader from "../../shared/components/Loader.jsx";
+import { useDecisions } from "./useDecisions.js";
 import "./approval.css";
 
-const RESULTS = {
+export const RESULTS = {
   running: "Working on it",
   done: "Done",
   failed: "Not done",
@@ -38,56 +37,12 @@ export function ActionLine({ action, children }) {
 
 // Changes the assistant suggests. Nothing happens to a record until the button is pressed.
 // `items` are the suggestions, or for a reopened chat only their `ids`.
-export default function ActionCard({ items = [], ids, version, onChange, extra }) {
-  const [actions, setActions] = useState(items);
-  const [chosen, setChosen] = useState(null); // what the user ticked; until then, the suggestion
-  const [busy, setBusy] = useState(""); // "confirm" or "dismiss" while that is being done
-  const [loaded, setLoaded] = useState(items.length > 0);
-  const [error, setError] = useState("");
-  const all = ids ?? items.map((a) => a.id);
-  const query = all.map((id) => `ids=${id}`).join("&");
-
-  // Another card or tab may have decided some of them.
-  useEffect(() => {
-    let current = true;
-    apiGet(`/actions?${query}`)
-      .then((d) => {
-        if (!current) return;
-        setActions(d.items);
-        setLoaded(true);
-      })
-      .catch((e) => current && setError(e.message));
-    return () => {
-      current = false;
-    };
-  }, [query, version]);
-
-  const waiting = actions.filter((a) => a.status === "waiting");
-  // Only a new card starts with ticks. On a reopened one, the user may have unticked some before.
-  const isChosen = (a) => (chosen ? chosen.has(a.id) : !ids && !a.needs_attention);
-  const selected = waiting.filter(isChosen);
-
-  function toggle(action) {
-    const next = new Set(waiting.filter(isChosen).map((a) => a.id));
-    if (!next.delete(action.id)) next.add(action.id);
-    setChosen(next);
-  }
-
-  async function decide(path, list) {
-    setBusy(path);
-    setError("");
-    try {
-      const changed = await apiPost(`/actions/${path}`, { ids: list.map((a) => a.id) });
-      const byId = new Map(changed.map((a) => [a.id, a]));
-      setActions((now) => now.map((a) => byId.get(a.id) ?? a));
-      setChosen(new Set());
-    } catch (e) {
-      setError(`${e.message} Check the ERP before you try again.`);
-    } finally {
-      setBusy("");
-      onChange();
-    }
-  }
+export default function ActionCard({ items, ids, version, onChange, extra }) {
+  const { all: actions, waiting, selected, isChosen, toggle, decide, busy, loaded, error } = useDecisions({
+    path: "/actions", items, ids, version, onChange,
+    startsOn: (a) => !a.needs_attention,
+    advice: "Check the ERP before you try again.",
+  });
 
   return (
     <section className="approval" aria-label="Suggested changes">

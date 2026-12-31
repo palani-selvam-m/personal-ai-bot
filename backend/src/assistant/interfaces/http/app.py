@@ -16,11 +16,13 @@ from assistant.infrastructure.a2a.server import routes as a2a_routes
 from assistant.interfaces.http.middleware.access import Only, is_trusted
 from assistant.interfaces.http.pages import Pages
 from assistant.interfaces.http.routes import (
+    access,
     actions,
     activity,
     admin,
     ask,
     auth,
+    changes,
     connections,
     conversations,
     desktop,
@@ -83,6 +85,8 @@ def create_app(container: Container | None = None) -> FastAPI:
         memories,
         conversations,
         actions,
+        changes,
+        access,
         jobs,
         ask,
         requests,

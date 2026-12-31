@@ -14,6 +14,7 @@ from mcp import ClientSession
 
 from assistant.application import tracing
 from assistant.config import Settings
+from assistant.domain.policies.control import Kind, kind_of_use
 from assistant.infrastructure.observability.langchain import CALLS
 from assistant.infrastructure.security.connection_config import ConnectionConfig
 from assistant.infrastructure.security.token_store import TokenStore
@@ -61,8 +62,8 @@ def photo_address(erp_url: str, path: str) -> str:
 
 
 def is_read_only(tool: BaseTool) -> bool:
-    """What the server says about its tool. One that says nothing counts as changing data."""
-    return bool((tool.metadata or {}).get("readOnlyHint"))
+    """One about which neither our list nor the server says so counts as changing data."""
+    return kind_of_use(tool.name, tool.metadata) is Kind.READ
 
 
 def takes_object(schema: dict) -> bool:
@@ -169,14 +170,6 @@ class McpSources(ToolSource):
     @property
     def configured(self) -> list[str]:
         return list(server_configs(self._settings, self._config))
-
-    @property
-    def tools_open(self) -> bool:
-        return self._settings.tools_open
-
-    def allowed_erp_tools(self) -> set[str]:
-        """What the user ticked under Connections. It does not count while TOOLS_OPEN is on."""
-        return set(self._config.erp()["allowed"])
 
     def client(self, server: str) -> MultiServerMCPClient:
         configs = server_configs(self._settings, self._config)
@@ -309,24 +302,14 @@ class McpSources(ToolSource):
 
     @asynccontextmanager
     async def tools(self, server: str) -> AsyncIterator[list[BaseTool]]:
-        """The tools that only read. In the ERP, those of them that the user ticked, or all.
-
-        A tool that changes something is left out even if it is on the allow-list.
-        """
-        ticked = server == "erp" and not self._settings.tools_open
-        allowed = self.allowed_erp_tools() if ticked else None
-        async with self._open(
-            server, lambda t: is_read_only(t) and (allowed is None or t.name in allowed)
-        ) as tools:
+        """The tools that only read."""
+        async with self._open(server, is_read_only) as tools:
             yield tools
 
     @asynccontextmanager
     async def every_tool(self, server: str) -> AsyncIterator[list[BaseTool]]:
-        """Also those that send, change and delete, at once and without a card.
-
-        The developer chose this for the trial. Only for the user's own chat: never for a
-        colleague's question or a scheduled check, where the user is not there.
-        """
+        """Also those that send, change and delete. A model gets these only through the `Gate`,
+        and only in the user's own chat: never for a colleague's question or a scheduled check."""
         async with self._open(server, lambda t: True) as tools:
             yield tools
 

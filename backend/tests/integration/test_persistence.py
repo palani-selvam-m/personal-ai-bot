@@ -18,6 +18,7 @@ from assistant.application.ports.jobs import ChatMessage
 from assistant.application.ports.requests import Exchange
 from assistant.domain.entities.action import Action, Outcome
 from assistant.domain.entities.answer import Source
+from assistant.domain.entities.change import Change
 from assistant.domain.entities.conversation import SavedMessage
 from assistant.domain.entities.job import (
     Ask,
@@ -34,6 +35,7 @@ from assistant.domain.errors import DomainError
 from assistant.domain.policies.access import RequestType, Sharing
 from assistant.infrastructure.persistence import postgres as postgres_module
 from assistant.infrastructure.persistence.actions import PostgresActions
+from assistant.infrastructure.persistence.changes import PostgresChanges, PostgresRules
 from assistant.infrastructure.persistence.conversations import PostgresConversations
 from assistant.infrastructure.persistence.jobs import PostgresJobRegistry, PostgresJobs
 from assistant.infrastructure.persistence.memories import PostgresMemories
@@ -71,6 +73,10 @@ def chats_of(database, name):
     return PostgresConversations(database, ID[name], KEYS.of(ID[name]))
 
 
+def changes_of(database, name):
+    return PostgresChanges(database, ID[name], KEYS.of(ID[name]))
+
+
 def jobs_of(database, name):
     return PostgresJobs(database, ID[name], KEYS.of(ID[name]))
 
@@ -101,6 +107,8 @@ def with_database(test):
                 "016_notice.sql",
                 "017_team.sql",
                 "018_memory_without_vector.sql",
+                "019_control.sql",
+                "020_mail_rules.sql",
             ]
             assert await database.migrate() == []
             async with database.system_connection() as db:
@@ -669,5 +677,52 @@ def test_a_chat_keeps_the_title_its_user_gave_it():
         assert [c.title for c in await asha.all()] == ["Release review"]
         async with database.system_connection() as db:
             assert "Release" not in await db.fetchval("select title from conversations")
+
+    with_database(test)
+
+
+@needs_server
+def test_a_change_waits_for_its_owner_and_is_claimed_once():
+    async def test(database):
+        store, other = changes_of(database, "asha"), changes_of(database, "ravi")
+        args = {"conversationId": "19:x", "index": 1}
+        draft = Change("teams", "teams_send_message", args, "change", "Send", "Team", text="Hi")
+        kept, second = await store.add([draft, draft])
+        assert (kept.args, kept.text, kept.status) == (args, "Hi", "waiting")
+        chat = str(uuid.uuid4())
+        said = SavedMessage("assistant", "It waits.", changes=[kept.id])
+        await chats_of(database, "asha").append(chat, [said])
+        assert (await chats_of(database, "asha").messages(chat))[0].changes == [kept.id]
+        listed = {c.id: c.conversation_id for c in await store.recent()}
+        assert listed == {kept.id: chat, second.id: ""}
+
+        assert await other.get([kept.id]) == [] and await other.claim([kept.id]) == []
+        await other.reword(kept.id, "Not mine")
+        await store.reword(kept.id, "Hello")
+        (running,) = await store.claim([kept.id])
+        assert (running.text, running.status) == ("Hello", "running")
+        assert await store.claim([kept.id]) == []
+        await store.reword(kept.id, "Too late")
+        await store.finish(kept.id, Outcome("done", "Sent."))
+        (done,) = await store.get([kept.id])
+        assert (done.text, done.status, done.result) == ("Hello", "done", "Sent.")
+
+        async with database.system_connection() as db:
+            await db.execute("update changes set created_at = now() - interval '25 hours'")
+        assert await store.claim([second.id]) == []
+        assert (await store.get([second.id]))[0].status == "expired"
+        async with database.system_connection() as db:
+            await db.execute("update changes set created_at = now() - interval '31 days'")
+        assert await store.recent() == []
+
+        rules = PostgresRules(database, ID["asha"])
+        await rules.choose("gmail", {"change": "ask", "final": "ask"})
+        await rules.choose("gmail", {"change": "off", "final": "off"})
+        chosen = {("gmail", "change"): "off", ("gmail", "final"): "off"}
+        assert await rules.chosen() == chosen
+        assert await PostgresRules(database, ID["ravi"]).chosen() == {}
+        with pytest.raises(DomainError):
+            await rules.choose("gmail", {"change": "allow", "final": "always"})
+        assert await rules.chosen() == chosen  # all or none
 
     with_database(test)

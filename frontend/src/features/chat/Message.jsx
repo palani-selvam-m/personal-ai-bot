@@ -24,16 +24,15 @@ import Mentioned from "./Mentioned.jsx";
 
 const LOGOS = { gmail: GmailLogo, outlook: OutlookLogo, erp: ErpLogo, teams: TeamsLogo, autobot: RobotFace };
 
-// "teams_get_messages" reads as the Teams logo and "get messages".
-function ToolChip({ name }) {
-  const source = /^(gmail|outlook|teams|autobot)_/.exec(name)?.[1] || "erp";
+const SOURCES = { gmail: "Gmail", outlook: "Outlook", erp: "ERP", teams: "Teams", autobot: "Autobot" };
+
+// Where the assistant looked. How it did so (its tools) is of no use to people.
+const sourcesOf = (tools) =>
+  [...new Set(tools.map((name) => /^(gmail|outlook|teams|autobot)_/.exec(name)?.[1] || "erp"))];
+
+function SourceChip({ source }) {
   const Logo = LOGOS[source];
-  return (
-    <span className="chip" title={name}>
-      <Logo />
-      {name.replace(/^(gmail|outlook|teams|autobot)_/, "").replaceAll("_", " ")}
-    </span>
-  );
+  return <span className="chip"><Logo /> {SOURCES[source]}</span>;
 }
 
 // Answers are built from other people's text, so never load remote images from
@@ -161,10 +160,8 @@ export default function Message({ message: m, names = [], busy, onEdit, onAgain,
         <Sources sources={records} />
         {m.tools?.length > 0 && (
           <div className="chips">
-            <span>Checked</span>
-            {m.tools.map((t) => (
-              <ToolChip key={t} name={t} />
-            ))}
+            <span>Used</span>
+            {sourcesOf(m.tools).map((source) => <SourceChip key={source} source={source} />)}
           </div>
         )}
         {m.warnings?.map((w) => (

@@ -8,7 +8,6 @@ export const NAMES = {
   attendance_status: "Attendance status",
   question: "A question",
 };
-export const CHOICES = { ask: "Ask me each time", allow: "Always share", off: "Never share" };
 export const OUTCOMES = {
   allowed: "answered automatically",
   needs_owner: "needs your answer",

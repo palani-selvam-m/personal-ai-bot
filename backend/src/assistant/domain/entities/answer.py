@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 
 from assistant.domain.entities.action import Action
+from assistant.domain.entities.change import Change
 from assistant.domain.entities.job import Job
 from assistant.domain.entities.memory import MemoryChange
 
@@ -36,6 +37,7 @@ class Answer:
     jobs: list[Job] = field(default_factory=list)  # prepared, for the user to start
     sources: list[Source] = field(default_factory=list)  # records fetched for it
     failed: list[str] = field(default_factory=list)  # sources that could not be read
+    changes: list[Change] = field(default_factory=list)  # wait for the user's click
 
 
 # What happens on the way to an Answer. The Answer comes last and holds the full text.

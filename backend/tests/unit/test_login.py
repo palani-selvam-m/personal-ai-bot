@@ -24,7 +24,6 @@ SIGNED_OUT = {
     "may_see_activity": False,
     "role": "",
     "company": "",
-    "tools_open": False,
     "desktop_app": False,
 }
 ONBOARDING_OFF = {**SIGNED_OUT, "enabled": False, "step": "ready"}
@@ -90,7 +89,7 @@ def test_connecting_gmail_records_the_account_chosen_at_google(tmp_path, monkeyp
     monkeypatch.setattr(flow, "fetch_token", lambda **_: {"scope": scope})
     monkeypatch.setattr(type(flow), "credentials", None)
     monkeypatch.setattr(gmail, "_address", lambda _: "Personal@example.com")
-    monkeypatch.setattr(gmail, "_save", lambda _: None)
+    monkeypatch.setattr(gmail, "_save", lambda *_: None)
 
     gmail.finish(state, "code")
 
@@ -108,19 +107,6 @@ def test_users_do_not_share_tokens(tmp_path):
 def test_users_do_not_share_the_fixed_erp_token(tmp_path):
     container, _ = make(tmp_path, erp_mcp_url="https://erp.example/mcp", erp_mcp_token="shared")
     assert container.workspace(container.vault.join("a@example.com")).config.erp()["token"] == ""
-
-
-def test_tools_can_be_chosen_for_a_server_from_env(tmp_path):
-    container, client = make(tmp_path, erp_mcp_url="https://erp.example/mcp")
-    sign_in(container, client, "a@example.com")
-    body = {"allowed": ["get_tasks"]}
-    assert client.put("/api/connections/erp/tools", json=body).status_code == 204
-    chosen = [
-        container.workspace(container.vault.join(e)).config.erp()["allowed"]
-        for e in ("a@example.com", "b@example.com")
-    ]
-    assert chosen == [["get_tasks"], []]  # a choice of their own
-    assert container.config.erp()["allowed"] == []
 
 
 @pytest.mark.parametrize(

@@ -75,6 +75,11 @@ class Kept:
         return self.rows_of_chat
 
 
+class Rules:
+    async def chosen(self):
+        return {("teams", "final"): "off"}
+
+
 class Traces:
     configured = True
 
@@ -94,12 +99,12 @@ class Office:
     def __init__(self, who=KUMARESAN):
         self.org, self.requests = Chart(), Store()
         self.chats, self.actions, self.jobs, self.memories = Kept(), Kept(), Kept(), Kept()
-        self.traces = Traces()
+        self.traces, self.rules, self.changes = Traces(), Rules(), Kept()
         self.data = OwnData(
             Identity(ID[who]), ZoneInfo("Asia/Kolkata"), org=self.org, requests=self.requests,
             conversations=self.chats, actions=self.actions, jobs=self.jobs,
             memories=self.memories, connections=lambda: {"Gmail": "connected as k@x.com"},
-            traces=self.traces,
+            traces=self.traces, rules=self.rules, changes=self.changes,
         )  # fmt: skip
         self.mcp = OwnMcp(self.data)
 
@@ -229,6 +234,8 @@ def test_memory_and_setup(office):
     text = office.read("my_setup")
     assert "Gmail: connected as k@x.com" in text
     assert "ERP: always" in text and "mail: never" in text and "Teams: only after" in text
+    assert "Teams, important steps such as deleting, deciding and sending mail: never" in text
+    assert "ERP, everyday changes: at once" in text  # never chosen, so as it starts
 
 
 def test_everyones_connections_are_there_without_their_addresses(office):

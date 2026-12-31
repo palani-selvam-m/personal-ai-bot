@@ -14,7 +14,9 @@ from assistant.application.ports.actions import ActionStorePort
 from assistant.application.ports.changes import ChangeStorePort, RulesPort
 from assistant.application.ports.conversations import ConversationPort
 from assistant.application.ports.jobs import JobStorePort
+from assistant.application.ports.live import SILENT, LivePort
 from assistant.application.ports.memory import MemoryPort
+from assistant.application.ports.runs import RunStorePort
 from assistant.application.use_cases.ask_agent import AskAgent
 from assistant.application.use_cases.ask_people import AskPeople
 from assistant.application.use_cases.confirm_identity import ConfirmIdentity
@@ -23,6 +25,7 @@ from assistant.application.use_cases.decide_changes import DecideChanges
 from assistant.application.use_cases.find_people import FindPeople
 from assistant.application.use_cases.manage_jobs import ManageJobs
 from assistant.application.use_cases.orchestrator import Orchestrator, request_id_of
+from assistant.application.use_cases.run_answers import RunAnswers
 from assistant.application.use_cases.run_chain import RunChain
 from assistant.application.use_cases.run_jobs import RunEveryonesJobs, RunJobs
 from assistant.config import Settings
@@ -35,6 +38,7 @@ from assistant.infrastructure.agent.answer_for_others import Bots
 from assistant.infrastructure.agent.graph import LangGraphAgent
 from assistant.infrastructure.agent.news import TellNews
 from assistant.infrastructure.agent.summarise import SummariseReplies
+from assistant.infrastructure.live.hub import LiveHub
 from assistant.infrastructure.models.chat import embed
 from assistant.infrastructure.models.jev import JevRouter
 from assistant.infrastructure.observability.langfuse import Langfuse
@@ -44,6 +48,7 @@ from assistant.infrastructure.org.profiles import Profiles
 from assistant.infrastructure.org.still_employed import StillEmployed
 from assistant.infrastructure.persistence.actions import PostgresActions
 from assistant.infrastructure.persistence.changes import PostgresChanges, PostgresRules
+from assistant.infrastructure.persistence.cleanup import Cleanup
 from assistant.infrastructure.persistence.conversations import PostgresConversations
 from assistant.infrastructure.persistence.feedback import FeedbackLog
 from assistant.infrastructure.persistence.jobs import PostgresJobRegistry, PostgresJobs
@@ -52,6 +57,7 @@ from assistant.infrastructure.persistence.memories import PostgresMemories
 from assistant.infrastructure.persistence.org_chart import PostgresOrgChart
 from assistant.infrastructure.persistence.postgres import Postgres
 from assistant.infrastructure.persistence.requests import PostgresRequests
+from assistant.infrastructure.persistence.runs import PostgresRuns
 from assistant.infrastructure.persistence.traces import PostgresTraces
 from assistant.infrastructure.persistence.vault import APP, Vault, VaultTokenStore
 from assistant.infrastructure.scheduler.runtime import Scheduler
@@ -84,6 +90,7 @@ class Assistant:
     rules: RulesPort  # what this user lets their bot change
     changes: ChangeStorePort  # what waits for their click because of that
     jobs: JobStorePort
+    runs: RunStorePort  # questions being answered at the moment
     ask_agent: AskAgent
     decide_actions: DecideActions
     decide_changes: DecideChanges
@@ -139,6 +146,9 @@ class Container(Assistant):
     trace_writer: TraceWriter
     langfuse: Langfuse
     tracer: tracing.Tracer
+    live: LiveHub  # everyone's open pages
+    run_answers: RunAnswers
+    cleanup: Cleanup
     _workspaces: dict[str, Workspace] = field(default_factory=dict)
     _building: Lock = field(default_factory=Lock)
 
@@ -241,12 +251,15 @@ class Container(Assistant):
             partial(self.role_of, user.id),
             self.tracer,
             own_data if self.postgres.configured else None,
+            self.live,
         )
         return Workspace(
             identity=user,
             gmail=gmail,
             mcp=mcp,
-            teams=TeamsAuth(mcp, self.tracer.of(user.id)),
+            teams=TeamsAuth(
+                mcp, self.tracer.of(user.id), partial(self.live.changed, user.id, "connections")
+            ),
             erp_oauth=erp_oauth,
             config=config,
             outlook=outlook,
@@ -333,15 +346,16 @@ def build_assistant(
     role: Callable[[], Awaitable[str]] | None = None,
     tracer: tracing.Tracer | None = None,
     own_data: Callable[..., OwnData] | None = None,  # it still needs the stores made here
+    live: LivePort = SILENT,
 ) -> Assistant:
     tracer = (tracer or tracing.Tracer()).of(user_id)
     cipher = keys.of(user_id)
-    memories = PostgresMemories(postgres, user_id, partial(embed, settings), cipher)
-    conversations = PostgresConversations(postgres, user_id, cipher)
-    actions = PostgresActions(postgres, user_id)
+    memories = PostgresMemories(postgres, user_id, partial(embed, settings), cipher, live)
+    conversations = PostgresConversations(postgres, user_id, cipher, live)
+    actions = PostgresActions(postgres, user_id, live)
     rules = PostgresRules(postgres, user_id)
-    changes = PostgresChanges(postgres, user_id, cipher)
-    jobs = PostgresJobs(postgres, user_id, cipher)
+    changes = PostgresChanges(postgres, user_id, cipher, live)
+    jobs = PostgresJobs(postgres, user_id, cipher, live)
     zone = ZoneInfo(settings.timezone)
     own = own_data and OwnMcp(
         own_data(
@@ -361,6 +375,7 @@ def build_assistant(
         rules=rules,
         changes=changes,
         jobs=jobs,
+        runs=PostgresRuns(postgres, user_id, cipher),
         ask_agent=ask_agent,
         decide_actions=DecideActions(actions, ErpActionRunner(mcp), tracer),
         decide_changes=DecideChanges(changes, ChangeRunner(mcp, gmail), tracer),
@@ -404,7 +419,8 @@ def build_container(settings: Settings | None = None) -> Container:
     microsoft = MicrosoftClient(settings)
     postgres = Postgres(settings.database_url)
     keys = KnowledgeKeys(store)
-    request_store = PostgresRequests(postgres, keys)
+    live = LiveHub()
+    request_store = PostgresRequests(postgres, keys, live)
     org = PostgresOrgChart(postgres)
     passes = Passes(store)
     bots = Bots(settings, jev, lambda user_id: container.workspace(user_id))
@@ -419,7 +435,8 @@ def build_container(settings: Settings | None = None) -> Container:
     trace_writer = TraceWriter(traces, langfuse)
     tracer = tracing.Tracer(trace_writer)
     assistant = build_assistant(
-        settings, postgres, scheduler, jev, keys, SINGLE_USER.id, gmail, mcp, tracer=tracer
+        settings, postgres, scheduler, jev, keys, SINGLE_USER.id, gmail, mcp, tracer=tracer,
+        live=live,
     )
     chain = RunChain(
         org,
@@ -448,7 +465,9 @@ def build_container(settings: Settings | None = None) -> Container:
         gmail=gmail,
         erp_oauth=erp_oauth,
         mcp=mcp,
-        teams=TeamsAuth(mcp, tracer.of(SINGLE_USER.id)),
+        teams=TeamsAuth(
+            mcp, tracer.of(SINGLE_USER.id), partial(live.changed, SINGLE_USER.id, "connections")
+        ),
         request_store=request_store,
         feedback=FeedbackLog(settings.data_dir),
         org=org,
@@ -469,6 +488,9 @@ def build_container(settings: Settings | None = None) -> Container:
         trace_writer=trace_writer,
         langfuse=langfuse,
         tracer=tracer,
+        live=live,
+        run_answers=RunAnswers(live),
+        cleanup=Cleanup(postgres, settings.cleanup_enabled),
         **vars(assistant),
     )
     return container

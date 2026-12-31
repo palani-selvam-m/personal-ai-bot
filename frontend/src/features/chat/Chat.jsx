@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import { flushSync } from "react-dom";
 import remarkGfm from "remark-gfm";
-import { apiGet, apiPost, apiStream } from "../../shared/api/client.js";
+import { apiGet, apiPost } from "../../shared/api/client.js";
 import {
   ChartIcon,
   ChatIcon,
@@ -29,6 +29,7 @@ import { fitting, mentionsIn, pieces, typedMention } from "./mentions.js";
 import { RobotOffer } from "../desktop/GetRobot.jsx";
 import Learned from "../memory/Learned.jsx";
 import Message, { MARKDOWN } from "./Message.jsx";
+import { isActive, startRun, stopRun, useRun } from "./runs.js";
 import "./chat.css";
 
 const LONGEST = 4000; // letters in a question
@@ -110,6 +111,33 @@ function Working({ steps }) {
   );
 }
 
+// How a run that has ended looks in the chat.
+function replyOf({ status, answer, text, problem }) {
+  if (status === "stopped") return { role: "assistant", content: text, stopped: true };
+  if (status !== "done") {
+    const content = status === "interrupted" ? "The app was restarted before this was answered." : problem;
+    return { role: "assistant", content, failed: true };
+  }
+  return {
+    role: "assistant",
+    content: answer.text,
+    tools: answer.tools_used,
+    warnings: answer.warnings,
+    learned: answer.learned,
+    playbook: answer.playbook,
+    suggested: answer.actions,
+    held: answer.changes,
+    prepared: answer.jobs,
+    sources: answer.sources,
+  };
+}
+
+// Whether a chat that was read from the server has this question and its answer already.
+const holds = (messages, run) =>
+  run.status === "done" &&
+  messages.some((m, i) => m.role === "user" && m.content === run.question &&
+    messages[i + 1]?.content === run.answer.text);
+
 export default function Chat({
   chat,
   onAnswer,
@@ -118,7 +146,6 @@ export default function Chat({
   onAction,
   jobs,
   busyRef,
-  onBusy,
   onRobot,
   shown,
   userName,
@@ -129,11 +156,13 @@ export default function Chat({
 }) {
   const [messages, setMessages] = useState(chat.messages);
   const [question, setQuestion] = useState("");
-  const [live, setLive] = useState(null); // the answer being made: { steps, text }
+  const run = useRun(chat.id); // the latest answer here. It is made on the server, page or no page
+  const live = isActive(run) ? run : null;
   const busy = live !== null;
+  const asked = useRef(""); // the run whose question is among the messages
+  const taken = useRef(""); // the run whose reply is as well
   // Showing the chat afresh would lose an answer being made or a question being typed.
   busyRef.current = busy || question.trim() !== "";
-  const running = useRef(null);
   const scroller = useRef(null);
   const atEnd = useRef(true);
   const end = useRef(null);
@@ -154,8 +183,25 @@ export default function Chat({
   // The floating robot shows what happens here. In a browser there is none.
   useEffect(() => desktop?.report({ listening: speaking }), [speaking]);
 
-  useEffect(() => () => running.current?.abort(), []);
-  useEffect(() => onBusy(busy), [busy, onBusy]);
+  // Shows what became of the run: one asked here, or found under way when the chat was opened.
+  useEffect(() => {
+    if (!run || taken.current === run.id) return;
+    const known = asked.current === run.id;
+    asked.current = run.id;
+    if (isActive(run)) {
+      if (!known) setMessages((all) => [...all, { role: "user", content: run.question }]);
+      return;
+    }
+    taken.current = run.id;
+    if (!known && holds(messages, run)) return;
+    const question = known ? [] : [{ role: "user", content: run.question }];
+    setMessages((all) => [...all, ...question, replyOf(run)]);
+    if (run.status !== "done") return;
+    onAnswer();
+    if (run.answer.learned.length) onMemory();
+    if (run.answer.actions.length || run.answer.changes.length) onAction();
+    if (run.answer.jobs.length) jobs.refresh();
+  }, [run]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Read again on each return to the page: someone may have joined or moved on the team chart.
   useEffect(() => {
@@ -197,7 +243,7 @@ export default function Chat({
   }
 
   // `before` is the chat to continue from: all of it, or without a failed turn being retried.
-  async function send(text, before = messages) {
+  function send(text, before = messages) {
     text = text.trim();
     if (!text || busy) return;
     speech.cancel();
@@ -215,52 +261,9 @@ export default function Chat({
     setMessages([...before, { role: "user", content: text }]);
     setQuestion("");
     setMention(null);
-    setLive({ steps: [], text: "" });
     atEnd.current = true;
-    const run = new AbortController();
-    running.current = run;
-    let written = "";
-    function onEvent(event) {
-      if (event.type === "progress") {
-        setLive((now) => ({ ...now, steps: [...now.steps, event.text] }));
-        return;
-      }
-      if (event.type === "delta") written += event.text;
-      if (event.type === "reset") written = "";
-      setLive((now) => ({ ...now, text: written }));
-    }
-    try {
-      const body = { question: text, history, conversation_id: chat.id, mentions: mentionsIn(text, people, picked.current) };
-      const answer = await apiStream("/ask/stream", body, onEvent, run.signal);
-      setMessages((all) => [
-        ...all,
-        {
-          role: "assistant",
-          content: answer.text,
-          tools: answer.tools_used,
-          warnings: answer.warnings,
-          learned: answer.learned,
-          playbook: answer.playbook,
-          suggested: answer.actions,
-          held: answer.changes,
-          prepared: answer.jobs,
-          sources: answer.sources,
-        },
-      ]);
-      onAnswer();
-      desktop?.report({ mood: "done" });
-      if (answer.learned.length) onMemory();
-      if (answer.actions.length || answer.changes.length) onAction();
-      if (answer.jobs.length) jobs.refresh();
-    } catch (e) {
-      if (!run.signal.aborted) desktop?.report({ mood: "failed" });
-      const last = run.signal.aborted
-        ? { content: written, stopped: true }
-        : { content: e.message, failed: true };
-      setMessages((all) => [...all, { role: "assistant", ...last }]);
-    } finally {
-      setLive(null);
-    }
+    const mentions = mentionsIn(text, people, picked.current);
+    asked.current = startRun({ question: text, history, conversation_id: chat.id, mentions });
   }
 
   // Asks the question above this reply once more. A failed or stopped turn was never saved, so it
@@ -498,7 +501,7 @@ export default function Chat({
           )}
           {/* Separate keys, so a click on Stop can never submit the form. */}
           {busy ? (
-            <button key="stop" type="button" className="send" onClick={() => running.current?.abort()}
+            <button key="stop" type="button" className="send" onClick={() => stopRun(live.id)}
               aria-label="Stop" title="Stop">
               <StopIcon />
             </button>

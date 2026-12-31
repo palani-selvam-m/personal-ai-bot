@@ -26,12 +26,15 @@ from assistant.interfaces.http.routes import (
     connections,
     conversations,
     desktop,
+    events,
     health,
     jobs,
     memories,
     requests,
+    runs,
     temporal,
 )
+from assistant.interfaces.http.stopping import when_told_to_stop
 
 
 def create_app(container: Container | None = None) -> FastAPI:
@@ -43,9 +46,13 @@ def create_app(container: Container | None = None) -> FastAPI:
         container.trace_writer.open()
         logging.getLogger("assistant").addFilter(trace_number)
         container.scheduler.open()
+        container.cleanup.open()
         if container.settings.onboarding_enabled:
             await container.orchestrator.resume()
-        yield
+        with when_told_to_stop(container.live.close):
+            yield
+        await container.run_answers.close()
+        await container.cleanup.close()
         await container.scheduler.close()
         await container.chain.close()
         await container.orchestrator.close()
@@ -89,6 +96,8 @@ def create_app(container: Container | None = None) -> FastAPI:
         access,
         jobs,
         ask,
+        runs,
+        events,
         requests,
         admin,
         activity,

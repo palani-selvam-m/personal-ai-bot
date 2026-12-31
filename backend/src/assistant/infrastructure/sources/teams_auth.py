@@ -3,6 +3,7 @@
 import asyncio
 import json
 import time
+from collections.abc import Callable
 
 from assistant.application.tracing import Tracer
 from assistant.domain.errors import DomainError
@@ -22,11 +23,26 @@ async def _call(session, name: str) -> dict:
 
 
 class TeamsAuth:
-    def __init__(self, mcp: McpSources, tracer: Tracer | None = None) -> None:
+    def __init__(
+        self,
+        mcp: McpSources,
+        tracer: Tracer | None = None,
+        changed: Callable[[], None] = lambda: None,  # tells the user's open pages
+    ) -> None:
+        self._changed = changed
         self._mcp = mcp
         self._tracer = tracer or Tracer()
         self._task: asyncio.Task | None = None
-        self.login = {"state": "idle", "url": "", "code": "", "detail": ""}
+        self._login = {"state": "idle", "url": "", "code": "", "detail": ""}
+
+    @property
+    def login(self) -> dict:
+        return self._login
+
+    @login.setter
+    def login(self, login: dict) -> None:
+        self._login = login
+        self._changed()
 
     async def status(self) -> dict:
         async with self._mcp.session("teams") as session:

@@ -2,6 +2,7 @@ from dataclasses import replace
 from datetime import timedelta
 from uuid import UUID
 
+from assistant.application.ports.live import SILENT, LivePort
 from assistant.domain.entities.action import Action, Outcome
 from assistant.domain.policies.actions import VALID_FOR
 from assistant.infrastructure.persistence.postgres import Postgres
@@ -26,9 +27,10 @@ COLUMNS = ", ".join(("id", *WRITTEN, "status", "result", "created_at", "decided_
 class PostgresActions:
     """Every statement filters by user, and the database checks that again."""
 
-    def __init__(self, database: Postgres, user_id: str) -> None:
+    def __init__(self, database: Postgres, user_id: str, live: LivePort = SILENT) -> None:
         self._database = database
         self._user_id = user_id
+        self._live = live
 
     @property
     def configured(self) -> bool:
@@ -46,7 +48,7 @@ class PostgresActions:
                 [a.doctype for a in actions],
                 [a.record for a in actions],
             )
-            return [
+            added = [
                 _action(
                     await db.fetchrow(
                         f"insert into actions (user_id, {', '.join(WRITTEN)}) "
@@ -57,6 +59,8 @@ class PostgresActions:
                 )
                 for action in actions
             ]
+        self._live.changed(self._user_id, "actions")
+        return added
 
     async def recent(self) -> list[Action]:
         async with self._database.connection(self._user_id) as db:
@@ -100,6 +104,7 @@ class PostgresActions:
                 self._user_id,
                 [UUID(i) for i in ids],
             )
+        self._live.changed(self._user_id, "actions")
         return [_action(row) for row in sorted(rows, key=lambda row: row["position"])]
 
     async def finish(self, action_id: str, outcome: Outcome) -> None:
@@ -112,6 +117,7 @@ class PostgresActions:
                 outcome.status,
                 outcome.result,
             )
+        self._live.changed(self._user_id, "actions")
 
     async def dismiss(self, ids: list[str]) -> None:
         async with self._database.connection(self._user_id) as db:
@@ -121,6 +127,7 @@ class PostgresActions:
                 self._user_id,
                 [UUID(i) for i in ids],
             )
+        self._live.changed(self._user_id, "actions")
 
     async def _tidy(self, db) -> None:
         await db.execute(

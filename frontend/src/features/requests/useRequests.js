@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiGet } from "../../shared/api/client.js";
+import { useLive } from "../../shared/api/live.js";
 
 const SOON = 24 * 60 * 60 * 1000; // one reminder, this long before a question closes
 const REMINDED = "reminded-questions";
@@ -28,7 +29,7 @@ function remind(pending) {
   } catch { /* the same */ }
 }
 
-// Questions from other people arrive while the page is open, so this looks from time to time.
+// Questions from other people, and what their assistant makes of them, arrive while the page is open.
 export function useRequests(enabled) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -52,13 +53,7 @@ export function useRequests(enabled) {
   useEffect(() => {
     refresh();
   }, [refresh]);
-
-  // Someone who has just told their assistant something is waiting for its reply.
-  const working = data?.pending.some((r) => r.status === "drafting" && r.talk?.length) ?? false;
-  useEffect(() => {
-    const timer = setInterval(refresh, working ? 3000 : 15000);
-    return () => clearInterval(timer);
-  }, [refresh, working]);
+  useLive("requests", refresh);
 
   return { data, error, loaded: !enabled || data !== null || error !== "", refresh };
 }

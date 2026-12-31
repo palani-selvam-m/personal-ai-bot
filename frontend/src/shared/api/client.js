@@ -2,7 +2,8 @@ async function open(path, options) {
   const response = await fetch(`/api${path}`, options);
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new Error(body.detail || `Request failed: ${response.status}`);
+    const error = new Error(body.detail || `Request failed: ${response.status}`);
+    throw Object.assign(error, { status: response.status });
   }
   return response;
 }

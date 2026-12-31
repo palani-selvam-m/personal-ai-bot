@@ -11,7 +11,7 @@ It can also change things in Teams, the ERP and Gmail. When it asks first is set
    cd backend
    python -m venv .venv
    .venv\Scripts\python -m pip install -e ".[dev]"
-   .venv\Scripts\python -m uvicorn assistant.interfaces.http.app:app --reload
+   .venv\Scripts\python -m uvicorn assistant.interfaces.http.app:app --reload --timeout-graceful-shutdown 5
    ```
 3. Frontend, in a second terminal:
    ```
@@ -194,6 +194,16 @@ person's ID in `app_users`. They are encrypted on this computer before they are 
   while it runs, and removed after. With sign-in off, Teams keeps its file as described above.
 - If the database cannot be reached, connections cannot be used either.
 
+## Live updates
+
+Open pages keep one connection to the app, on which it tells them what is new, so results and questions
+appear at once. An answer is made by the app itself: you can refresh, close the page or open another chat,
+and it goes on. Only Stop ends it, or a restart of the app, after which you can ask again with Retry. What Teams, the
+ERP and mail have to say is still looked up at intervals, so that is as new as the last look.
+
+Without HTTPS a browser allows only six connections to one address, so on `localhost` keep to about five
+open tabs.
+
 ## Memory and saved chats (optional)
 
 1. Create a project on [supabase.com](https://supabase.com). Saved chats contain details from your
@@ -211,9 +221,27 @@ Then teach the assistant in the chat: "Pending Review doesn't count as overdue",
 procedure step by step. It shows what it saved, with Undo and Edit. On **Memory & Rules** you can
 add, change or forget each item, or switch it off for a while. The pencil next to a chat
 gives it a title of your own. Chats are deleted 30 days after
-their last message, the next time the app is used. Teaching, the Memory & Rules page and saved chats work
+their last message. Teaching, the Memory & Rules page and saved chats work
 only on the computer running the app. Free Supabase projects pause after about a week without use.
 The app cannot use your connections then, until you resume the project.
+
+## How long data is kept
+
+| What | How long |
+|---|---|
+| Chats | 30 days after the last message |
+| Changes prepared for your click | 30 days |
+| Follow-ups, with their Teams messages | 30 days after they end, or as long as their chat if that is longer |
+| Questions between people, and the answers | 30 days |
+| ERP approvals, and who asked about whom | 1 year |
+
+Memories and the team chart stay until someone changes them. The app looks once a day, for everyone, but
+it deletes only with `CLEANUP_ENABLED=true` in `.env`; until then its log says how much is too old (chats and
+prepared changes of people who use the app go anyway). To look yourself, from `backend/`:
+```
+.venv\Scripts\python -m assistant.interfaces.cli.cleanup
+```
+It shows only numbers. With `--delete` it deletes, which cannot be undone.
 
 ## Approve and reject in the ERP
 
@@ -228,7 +256,7 @@ as you and with your ERP permissions. It cannot be undone here.
   requests in Draft. At most 20 at a time.
 - A suggestion lapses after 24 hours, or when the record is edited after it was checked.
 - The **Action Center** lists what is waiting and, under Decided changes, what was decided. This log
-  is kept.
+  is kept for a year.
 - Only on the computer running the app, never through ngrok.
 
 ## Follow-ups: work that takes days
@@ -324,10 +352,13 @@ first that your company allows this data to be reached from the internet.
    cd frontend
    npm run build
    cd ..\backend
-   .venv\Scripts\python -m uvicorn assistant.interfaces.http.app:app --port 8000
+   .venv\Scripts\python -m uvicorn assistant.interfaces.http.app:app --port 8000 --timeout-graceful-shutdown 5
    ```
 
-- After changing the pages, run `npm run build` again.
+- After an update, stop the app, run `migrate`, run `npm run build`, and start the app again. Building replaces the
+  pages people get at once, so do not build new pages while an older app is running.
+- `--timeout-graceful-shutdown 5` keeps the app from waiting for slow connections when it stops.
+- Run one server process only (no `--workers`): what is new is passed to open pages in its memory.
 - Sign in at the public address, also on this computer.
 - Everything asks for a sign-in there, requests from other websites are refused, and technical errors are
   only in the log. For one more lock, put Cloudflare Access in front for the emails of your team.

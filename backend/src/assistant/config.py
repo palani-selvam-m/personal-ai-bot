@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     # Without it: the key in data/secret.key.
     encryption_key: str = ""
 
+    # Deletes what is older than it is kept, once a day. Off: the log only says how much that is.
+    cleanup_enabled: bool = False
+
     # Langfuse, for charts of the AI calls: only names, times, tokens and cost are sent. Optional.
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""

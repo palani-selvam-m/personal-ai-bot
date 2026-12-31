@@ -84,17 +84,20 @@ def spoken(error: Exception, request: Request) -> str:
     return f"{type(error).__name__}: {error}"
 
 
-def as_line(event: AnswerEvent) -> str:
+def event_dict(event: AnswerEvent) -> dict:
     match event:
         case Progress(text):
-            data = {"type": "progress", "text": text}
+            return {"type": "progress", "text": text}
         case TextDelta(text):
-            data = {"type": "delta", "text": text}
+            return {"type": "delta", "text": text}
         case TextReset():
-            data = {"type": "reset"}
+            return {"type": "reset"}
         case Answer():
-            data = {"type": "done", **as_dict(event)}
-    return json.dumps(jsonable_encoder(data)) + "\n"
+            return {"type": "done", **as_dict(event)}
+
+
+def as_line(event: AnswerEvent) -> str:
+    return json.dumps(jsonable_encoder(event_dict(event))) + "\n"
 
 
 async def with_pings(events: AsyncIterator[AnswerEvent]) -> AsyncIterator[AnswerEvent | None]:
@@ -124,7 +127,9 @@ async def ask(body: AskRequest, request: Request, user: CurrentUser) -> dict:
 
 @router.post("/ask/stream")
 async def ask_stream(body: AskRequest, request: Request, user: CurrentUser) -> StreamingResponse:
-    """The answer as it is made, one JSON object per line. Disconnecting stops the work."""
+    """The answer as it is made, one JSON object per line. Disconnecting stops the work.
+
+    Only for visitors who may not listen to /events; everyone else uses /runs."""
     ask_agent = user.ask_agent
 
     async def lines() -> AsyncIterator[str]:

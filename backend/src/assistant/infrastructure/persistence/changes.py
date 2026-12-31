@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import timedelta
 from uuid import UUID
 
+from assistant.application.ports.live import SILENT, LivePort
 from assistant.domain.entities.action import Outcome
 from assistant.domain.entities.change import Change
 from assistant.domain.policies.actions import VALID_FOR
@@ -50,10 +51,13 @@ class PostgresChanges:
     """Every statement filters by user, the database checks that again, and the texts are
     encrypted with a key of this user alone."""
 
-    def __init__(self, database: Postgres, user_id: str, cipher: Cipher) -> None:
+    def __init__(
+        self, database: Postgres, user_id: str, cipher: Cipher, live: LivePort = SILENT
+    ) -> None:
         self._database = database
         self._user_id = user_id
         self._cipher = cipher
+        self._live = live
 
     @property
     def configured(self) -> bool:
@@ -61,7 +65,7 @@ class PostgresChanges:
 
     async def add(self, changes: list[Change]) -> list[Change]:
         async with self._database.connection(self._user_id) as db:
-            return [
+            added = [
                 self._change(
                     await db.fetchrow(
                         "insert into changes (user_id, connector, tool, kind, content, text, "
@@ -77,6 +81,8 @@ class PostgresChanges:
                 )
                 for c in changes
             ]
+        self._live.changed(self._user_id, "actions")
+        return added
 
     async def recent(self) -> list[Change]:
         async with self._database.connection(self._user_id) as db:
@@ -119,6 +125,7 @@ class PostgresChanges:
                 UUID(change_id),
                 self._cipher.seal(text),
             )
+        self._live.changed(self._user_id, "actions")
 
     async def claim(self, ids: list[str]) -> list[Change]:
         async with self._database.connection(self._user_id) as db:
@@ -130,6 +137,7 @@ class PostgresChanges:
                 self._user_id,
                 [UUID(i) for i in ids],
             )
+        self._live.changed(self._user_id, "actions")
         return [self._change(row) for row in sorted(rows, key=lambda row: row["position"])]
 
     async def finish(self, change_id: str, outcome: Outcome) -> None:
@@ -142,6 +150,7 @@ class PostgresChanges:
                 outcome.status,
                 self._cipher.seal(outcome.result),
             )
+        self._live.changed(self._user_id, "actions")
 
     async def dismiss(self, ids: list[str]) -> None:
         async with self._database.connection(self._user_id) as db:
@@ -151,6 +160,7 @@ class PostgresChanges:
                 self._user_id,
                 [UUID(i) for i in ids],
             )
+        self._live.changed(self._user_id, "actions")
 
     async def _tidy(self, db) -> None:
         await db.execute(

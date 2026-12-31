@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiGet } from "../../shared/api/client.js";
-
-const EVERY = 30_000; // milliseconds
-const OFTEN = 10_000; // while a colleague's answer is awaited and someone is looking
+import { useLive } from "../../shared/api/live.js";
 
 function notify(agent, job) {
   if (!("Notification" in window) || Notification.permission !== "granted") return;
@@ -11,7 +9,7 @@ function notify(agent, job) {
   note.onclick = () => window.focus();
 }
 
-// The follow-ups, read again regularly. `onResult` gets each job that has a new result.
+// The follow-ups, read again whenever one changes. `onResult` gets each job that has a new result.
 export function useJobs(agent, onResult) {
   const [data, setData] = useState({ items: [], problem: "", error: "", loaded: false });
   const known = useRef(null); // job -> its result, as last seen by this page
@@ -39,21 +37,8 @@ export function useJobs(agent, onResult) {
 
   useEffect(() => {
     refresh();
-    const timer = setInterval(refresh, EVERY);
-    return () => clearInterval(timer);
   }, [refresh]);
-
-  const awaited = data.items.some((j) => ["colleague", "chain", "notice"].includes(j.kind) && j.status === "running");
-  useEffect(() => {
-    if (!awaited) return undefined;
-    const look = () => document.visibilityState === "visible" && refresh();
-    const timer = setInterval(look, OFTEN);
-    document.addEventListener("visibilitychange", look);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", look);
-    };
-  }, [awaited, refresh]);
+  useLive("jobs", refresh);
 
   return { ...data, refresh };
 }

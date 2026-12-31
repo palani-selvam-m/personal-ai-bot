@@ -3,6 +3,7 @@ from dataclasses import asdict
 from datetime import timedelta
 from uuid import UUID
 
+from assistant.application.ports.live import SILENT, LivePort
 from assistant.domain.entities.answer import Source
 from assistant.domain.entities.conversation import Conversation, SavedMessage
 from assistant.domain.errors import DomainError
@@ -23,10 +24,13 @@ class PostgresConversations:
     """Every statement filters by user, the database checks that again, and the texts are
     encrypted with a key of this user alone."""
 
-    def __init__(self, database: Postgres, user_id: str, cipher: Cipher) -> None:
+    def __init__(
+        self, database: Postgres, user_id: str, cipher: Cipher, live: LivePort = SILENT
+    ) -> None:
         self._database = database
         self._user_id = user_id
         self._cipher = cipher
+        self._live = live
 
     @property
     def configured(self) -> bool:
@@ -106,6 +110,7 @@ class PostgresConversations:
                     for m in messages
                 ],
             )
+        self._live.changed(self._user_id, "chats")
 
     async def rename(self, conversation_id: str, title: str) -> None:
         title = _title(title)
@@ -121,6 +126,7 @@ class PostgresConversations:
             )
         if not found:
             raise DomainError("That chat no longer exists.")
+        self._live.changed(self._user_id, "chats")
 
     async def delete(self, conversation_id: str) -> None:
         async with self._database.connection(self._user_id) as db:
@@ -129,6 +135,7 @@ class PostgresConversations:
                 self._user_id,
                 UUID(conversation_id),
             )
+        self._live.changed(self._user_id, "chats")
 
     def _sealed(self, sources: list[Source]) -> str:
         if not sources:

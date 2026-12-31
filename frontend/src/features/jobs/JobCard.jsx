@@ -4,6 +4,7 @@ import { apiPost } from "../../shared/api/client.js";
 import Button from "../../shared/components/Button.jsx";
 import NoticeCard from "./NoticeCard.jsx";
 import Timing, { spokenTiming, startTiming, toSend } from "./Timing.jsx";
+import Goal from "../requests/Goal.jsx";
 import TimelineLink from "../requests/TimelineLink.jsx";
 import "../actions/approval.css";
 
@@ -68,7 +69,7 @@ function PollDetails({ job, changing }) {
   return (
     <dl>
       <Field name="Request">
-        <q>{d.question}</q>
+        <q><Goal text={d.question} wanted={d.wanted} /></q>
       </Field>
       {!changing && (
         <Field name="Check">
@@ -125,13 +126,8 @@ export function JobDetails({ job }) {
       <dl>
         <Field name="To">{d.person}</Field>
         <Field name="Question">
-          <q>{d.question}</q>
+          <q><Goal text={d.question} wanted={d.wanted} /></q>
         </Field>
-        {d.wanted && (
-          <Field name="Still open">
-            {d.wanted.split("\n").map((part) => <div key={part}>{part.replace(/^- /, "")}</div>)}
-          </Field>
-        )}
         {lookIn.length > 0 && <Field name="Look in">Their {lookIn.join(" and ")}</Field>}
         <Field name="Give up">{when(d.deadline)}</Field>
       </dl>
@@ -171,11 +167,6 @@ export function JobDetails({ job }) {
         <Field name="Question">
           <q>{d.question}</q>
         </Field>
-        {d.wanted && (
-          <Field name="Still open">
-            {d.wanted.split("\n").map((part) => <div key={part}>{part.replace(/^- /, "")}</div>)}
-          </Field>
-        )}
         {job.status !== "waiting" && !d.team && (
           <Field name="Asked">{d.direct || !between(job) ? "Directly" : `Through ${between(job)}`}</Field>
         )}

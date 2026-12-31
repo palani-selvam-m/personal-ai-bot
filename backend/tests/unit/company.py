@@ -239,6 +239,7 @@ class PretendBots:
         self.asked, self.fails, self.about = [], {}, []
         self.checked, self.combined, self.no_summary = [], [], False
         self.gaps = {}  # whose answer leaves what open
+        self.settled = {}  # which words of the question it answers
         self.empty = set()  # who only says what they cannot see
         self.looked = {}  # who opened only some of what they may
         self.doubts, self.only_closed = {}, {}  # who is not sure, or lacks what is not shared
@@ -263,6 +264,7 @@ class PretendBots:
         return Checked(
             [p.removeprefix("- ") for p in found.splitlines()], who not in self.empty,
             self.doubts.get(who, []), self.only_closed.get(who, []) if closed else [],
+            self.settled.get(who, []),
         )  # fmt: skip
 
     async def problems(self, owner, sources):

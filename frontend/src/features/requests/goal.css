@@ -1,0 +1,2 @@
+.resolved { color: var(--text-secondary); text-decoration: line-through; }
+.resolved svg { width: 0.95em; height: 0.95em; margin-right: 0.2em; vertical-align: -0.12em; }

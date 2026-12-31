@@ -7,11 +7,10 @@ import Initials from "../../shared/components/Initials.jsx";
 import Loader from "../../shared/components/Loader.jsx";
 import { useOnce } from "../../shared/utils/useOnce.js";
 import { when } from "../jobs/JobCard.jsx";
+import Goal from "./Goal.jsx";
 import { NAMES } from "./names.js";
 
 const LONGEST = 4000;
-
-const partsOf = (wanted) => wanted.split("\n").map((p) => p.replace(/^- /, "").trim()).filter(Boolean);
 
 // What the user and their assistant say about the question. The person asking never sees it.
 function Talk({ item, first, drafting, busy, send }) {
@@ -60,7 +59,6 @@ export default function Question({ item, run }) {
   const text = edited ?? item.draft;
   const drafting = item.status === "drafting";
   const first = item.from.split(" ")[0];
-  const open = partsOf(item.wanted ?? "");
   const sources = item.topics.filter((t) => t !== "question");
 
   async function decide(send) {
@@ -109,18 +107,7 @@ export default function Question({ item, run }) {
         <span className="badge attention">{drafting ? "Your assistant is working" : "Needs your reply"}</span>
       </header>
       <blockquote>
-        {open.length > 0 ? (
-          <>
-            <p>{first} still needs to know:</p>
-            <ul>{open.map((part) => <li key={part}>{part}</li>)}</ul>
-            <details>
-              <summary>The whole question</summary>
-              “{item.question}”
-            </details>
-          </>
-        ) : (
-          <p>“{item.question}”</p>
-        )}
+        <p>“<Goal text={item.question} wanted={item.wanted} />”</p>
         {sources.length > 0 && (
           <small className="muted">
             Your assistant looks in: {sources.map((t) => NAMES[t] || t).join(", ")}

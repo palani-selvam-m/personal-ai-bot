@@ -1,7 +1,8 @@
 """Takes a question along the team chart, one step at a time, and brings the answers back.
 
 Each bot first answers from what its owner always shares, and says what that leaves open. Only the
-open parts go on to the people below. Where nobody is below, the bot's own user gets a card with
+open parts still count for the people below, but the question itself always goes on whole, with
+what is answered marked in it. Where nobody is below, the bot's own user gets a card with
 what was found, and nothing goes back before they press Send. On the way back nobody rewords
 anything: only the bot right below the asker writes one summary. Every step is a row, so this goes
 on after a restart. Whether one bot may ask another is not decided here but at its door, by the
@@ -223,10 +224,10 @@ class RunChain:
             children = await self._further(root)
         return await self._pass(root, children)
 
-    async def _pass(self, leg: Leg, children: list[Leg]) -> Leg:
+    async def _pass(self, leg: Leg, children: list[Leg], still: str = "") -> Leg:
         for child in children:
             if child.owner != leg.owner:  # the lead's own part goes to nobody else
-                leg = await self._noted(leg, "passed", child.owner, text=child.wanted)
+                leg = await self._noted(leg, "passed", child.owner, text=still)
         return await self._save(replace(leg, status="passed"), children)
 
     async def _further(self, leg: Leg, wanted: str = "") -> list[Leg]:
@@ -295,14 +296,15 @@ class RunChain:
         if reply.found:
             places = [t.value for t in reply.looked]
             leg = await self._noted(leg, "looked", places=places, found=reply.found, note=leg.note)
-        still = "\n".join(f"- {part}" for part in reply.open)
+        # Nothing if all of it is open: it is shown with the question already.
+        still = "\n".join(f"- {part}" for part in reply.open if part != leg.question)
         if reply.state == "waiting":  # its user has it on a card, with whatever was found
             leg = await self._noted(leg, "put", leg.owner, text=still)
             return await self._save(replace(leg, status="waiting"))
         if text and not reply.open:
             return await self._over(leg, "done")
         if leg.about:
-            return await self._pass(leg, await self._further(leg, still))
+            return await self._pass(leg, await self._further(leg, reply.rest), still)
         if text:
             return await self._over(leg, "done")
         nothing = reply.state == "answered"

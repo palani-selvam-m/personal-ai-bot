@@ -81,7 +81,7 @@ class Colleague:
     question: str
     topics: list[str]  # where to look; they decide on each of these
     deadline: datetime
-    wanted: str = ""  # the parts that are still open. Empty: all of it
+    wanted: str = ""  # the question with what is answered marked
 
 
 @dataclass(frozen=True)
@@ -101,7 +101,7 @@ class Chain:
     people: list[Target]
     deadline: datetime
     direct: bool = False
-    wanted: str = ""  # the parts that the asker's own sources left open. Empty: all of it
+    wanted: str = ""  # the question with what the asker's own sources answer marked
     team: bool = False  # everyone of a team, each for themselves, with one report by each lead
 
 

@@ -7,6 +7,8 @@ each person reaches with their own sign-in.
 from datetime import timedelta
 from enum import StrEnum
 
+from assistant.domain.policies.goal import REST, is_marked
+
 
 class RequestType(StrEnum):
     TASK_STATUS = "task_status"
@@ -103,9 +105,12 @@ def may_put(outcomes: dict[RequestType, Outcome], topic: RequestType) -> bool:
 
 
 def worded(question: str, wanted: str) -> str:
-    """What is asked of one bot, when only parts of the question are still open."""
+    """What is asked of one bot. `wanted` is the same message, with what is answered marked."""
     if not wanted:
         return question
+    if is_marked(wanted):
+        return REST + wanted
+    # A list of parts, as questions from before the marks still have it.
     return (
         f"Answer only this:\n{wanted}\n\n"
         f"It is part of the following question. Do not answer the rest of it.\n{question}"

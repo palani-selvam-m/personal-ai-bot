@@ -24,7 +24,7 @@ class Leg:
     expires_at: datetime
     about: list[str] = field(default_factory=list)  # people further down. Empty: the owner
     direct: bool = False
-    wanted: str = ""  # the parts still missing when it came here. Empty: all of it
+    wanted: str = ""  # the question with what was answered before it came here marked
     answer: str = ""  # what this bot or its owner said, with where it comes from
     summary: str = ""  # only on the step right below the asker
     note: str = ""

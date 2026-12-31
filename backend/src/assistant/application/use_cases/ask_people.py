@@ -40,7 +40,7 @@ OWN = "the user themselves"
 class PeopleQuestion:
     question: str
     names: list[str] = field(default_factory=list)  # empty: find out who could know
-    wanted: str = ""  # only these parts of it, one on each line. Empty: all of it
+    wanted: str = ""  # the question with what is answered marked. Empty: all is open
     ids: tuple[str, ...] = ()  # people the user picked with @
     team: bool = False  # also everyone below them, or below the user if nobody is named
 

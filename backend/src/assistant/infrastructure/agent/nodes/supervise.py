@@ -1,6 +1,5 @@
 import difflib
 import re
-from dataclasses import replace
 from datetime import date, datetime
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -14,7 +13,7 @@ from assistant.domain.entities.answer import Progress
 from assistant.domain.entities.job import Job, Poll, Report
 from assistant.domain.entities.memory import Kind, Memory, MemoryChange
 from assistant.domain.errors import DomainError
-from assistant.domain.policies.access import MAX_TEXT
+from assistant.domain.policies.access import FOR_EACH, MAX_TEXT
 from assistant.domain.policies.jobs import MAX_TEXT as MAX_MESSAGE
 from assistant.domain.policies.team_chart import Place
 from assistant.infrastructure.agent.follow_up import moment, regular_job, spoken_now
@@ -444,40 +443,88 @@ def _subjects(item: PlannedQuestion) -> list[str]:
 
 
 def questions_for(
-    planned: list[PlannedQuestion], messages: list[str], mentioned: list[Place] = ()
+    planned: list[PlannedQuestion],
+    messages: list[str],
+    mentioned: list[Place] = (),
+    earlier: list[str] = (),
 ) -> list[PeopleQuestion]:
-    """What each of them is asked.
+    """What each of them is asked. `earlier`: the user's messages before this one, newest first.
 
-    A model shortens, so a message for one person (or the same for several) goes to them as the
-    user wrote it. Only if it asks different people for different things does each get the
-    model's own list, because they are not to read about each other. `wanted` is that list too.
+    A model shortens, so a message goes on as the user wrote it. Only if it asks different people
+    for different things does each get the model's own list, because they are not to read about
+    each other. A team always gets the whole message: the user sees that on the card first.
     """
     asked = []
-    for item in _as_one(planned):
-        if parts := [" ".join(q.split()) for q in item.questions if q.strip()]:
-            # Taken from earlier in the chat, which they do not see.
-            about = "" if item.topic_from == MESSAGE else "; ".join(_subjects(item))
-            asked.append((parts, about, *_picked(item.names, mentioned), item.who in TEAMS))
+    items = _alike(_as_one([i for i in planned if any(q.strip() for q in i.questions)]))
     message = messages[-1].strip()
-    if len(asked) == 1 and message:
-        ((parts, about, names, ids, team),) = asked
-        listed = "\n".join(f"- {part}" for part in parts)
-        # Later in a chat it can lean on what was said before, which they do not see.
-        meant = f"It is about: {about}\n" if about else ""
-        if team:  # each for themselves, so never with the names or parts of only one of them
-            listed = ""
+    for item in items:
+        parts = [" ".join(q.split()) for q in item.questions if q.strip()]
+        # Taken from earlier in the chat, which they do not see.
+        about = "" if item.topic_from == MESSAGE else "; ".join(_subjects(item))
+        names, ids = _picked(item.names, mentioned)
+        team = item.who in TEAMS
+        if message and (team or len(items) == 1):
+            before = _before(item, earlier) if team else ""
+            listed = "" if team or len(messages) == 1 else "\n".join(f"- {p}" for p in parts)
+            text = _whole(message, about, listed, before)
         else:
-            meant += f"What is meant:\n{listed}"
-        whole = f"{message}\n\n{meant}" if len(messages) > 1 and meant else message
-        if len(whole) <= MAX_TEXT:
-            return [PeopleQuestion(whole, names, listed, ids, team)]
-    found = [
-        PeopleQuestion(
-            " ".join([*([f"About {about}:"] if about else []), *parts]), names, ids=ids, team=team
+            text = " ".join([*([f"About {about}:"] if about else []), *parts])
+        asked.append(PeopleQuestion(text, names, ids=ids, team=team))
+    return asked[:MAX_QUESTIONS]
+
+
+def _whole(message: str, about: str, listed: str, before: str) -> str:
+    """The user's message, and after it whatever it leans on that they do not see. If that is too
+    long, it is what gets shorter, never the message."""
+    more = f"It is about: {about}\n" if about else ""
+    more += f"What is meant:\n{listed}" if listed else ""
+    more += f"It follows on from this earlier message:\n{before}" if before else ""
+    most = MAX_TEXT - len(FOR_EACH)  # which each person of a team gets with it
+    return f"{message}\n\n{more}"[: max(most, len(message))].strip() if more else message
+
+
+def _before(item: PlannedQuestion, earlier: list[str]) -> str:
+    """The earlier message it leans on, as it was written."""
+    number = int(item.topic_from) if item.topic_from.isdigit() else 0
+    return earlier[number - 1].strip() if 0 < number <= len(earlier) else ""
+
+
+def _alike(planned: list[PlannedQuestion]) -> list[PlannedQuestion]:
+    """One entry for teams, for people asked the same, and for one person asked several things: a
+    model likes to split those, and each would then get its wording instead of the user's."""
+    names = {w for item in planned for n in item.names for w in re.findall(r"\w+", n.lower())}
+
+    alone = len({(tuple(sorted(i.names)), i.topic_from, i.who) for i in planned}) == 1
+
+    def same(item: PlannedQuestion) -> object:
+        if item.who in TEAMS or alone:
+            return True
+        plain = [[w for w in re.findall(r"\w+", q.lower()) if w not in names]
+                 for q in item.questions]  # fmt: skip
+        return repr((plain, item.topic_from, item.who))
+
+    groups: dict[object, list[PlannedQuestion]] = {}
+    for item in planned:
+        groups.setdefault(same(item), []).append(item)
+    joined = []
+    for group in groups.values():
+        first = next((i for i in group if i.topic_from != MESSAGE), group[0])
+        everyone = any(item.who == ALL for item in group)
+        joined.append(
+            first.model_copy(
+                update={
+                    "who": ALL if everyone else first.who,
+                    "names": [] if everyone else _all(item.names for item in group),
+                    "questions": _all(item.questions for item in group),
+                    "about": _all(item.about for item in group),
+                }
+            )
         )
-        for parts, about, names, ids, team in asked
-    ]
-    return found[:MAX_QUESTIONS]
+    return joined
+
+
+def _all(lists) -> list[str]:
+    return list(dict.fromkeys(text for texts in lists for text in texts))
 
 
 def with_real_names(plan: Plan, chat: str) -> Plan:
@@ -685,11 +732,10 @@ class SuperviseNode:
                 else:
                     warnings.append("Nobody could be looked up, because the ERP is not connected.")
         planned, unclear = settled(planned, len(earlier), _was_asked(state["messages"]))
-        people = questions_for(planned, [m["content"] for m in state["messages"]], mentioned)
+        said = [m["content"] for m in state["messages"]]
+        people = questions_for(planned, said, mentioned, earlier)
         # What the user's own sources tell need not be asked, so with one question that waits.
         later = people if len(people) == 1 and assignments else []
-        if not later:
-            people = [replace(item, wanted="") for item in people]
         playbook = state.get("playbook")
         if plan and not findings:
             playbook = playbooks.get(plan.playbook)

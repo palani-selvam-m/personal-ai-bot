@@ -250,7 +250,7 @@ class OwnData:
             until = f" (until {self._when(r.expires_at)})" if r.expires_at else ""
             asked.append(
                 f"{names[r.origin or r.requester]}{through} {what}: "
-                f"{_short(r.wanted or r.question)}{until}"
+                f"{_short(r.question)}{until}"
             )
         return _sections(
             {

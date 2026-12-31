@@ -58,7 +58,7 @@ class BotRequest:
     trace: str = ""  # of the question of the asker that it began with
     leg: str = ""  # the step it belongs to, when it was passed on
     origin: str = ""  # who began it, when `requester` only passed it on
-    wanted: str = ""  # the parts that are still open. Empty: all of the question
+    wanted: str = ""  # the question with what is answered marked. Empty: all of it is open
     talk: list[Line] = field(default_factory=list)
     notice: bool = False  # a message to confirm or reply to. No assistant works on it
 
@@ -93,6 +93,7 @@ class Checked:
     facts: bool = True
     unsure: list[str] = field(default_factory=list)  # answered, but not reliably
     closed: list[str] = field(default_factory=list)  # only what is not shared could tell
+    answered: list[str] = field(default_factory=list)  # for certain, in the question's own words
 
 
 @dataclass(frozen=True)
@@ -115,6 +116,7 @@ class Reply:
     warnings: list[str] = field(default_factory=list)
     request_id: str = ""
     open: list[str] = field(default_factory=list)  # parts that this does not answer
+    rest: str = ""  # the question with what this answers marked. Empty: nothing of it is
     looked: list[RequestType] = field(default_factory=list)  # where the bot really looked
     found: Found = ""  # what it found there, also when the owner has to check it first
 
@@ -283,7 +285,7 @@ class BotNetwork(Protocol):
     async def ask(
         self, requester: str, bot_id: str, question: str, leg: str = "", wanted: str = ""
     ) -> Reply:
-        """`leg`: the step it belongs to, when it was passed on. `wanted`: only these parts."""
+        """`leg`: the step it belongs to, when it was passed on. `wanted`: see `BotRequest`."""
 
     async def ask_owner(
         self,

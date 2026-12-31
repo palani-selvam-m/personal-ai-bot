@@ -110,7 +110,8 @@ SPECIALISTS = {
             name="autobot",
             description="Reads what this app, Autobot, keeps itself: the organisation chart (the "
             "hierarchy, roles, who reports to whom, who is above or below someone), what waits "
-            "for the user's click, their running checks and questions to colleagues, who asked "
+            "for the user's click, which new mail and messages have just come in for them, their "
+            "running checks and questions to colleagues, who asked "
             "about them, their past chats with this assistant, what they taught it, what "
             "they share, which accounts everyone has connected (ERP, Teams, mail), and all "
             "numbers about the use of the app and its AI: tokens, cost, questions, failures and "
@@ -128,7 +129,10 @@ SPECIALISTS = {
             "- Questions about use, tokens, cost or failures: choose how to add it up so that it "
             "answers exactly what was asked. \"This conversation\" is chat `this`. The question "
             "being answered now is not counted yet: say so for this conversation.\n"
-            "- An [id] is only for opening an entry. Never show one.",
+            '- "What did I miss" or "what is new" is about the new messages. Name sender, subject '
+            "and time of each.\n"
+            "- An [id] or a thread ID is only for opening an entry. Never show one to the user, "
+            "but pass on a thread ID that somebody else has to open.",
             sources=("autobot",),
         ),
     )

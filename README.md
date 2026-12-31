@@ -23,7 +23,7 @@ It can also change things in Teams, the ERP and Gmail. When it asks first is set
 
 The pages are Chat, Action Center (`/actions`), In Progress (`/progress`), Memory & Rules (`/memory`), Connections (`/connections`)
 and, with sign-in on, Team Chart (`/team`). Pick the light or dark theme at the top. `COMPANY_NAME` in `.env` puts your company's name
-on the pages. After updating the app, run the `migrate` command below before you restart the backend.
+on the pages. After updating the app, run the `pip install` line above and the `migrate` command below before you restart the backend.
 
 ## Sign in (off by default)
 
@@ -204,6 +204,32 @@ ERP and mail have to say is still looked up at intervals, so that is as new as t
 Without HTTPS a browser allows only six connections to one address, so on `localhost` keep to about five
 open tabs.
 
+## New messages
+
+The bell at the top shows new mail in your main inbox within seconds, without newsletters and promotions. The
+assistant knows about it too: ask "What did I miss?". It only tells you. **Draft a reply** opens a chat with the
+request filled in, and nothing happens until you send it. Under Connections you can switch this off.
+
+For now this works for Gmail. It needs sign-in on, `DATABASE_URL`, and Google's message service Pub/Sub, in the same
+Google Cloud project as the Gmail sign-in:
+
+1. Enable the Cloud Pub/Sub API and create a topic, for example `autobot-gmail`.
+2. On the topic, give `gmail-api-push@system.gserviceaccount.com` the role **Pub/Sub Publisher**. Without it Gmail cannot
+   send anything.
+3. Create a subscription to the topic, of type **Pull**. Only one running copy of the app may use it.
+4. Create a service account, give it **Pub/Sub Subscriber** on that subscription, and create a JSON key for it. Keep
+   the file outside the repository.
+5. Put these in `.env` and restart:
+   ```
+   GOOGLE_PUBSUB_TOPIC=projects/<project>/topics/<topic>
+   GOOGLE_PUBSUB_SUBSCRIPTION=projects/<project>/subscriptions/<subscription>
+   GOOGLE_PUBSUB_KEY_FILE=<full path of the JSON key>
+   ```
+
+Without these three, everything else works as before. While the app is off nothing is shown; it catches up when it
+starts. If the consent screen is *External* and in *Testing*, Google ends each Gmail sign-in after 7 days, and
+new mail stops until the person connects again. Browser notifications need an open page, or the floating robot, which says it itself.
+
 ## Memory and saved chats (optional)
 
 1. Create a project on [supabase.com](https://supabase.com). Saved chats contain details from your
@@ -233,6 +259,7 @@ The app cannot use your connections then, until you resume the project.
 | Changes prepared for your click | 30 days |
 | Follow-ups, with their Teams messages | 30 days after they end, or as long as their chat if that is longer |
 | Questions between people, and the answers | 30 days |
+| New messages (sender, subject and the first lines) | 30 days, or until you disconnect the mailbox |
 | ERP approvals, and who asked about whom | 1 year |
 
 Memories and the team chart stay until someone changes them. The app looks once a day, for everyone, but
@@ -310,6 +337,7 @@ npm start
   and lets you use another. Later sign-ins or sign-outs in a browser do not change the robot. With sign-in off, it opens straight away.
 - Drag it anywhere. Point at it for two buttons: hide (its icon next to the clock brings it back) and quit. **Ctrl + Shift + Space** opens and closes the chat.
 - Right-click it, or its icon next to the clock, for its size, Start with Windows, Sign out and Quit.
+- It says who has sent you something new, never what (see "New messages"). The bell in the small chat has the list.
 - It is hidden from screen sharing and screenshots. The same menu switches that off.
 - It cannot see your screen or other apps. Approving and sending still need your click.
 - `TL_AGENT_URL` sets another address than `http://localhost:5173`.

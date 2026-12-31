@@ -213,6 +213,12 @@ export const MailIcon = () => (
   </Line>
 );
 
+export const BellIcon = () => (
+  <Line>
+    <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15ZM10 21h4" />
+  </Line>
+);
+
 export const ReplyIcon = () => (
   <Line>
     <path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6" />

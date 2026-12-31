@@ -31,6 +31,10 @@ from assistant.infrastructure.sources.own_data import NAME as AUTOBOT
 
 MAX_ROUNDS = 2
 
+UNSEEN = """
+
+New messages the user has not looked at yet: {count}. Only for questions about new messages."""
+
 PROMPT = """You supervise the specialists of a personal work assistant. Its user is {user}. Today is
 {today}.
 Decide which of them must look something up to answer the user's last message.
@@ -689,6 +693,8 @@ class SuperviseNode:
                 prompt += OWN_RECORDS
             if mentioned:
                 prompt += MENTIONING.format(names=", ".join(p.name for p in mentioned))
+        if state.get("unseen") and any(AUTOBOT in s.sources for s in available):
+            prompt += UNSEEN.format(count=state["unseen"])
         prompt += state["note"]
         messages = [{"role": "system", "content": prompt}, *state["messages"]]
         if findings:

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import ErpCard from "./ErpCard.jsx";
 import GmailCard from "./GmailCard.jsx";
 import MailCard from "./MailCard.jsx";
-import Rules from "./Rules.jsx";
+import Rules, { Announce } from "./Rules.jsx";
 import TeamsCard from "./TeamsCard.jsx";
 import { apiGet } from "../../shared/api/client.js";
 import {
@@ -49,7 +49,7 @@ const people = (list) => new Intl.ListFormat("en").format(list.map((p) => `${p.n
 
 // Each app with its sign-in, what the bot may do with it and what others get from it.
 // `compact`: as a step of the sign-in, with the sign-ins only and without a title of its own.
-export default function Connections({ me, connections, requests, compact = false }) {
+export default function Connections({ me, connections, requests, arrivals, compact = false }) {
   const { data, error, load, run } = connections;
   const [rules, setRules] = useState(null);
   const [failed, setFailed] = useState("");
@@ -59,6 +59,9 @@ export default function Connections({ me, connections, requests, compact = false
     if (data) load(); // a sign-in may have finished while another page was open
     if (!compact) loadRules();
   }, []);
+  useEffect(() => {
+    arrivals?.refresh(); // an account may have been connected or disconnected
+  }, [data]);
 
   async function save(change, reload) {
     setFailed("");
@@ -129,6 +132,10 @@ export default function Connections({ me, connections, requests, compact = false
                 reload={loadRules}
                 refresh={requests?.refresh}
               />
+            )}
+            {arrivals?.data?.channels[item.name] && usable(item.name) && (
+              <Announce app={item.name} {...arrivals.data.channels[item.name]} save={save}
+                refresh={arrivals.refresh} />
             )}
           </section>
         );

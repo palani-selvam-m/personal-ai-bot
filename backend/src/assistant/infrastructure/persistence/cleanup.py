@@ -9,6 +9,7 @@ import logging
 from dataclasses import dataclass
 from datetime import timedelta
 
+from assistant.domain.policies import arrivals
 from assistant.domain.policies.access import KEEP_EXCHANGE
 from assistant.infrastructure.persistence import changes, conversations, runs
 from assistant.infrastructure.persistence.postgres import Postgres
@@ -51,6 +52,7 @@ RULES = (
         KEEP_EXCHANGE,
     ),
     Rule("Questions and answers", "exchanges", "t.at < now() - $1::interval", KEEP_EXCHANGE),
+    Rule("New messages", "arrivals", "t.created_at < now() - $1::interval", arrivals.KEEP),
     Rule("Approvals", "actions", "t.created_at < now() - $1::interval", KEEP_RECORD),
     Rule("Access log", "access_log", "t.at < now() - $1::interval", KEEP_RECORD),
     Rule("Interrupted questions", "runs", "t.created_at < now() - $1::interval", runs.KEEP),

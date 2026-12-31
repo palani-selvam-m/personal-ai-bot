@@ -3,8 +3,10 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
+from assistant.application.ports.arrivals import News
 from assistant.application.ports.requests import Exchange, Line
 from assistant.domain.entities.action import Outcome
+from assistant.domain.entities.arrival import Arrival
 from assistant.domain.entities.change import Change
 from assistant.domain.entities.conversation import SavedMessage
 from assistant.domain.entities.job import Job, Person, Watch
@@ -12,6 +14,7 @@ from assistant.domain.entities.memory import Memory
 from assistant.domain.entities.run import Run
 from assistant.domain.policies.access import RequestType, Sharing
 from assistant.infrastructure.persistence.actions import PostgresActions
+from assistant.infrastructure.persistence.arrivals import PostgresArrivals
 from assistant.infrastructure.persistence.changes import PostgresChanges
 from assistant.infrastructure.persistence.cleanup import Cleanup
 from assistant.infrastructure.persistence.conversations import PostgresConversations
@@ -87,6 +90,14 @@ def test_each_kind_goes_just_after_its_time_and_the_report_says_how_many():
             await PostgresRuns(database, A, cipher).add(Run(run, "", "Late?", NOW))
             await set_age(database, "runs", run, created_at=1 + days)
             await requests.record(B, A, "tasks", "answered", exchange)
+            arrivals = PostgresArrivals(database, A, cipher)
+            mail = Arrival("gmail", f"m{days}", "t", "mail", "Ravi", "Plan", "Hi", "", NOW)
+            await arrivals.keep("gmail", News([mail], "1"), timedelta(minutes=1))
+            async with database.system_connection() as db:
+                kept["arrivals"] = str(await db.fetchval(
+                    "select id from arrivals where external_id = $1", f"m{days}"
+                ))  # fmt: skip
+            await set_age(database, "arrivals", kept["arrivals"], created_at=30 + days)
             async with database.system_connection() as db:
                 await db.execute(
                     "update access_log set at = now() - $2::interval where exchange = $1",

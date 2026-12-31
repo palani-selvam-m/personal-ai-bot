@@ -45,6 +45,7 @@ class AgentState(TypedDict, total=False):
     role: str  # the user's, on the team chart; empty when not known
     note: str  # added to the instructions when the question is not the user's own
     connected: list[str]
+    unseen: int  # new messages the user has not looked at. Never what they say
     chosen: list[str]
     can_teach: bool  # whether this user may change what is remembered
     can_act: bool  # whether this user may be offered changes to confirm

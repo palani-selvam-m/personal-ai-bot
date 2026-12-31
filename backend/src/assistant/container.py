@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, fields
 from datetime import datetime
 from functools import partial
@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from assistant.application import tracing
 from assistant.application.ports.actions import ActionStorePort
+from assistant.application.ports.arrivals import Feed
 from assistant.application.ports.changes import ChangeStorePort, RulesPort
 from assistant.application.ports.conversations import ConversationPort
 from assistant.application.ports.jobs import JobStorePort
@@ -24,11 +25,13 @@ from assistant.application.use_cases.decide_actions import DecideActions
 from assistant.application.use_cases.decide_changes import DecideChanges
 from assistant.application.use_cases.find_people import FindPeople
 from assistant.application.use_cases.manage_jobs import ManageJobs
+from assistant.application.use_cases.notice_arrivals import Inbox, NoticeArrivals
 from assistant.application.use_cases.orchestrator import Orchestrator, request_id_of
 from assistant.application.use_cases.run_answers import RunAnswers
 from assistant.application.use_cases.run_chain import RunChain
 from assistant.application.use_cases.run_jobs import RunEveryonesJobs, RunJobs
 from assistant.config import Settings
+from assistant.domain.entities.arrival import Channel
 from assistant.domain.entities.identity import SINGLE_USER, Identity
 from assistant.domain.errors import DomainError
 from assistant.domain.policies.access import MAX_WORKING, MAX_WORKING_FREE
@@ -38,6 +41,10 @@ from assistant.infrastructure.agent.answer_for_others import Bots
 from assistant.infrastructure.agent.graph import LangGraphAgent
 from assistant.infrastructure.agent.news import TellNews
 from assistant.infrastructure.agent.summarise import SummariseReplies
+from assistant.infrastructure.arrivals.gmail_feed import GmailFeed
+from assistant.infrastructure.arrivals.gmail_push import GmailPush
+from assistant.infrastructure.arrivals.keeper import Keeper
+from assistant.infrastructure.arrivals.lookup import MailLookup
 from assistant.infrastructure.live.hub import LiveHub
 from assistant.infrastructure.models.chat import embed
 from assistant.infrastructure.models.jev import JevRouter
@@ -47,6 +54,10 @@ from assistant.infrastructure.org.erp_identity import ErpSignIn
 from assistant.infrastructure.org.profiles import Profiles
 from assistant.infrastructure.org.still_employed import StillEmployed
 from assistant.infrastructure.persistence.actions import PostgresActions
+from assistant.infrastructure.persistence.arrivals import (
+    PostgresArrivalRegistry,
+    PostgresArrivals,
+)
 from assistant.infrastructure.persistence.changes import PostgresChanges, PostgresRules
 from assistant.infrastructure.persistence.cleanup import Cleanup
 from assistant.infrastructure.persistence.conversations import PostgresConversations
@@ -97,6 +108,7 @@ class Assistant:
     decide_changes: DecideChanges
     manage_jobs: ManageJobs
     run_jobs: RunJobs
+    arrivals: PostgresArrivals
 
 
 @dataclass(kw_only=True)
@@ -110,6 +122,7 @@ class Workspace(Assistant):
     erp_oauth: ErpOAuth
     config: ConnectionConfig
     outlook: Outlook | None = None  # only for signed-in users
+    feeds: Mapping[Channel, Feed] = field(default_factory=dict)  # the same: new messages
 
 
 @dataclass(kw_only=True)
@@ -150,6 +163,10 @@ class Container(Assistant):
     live: LiveHub  # everyone's open pages
     run_answers: RunAnswers
     cleanup: Cleanup
+    # New messages in everyone's mail and chats.
+    notice: NoticeArrivals
+    gmail_push: GmailPush
+    keeper: Keeper
     _workspaces: dict[str, Workspace] = field(default_factory=dict)
     _building: Lock = field(default_factory=Lock)
 
@@ -264,6 +281,9 @@ class Container(Assistant):
             erp_oauth=erp_oauth,
             config=config,
             outlook=outlook,
+            feeds={
+                "gmail": GmailFeed(gmail, settings.google_pubsub_topic, MailLookup(self.store))
+            },
             **vars(assistant),
         )
 
@@ -298,6 +318,16 @@ class Container(Assistant):
             return self.workspace(owner).run_jobs if user and user.ready else None
         await asyncio.to_thread(self.read_connections)
         return self.run_jobs if single else None
+
+    async def inbox_of(self, user_id: str) -> Inbox | None:
+        """For noticing new messages. Nothing is read for someone who may not use the app now."""
+        if not self.settings.onboarding_enabled:
+            return None
+        user = await self.person(user_id)
+        if not user or not user.ready:
+            return None
+        workspace = self.workspace(user_id)
+        return Inbox(workspace.arrivals, workspace.feeds)
 
     async def tell_asker(self, asker: str, request_id: str) -> None:
         """Someone answered or declined: the job of the asker that waits for it looks at once."""
@@ -357,11 +387,12 @@ def build_assistant(
     rules = PostgresRules(postgres, user_id)
     changes = PostgresChanges(postgres, user_id, cipher, live)
     jobs = PostgresJobs(postgres, user_id, cipher, live)
+    arrivals = PostgresArrivals(postgres, user_id, cipher, live)
     zone = ZoneInfo(settings.timezone)
     own = own_data and OwnMcp(
         own_data(
             conversations=conversations, actions=actions, jobs=jobs, memories=memories,
-            rules=rules, changes=changes,
+            rules=rules, changes=changes, arrivals=arrivals,
         )
     )
     agent = LangGraphAgent(
@@ -377,6 +408,7 @@ def build_assistant(
         changes=changes,
         jobs=jobs,
         runs=PostgresRuns(postgres, user_id, cipher),
+        arrivals=arrivals,
         ask_agent=ask_agent,
         decide_actions=DecideActions(actions, ErpActionRunner(mcp), tracer),
         decide_changes=DecideChanges(changes, ChangeRunner(mcp, gmail), tracer),
@@ -453,6 +485,14 @@ def build_container(settings: Settings | None = None) -> Container:
         ai_calls=settings.max_ai_calls,
         turns=turns,
     )
+    arrival_registry = PostgresArrivalRegistry(postgres)
+    notice = NoticeArrivals(arrival_registry, lambda user_id: container.inbox_of(user_id))
+    lookup = MailLookup(store)
+    gmail_push = GmailPush(settings, lambda address: notice.heard("gmail", lookup(address)))
+    # Whose account it is comes from the sign-in, so without one nothing is announced.
+    announced: list[Channel] = (
+        ["gmail"] if gmail_push.configured and settings.onboarding_enabled else []
+    )
     container = Container(
         settings=settings,
         store=store,
@@ -497,6 +537,9 @@ def build_container(settings: Settings | None = None) -> Container:
         live=live,
         run_answers=RunAnswers(live),
         cleanup=Cleanup(postgres, settings.cleanup_enabled),
+        notice=notice,
+        gmail_push=gmail_push,
+        keeper=Keeper(notice, arrival_registry, announced, turns),
         **vars(assistant),
     )
     return container

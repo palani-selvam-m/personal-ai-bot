@@ -762,7 +762,7 @@ Nothing."""
     def _any() -> OwnData:
         empty = dict.fromkeys(
             ("org", "requests", "conversations", "actions", "jobs", "memories", "connections",
-             "traces", "rules", "changes")
+             "traces", "rules", "changes", "arrivals")
         )  # fmt: skip
         return OwnData(None, None, **{**empty, "traces": SimpleNamespace(configured=True)})
 

@@ -155,7 +155,7 @@ export default function Chat({
   waiting,
 }) {
   const [messages, setMessages] = useState(chat.messages);
-  const [question, setQuestion] = useState("");
+  const [question, setQuestion] = useState(chat.draft ?? "");
   const run = useRun(chat.id); // the latest answer here. It is made on the server, page or no page
   const live = isActive(run) ? run : null;
   const busy = live !== null;
@@ -207,6 +207,11 @@ export default function Chat({
   useEffect(() => {
     if (shown) apiGet("/requests/people").then(setPeople).catch(() => {}); // then without a list
   }, [shown]);
+
+  // A question that was filled in for the user only has to be sent.
+  useEffect(() => {
+    if (chat.draft && shown) input.current.focus();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Never listen on a page where the user can't see it.
   const { cancel } = speech;

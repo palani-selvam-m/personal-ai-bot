@@ -6,7 +6,7 @@ from typing import Literal, Protocol
 from assistant.domain.entities.answer import AnswerEvent
 from assistant.domain.entities.run import Run
 
-Topic = Literal["jobs", "requests", "actions", "chats", "memories", "connections"]
+Topic = Literal["jobs", "requests", "actions", "chats", "memories", "connections", "arrivals"]
 
 
 @dataclass(frozen=True)

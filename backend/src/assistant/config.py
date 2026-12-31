@@ -63,6 +63,10 @@ class Settings(BaseSettings):
     google_client_id: str = ""
     google_client_secret: str = ""
     google_redirect_uri: str = "http://localhost:8000/api/connections/gmail/callback"
+    # Google Pub/Sub, which tells the app of new mail. Without all three, nobody is told of it.
+    google_pubsub_topic: str = ""
+    google_pubsub_subscription: str = ""
+    google_pubsub_key_file: Path | None = None
 
     erp_redirect_uri: str = "http://localhost:8000/api/connections/erp/callback"
     erp_mcp_url: str = ""

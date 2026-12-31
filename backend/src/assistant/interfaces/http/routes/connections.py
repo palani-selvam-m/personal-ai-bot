@@ -8,6 +8,7 @@ from fastapi.responses import RedirectResponse, Response
 from pydantic import BaseModel, Field
 
 from assistant.container import Container, Workspace
+from assistant.domain.entities.arrival import Channel
 from assistant.domain.errors import AnotherBrowser, DomainError, NotCompleted
 from assistant.infrastructure.errors import explain
 from assistant.interfaces.http.middleware.access import is_trusted, require_trusted
@@ -22,12 +23,24 @@ from assistant.interfaces.http.middleware.current_user import (
 
 router = APIRouter(prefix="/connections")
 trusted = [Depends(require_trusted)]
+_beginning: set[asyncio.Task] = set()
 
 
 def _record(
     request: Request, kind: str, name: str, user_id: str = "", error: Exception | None = None
 ) -> None:
     request.app.state.container.tracer.of(user_id).event(kind, name, error)
+
+
+def _begin_soon(request: Request, user_id: str, channel: Channel) -> None:
+    """New messages are announced from now on. In the background: nobody waits for it, and what
+    goes wrong is tried again by the keeper."""
+    container = request.app.state.container
+    if channel not in container.keeper.channels:
+        return
+    task = asyncio.create_task(container.notice.connected(user_id, channel))
+    _beginning.add(task)
+    task.add_done_callback(_beginning.discard)
 
 
 class GoogleClient(BaseModel):
@@ -205,6 +218,7 @@ async def gmail_callback(
         user = await _signed_in(request)
         who = user.identity.id
         await asyncio.to_thread(user.gmail.finish, state, code)
+        _begin_soon(request, who, "gmail")
         _record(request, "connect", "gmail", who)
         return RedirectResponse(f"{home}/?connected=1")
     except Exception as failure:
@@ -213,8 +227,9 @@ async def gmail_callback(
 
 
 @router.delete("/gmail", status_code=204, dependencies=trusted)
-def gmail_disconnect(request: Request, user: CurrentUser) -> None:
-    user.gmail.disconnect()
+async def gmail_disconnect(request: Request, user: CurrentUser) -> None:
+    await request.app.state.container.notice.disconnecting(user.identity.id, "gmail")
+    await asyncio.to_thread(user.gmail.disconnect)
     _record(request, "disconnect", "gmail", user.identity.id)
 
 

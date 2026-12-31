@@ -1,8 +1,9 @@
+import Bell from "../features/arrivals/Bell.jsx";
 import { MemoryIcon, SidebarIcon } from "../shared/components/Icons.jsx";
 import PageLink from "../shared/components/PageLink.jsx";
 
 // Every other page has its title as its own heading, so it is not repeated here.
-export default function Header({ page, go, open, onToggle, rules, waiting }) {
+export default function Header({ page, go, open, onToggle, rules, waiting, arrivals, onDraft }) {
   const label = open ? "Hide sidebar" : "Show sidebar";
   return (
     <header className="topbar">
@@ -25,6 +26,7 @@ export default function Header({ page, go, open, onToggle, rules, waiting }) {
           Action Center <span className="count">{waiting}</span>
         </PageLink>
       )}
+      <Bell arrivals={arrivals} go={go} onDraft={onDraft} />
     </header>
   );
 }

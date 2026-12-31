@@ -56,6 +56,19 @@ function Choice({ name, about, options, value, onChoose }) {
   );
 }
 
+// Whether the user is told of new messages in this account.
+export function Announce({ app, on, problem, save, refresh }) {
+  const about = {
+    on: problem || (app === "teams" ? "Messages to you and @mentions." : "Mail in your main inbox, without newsletters and promotions."),
+    off: "Your bot looks only when you ask.",
+  };
+  return (
+    <Choice name="Tell me about new messages" about={about} options={{ on: "On", off: "Off" }}
+      value={on ? "on" : "off"}
+      onChoose={(next) => save(() => apiPut("/arrivals/settings", { channel: app, on: next === "on" }), refresh)} />
+  );
+}
+
 // What the bot may do with one connected app, and what the people above get from it.
 export default function Rules({ app, level, sharing, sameAsGmail, onlyReads, save, reload, refresh }) {
   const { shared: [request, what], ...about } = APPS[app];

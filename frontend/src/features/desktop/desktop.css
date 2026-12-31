@@ -31,6 +31,11 @@ html.carrying .floating-robot, html.carrying .floating-robot * { cursor: grabbin
 .brandbar.small { height: 44px; padding: 0 0.5rem 0 0.75rem; gap: 0.3rem; }
 .brandbar.small strong { margin-left: 0.3rem; overflow: hidden; text-overflow: ellipsis; }
 .brandbar.small .pill { padding: 0 0.5rem 0 0.35rem; }
+.brandbar.small .bell > .icon-button { width: 34px; height: 34px; border: 0; background: none; color: #d8d5d3; }
+.brandbar.small .bell > .icon-button:hover { background: rgb(255 255 255 / 14%); color: #fff; }
+.brandbar.small .bell > .icon-button .count { top: -2px; right: -3px; }
+.brandbar.small .arrivals { position: fixed; top: 50px; right: 0.75rem; color: var(--text-primary); -webkit-app-region: no-drag; }
+.brandbar.small .arrivals strong { margin-left: 0; }
 .window-buttons { display: flex; gap: 2px; margin: 0 -0.6rem 0 0.4rem; }
 
 /* The small chat: the same chat with less around it. */

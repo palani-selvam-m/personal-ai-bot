@@ -15,6 +15,7 @@ CODE = Path(assistant.__file__).parent
 MAY_SEE_EVERYONE = {
     "postgres.py", "vault.py", "requests.py", "org_chart.py", "jobs.py", "move_files.py",
     "traces.py", "legs.py", "cleanup.py", "turns.py",
+    "arrivals.py",
 }  # fmt: skip
 
 

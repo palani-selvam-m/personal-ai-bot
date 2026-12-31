@@ -63,6 +63,9 @@ class FakeConversations:
         self.saved = []
         self._fails = fails
 
+    async def said(self, conversation_id):
+        return []
+
     async def append(self, conversation_id, messages):
         if self._fails:
             raise DomainError("No connection.")

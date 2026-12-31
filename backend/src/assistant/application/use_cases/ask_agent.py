@@ -1,3 +1,4 @@
+import logging
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import aclosing
 from dataclasses import replace
@@ -8,11 +9,15 @@ from assistant.application.ports.agent import AgentPort
 from assistant.application.ports.changes import ChangeStorePort
 from assistant.application.ports.conversations import ConversationPort
 from assistant.application.ports.jobs import JobStorePort
+from assistant.application.use_cases.keep_notes import KeepNotes
 from assistant.domain.entities.answer import Answer, AnswerEvent, Message
 from assistant.domain.entities.conversation import SavedMessage
+from assistant.domain.entities.note import Note
 from assistant.domain.errors import DomainError
+from assistant.domain.policies.history import within
 
-MAX_HISTORY = 10
+log = logging.getLogger("assistant")
+CHAT_TOKENS = 12_000  # of a chat that go along with a question
 
 
 class AskAgent:
@@ -24,12 +29,16 @@ class AskAgent:
         jobs: JobStorePort | None = None,
         tracer: tracing.Tracer | None = None,
         changes: ChangeStorePort | None = None,
+        notes: KeepNotes | None = None,
+        limit: int = CHAT_TOKENS,
     ) -> None:
         self._agent = agent
         self._conversations = conversations
         self._actions = actions
         self._jobs = jobs
         self._changes = changes
+        self._notes = notes
+        self._limit = limit
         self._tracer = tracer or tracing.Tracer()
 
     async def __call__(
@@ -43,14 +52,16 @@ class AskAgent:
         can_ask_people: bool = False,
         mentions: Sequence[str] = (),
     ) -> Answer:
-        question, history = self._checked(question, history)
+        question = self._checked(question)
         can_act = can_act and self._can_keep_actions
         can_follow_up = can_follow_up and bool(self._jobs and self._jobs.configured)
         with self._tracer.trace("question", "chat", conversation_id=conversation_id or ""):
+            history, notes = await self._before(conversation_id, question, history)
             answer = await self._agent.ask(
-                question, history, can_teach, can_act, can_follow_up, can_ask_people, mentions
-            )
-            return await self._saved(conversation_id, question, answer)
+                question, history, can_teach, can_act, can_follow_up, can_ask_people, mentions,
+                notes,
+            )  # fmt: skip
+            return await self._saved(conversation_id, question, answer, history)
 
     async def stream(
         self,
@@ -63,18 +74,20 @@ class AskAgent:
         can_ask_people: bool = False,
         mentions: Sequence[str] = (),
     ) -> AsyncGenerator[AnswerEvent, None]:
-        question, history = self._checked(question, history)
+        question = self._checked(question)
         can_act = can_act and self._can_keep_actions
         can_follow_up = can_follow_up and bool(self._jobs and self._jobs.configured)
-        events = self._agent.stream(
-            question, history, can_teach, can_act, can_follow_up, can_ask_people, mentions
-        )
 
         async def saving() -> AsyncGenerator[AnswerEvent, None]:
+            before, notes = await self._before(conversation_id, question, history)
+            events = self._agent.stream(
+                question, before, can_teach, can_act, can_follow_up, can_ask_people, mentions,
+                notes,
+            )  # fmt: skip
             async with aclosing(events):
                 async for event in events:
                     if isinstance(event, Answer):
-                        event = await self._saved(conversation_id, question, event)
+                        event = await self._saved(conversation_id, question, event, before)
                     yield event
 
         running = self._tracer.begin("question", "chat", conversation_id=conversation_id or "")
@@ -88,18 +101,41 @@ class AskAgent:
         return bool(self._actions and self._actions.configured)
 
     @staticmethod
-    def _checked(question: str, history: list[Message]) -> tuple[str, list[Message]]:
+    def _checked(question: str) -> str:
         question = question.strip()
         if not question:
             raise DomainError("The question is empty.")
-        return question, history[-MAX_HISTORY:]
+        return question
 
-    async def _saved(self, conversation_id: str | None, question: str, answer: Answer) -> Answer:
+    async def _before(
+        self, conversation_id: str | None, question: str, history: list[Message]
+    ) -> tuple[list[Message], list[Note]]:
+        """What was said before, as much of it as fits, and notes about the rest and other chats.
+
+        The page can show less than was saved, for example if the chat went on elsewhere. If the
+        saved chat holds less, an answer could not be saved, and the page knows more.
+        """
+        notes: list[Note] = []
+        if conversation_id and self._conversations and self._conversations.configured:
+            try:
+                saved = await self._conversations.said(conversation_id)
+                history = saved if len(saved) >= len(history) else history
+                if self._notes:
+                    notes = await self._notes.for_question(question, conversation_id)
+            except DomainError as error:  # it is answered all the same
+                log.warning("What was said before was not read: %s", tracing.kind_of(error))
+        return within(history, self._limit), notes
+
+    async def _saved(
+        self, conversation_id: str | None, question: str, answer: Answer, before: list[Message]
+    ) -> Answer:
         """Keeps the finished answer. The user still gets it if that fails, with a warning."""
         with tracing.step("stage", "save"):
-            return await self._save(conversation_id, question, answer)
+            return await self._save(conversation_id, question, answer, before)
 
-    async def _save(self, conversation_id: str | None, question: str, answer: Answer) -> Answer:
+    async def _save(
+        self, conversation_id: str | None, question: str, answer: Answer, before: list[Message]
+    ) -> Answer:
         if answer.actions:
             try:
                 answer = replace(answer, actions=await self._actions.add(answer.actions))
@@ -135,4 +171,7 @@ class AskAgent:
             await self._conversations.append(conversation_id, [asked, reply])
         except DomainError as error:
             return replace(answer, warnings=[*answer.warnings, f"This chat was not saved. {error}"])
+        if self._notes:
+            said = [*(m.content for m in before), question, answer.text]
+            self._notes.after_answer(conversation_id, said, began=not before)
         return answer

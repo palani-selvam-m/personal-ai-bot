@@ -1,3 +1,4 @@
+from assistant.infrastructure.agent.nodes.understand import meant
 from assistant.infrastructure.agent.state import AgentState
 from assistant.infrastructure.models.jev import JevRouter
 from assistant.infrastructure.sources.own_data import NAME as AUTOBOT
@@ -17,10 +18,7 @@ class RouteNode:
         own = [s for s in connected if s == AUTOBOT]
         others = [s for s in connected if s != AUTOBOT]
         try:
-            # A follow-up such as "and last week?" says too little on its own.
-            own_words = (m for m in state["messages"] if m.get("role", "user") == "user")
-            question = "\n".join([m["content"] for m in own_words][-2:])
-            return {"chosen": [*await self._jev.choose(question, others), *own]}
+            return {"chosen": [*await self._jev.choose(meant(state), others), *own]}
         except Exception as error:
             return {
                 "chosen": connected,

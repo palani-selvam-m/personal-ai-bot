@@ -1,5 +1,6 @@
 from typing import Protocol
 
+from assistant.domain.entities.answer import Message
 from assistant.domain.entities.conversation import Conversation, SavedMessage
 
 
@@ -12,6 +13,10 @@ class ConversationPort(Protocol):
     async def all(self) -> list[Conversation]: ...
 
     async def messages(self, conversation_id: str) -> list[SavedMessage]: ...
+
+    async def said(self, conversation_id: str) -> list[Message]:
+        """Only the latest texts, oldest first. Empty for a new chat."""
+        ...
 
     async def append(self, conversation_id: str, messages: list[SavedMessage]) -> None:
         """Adds to the conversation, starting it if it is new."""

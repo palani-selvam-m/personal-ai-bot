@@ -743,6 +743,9 @@ Nothing.
 From colleagues (0):
 Nothing."""
 
+    async def unseen_messages(self) -> int:
+        return 0
+
     def tools(self) -> list[OwnTool]:
         real = {t.name: t for t in OwnData.tools(self._any())}
 

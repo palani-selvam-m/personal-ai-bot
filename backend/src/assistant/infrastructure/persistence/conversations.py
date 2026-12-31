@@ -1,10 +1,11 @@
 import json
+from collections.abc import Callable
 from dataclasses import asdict
 from datetime import timedelta
 from uuid import UUID
 
 from assistant.application.ports.live import SILENT, LivePort
-from assistant.domain.entities.answer import Source
+from assistant.domain.entities.answer import Message, Source
 from assistant.domain.entities.conversation import Conversation, SavedMessage
 from assistant.domain.errors import DomainError
 from assistant.infrastructure.persistence.postgres import Postgres
@@ -12,6 +13,7 @@ from assistant.infrastructure.security.knowledge_keys import Cipher
 
 KEEP = timedelta(days=30)  # after the last message
 MAX_LISTED = 50
+MAX_SAID = 200  # messages that can go along with a question, if they are short
 MAX_TITLE = 80
 
 
@@ -25,12 +27,18 @@ class PostgresConversations:
     encrypted with a key of this user alone."""
 
     def __init__(
-        self, database: Postgres, user_id: str, cipher: Cipher, live: LivePort = SILENT
+        self,
+        database: Postgres,
+        user_id: str,
+        cipher: Cipher,
+        live: LivePort = SILENT,
+        deleted: Callable[[], None] = lambda: None,  # called once a chat and its notes are gone
     ) -> None:
         self._database = database
         self._user_id = user_id
         self._cipher = cipher
         self._live = live
+        self._deleted = deleted
 
     @property
     def configured(self) -> bool:
@@ -77,13 +85,25 @@ class PostgresConversations:
             for row in rows
         ]
 
+    async def said(self, conversation_id: str) -> list[Message]:
+        async with self._database.connection(self._user_id) as db:
+            rows = await db.fetch(
+                "select m.role, m.content from messages m "
+                "join conversations c on c.id = m.conversation_id "
+                "where c.user_id = $1 and c.id = $2 order by m.id desc limit $3",
+                self._user_id,
+                UUID(conversation_id),
+                MAX_SAID,
+            )
+        return [Message(row["role"], self._cipher.open(row["content"])) for row in reversed(rows)]
+
     async def append(self, conversation_id: str, messages: list[SavedMessage]) -> None:
         title = _title(messages[0].content)
         async with self._database.connection(self._user_id) as db:
             await self._delete_old(db)
             found = await db.fetchval(
-                "insert into conversations (id, user_id, title) values ($1, $2, $3) "
-                "on conflict (id) do update set updated_at = now() "
+                "insert into conversations (id, user_id, title, unnoted) values ($1, $2, $3, true) "
+                "on conflict (id) do update set updated_at = now(), unnoted = true, note_tries = 0 "
                 "where conversations.user_id = excluded.user_id returning id",
                 UUID(conversation_id),
                 self._user_id,
@@ -130,11 +150,13 @@ class PostgresConversations:
 
     async def delete(self, conversation_id: str) -> None:
         async with self._database.connection(self._user_id) as db:
-            await db.execute(
-                "delete from conversations where user_id = $1 and id = $2",
-                self._user_id,
-                UUID(conversation_id),
-            )
+            for table, column in (("chat_notes", "conversation_id"), ("conversations", "id")):
+                await db.execute(
+                    f"delete from {table} where user_id = $1 and {column} = $2",
+                    self._user_id,
+                    UUID(conversation_id),
+                )
+        self._deleted()
         self._live.changed(self._user_id, "chats")
 
     def _sealed(self, sources: list[Source]) -> str:

@@ -114,7 +114,7 @@ def with_database(test):
                 "021_servers.sql",
                 "022_arrivals.sql",
                 "023_chat_notes.sql",
-                "024_ratings.sql",
+                "024_ratings.sql", "025_queue.sql",
             ]
             assert await database.migrate() == []
             async with database.system_connection() as db:

@@ -18,6 +18,10 @@ from assistant.domain.policies.history import within
 
 log = logging.getLogger("assistant")
 CHAT_TOKENS = 12_000  # of a chat that go along with a question
+STOPPED = (
+    "(The user stopped this before it was answered. Some of it may have been done already, so look "
+    "before you repeat a change.)"
+)
 
 
 class AskAgent:
@@ -73,16 +77,20 @@ class AskAgent:
         can_follow_up: bool = False,
         can_ask_people: bool = False,
         mentions: Sequence[str] = (),
+        stopped: str = "",
     ) -> AsyncGenerator[AnswerEvent, None]:
+        """`stopped` is the question the user stopped for this one. It is not saved with the chat,
+        but this one may lean on it: "only for this week"."""
         question = self._checked(question)
         can_act = can_act and self._can_keep_actions
         can_follow_up = can_follow_up and bool(self._jobs and self._jobs.configured)
 
         async def saving() -> AsyncGenerator[AnswerEvent, None]:
             before, notes = await self._before(conversation_id, question, history)
+            cut = [Message("user", stopped), Message("assistant", STOPPED)] if stopped else []
             events = self._agent.stream(
-                question, before, can_teach, can_act, can_follow_up, can_ask_people, mentions,
-                notes,
+                question, [*before, *cut], can_teach, can_act, can_follow_up, can_ask_people,
+                mentions, notes,
             )  # fmt: skip
             async with aclosing(events):
                 async for event in events:

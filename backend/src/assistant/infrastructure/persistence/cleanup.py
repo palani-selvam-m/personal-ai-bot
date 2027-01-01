@@ -11,7 +11,7 @@ from datetime import timedelta
 
 from assistant.domain.policies import arrivals, notes
 from assistant.domain.policies.access import KEEP_EXCHANGE
-from assistant.infrastructure.persistence import changes, conversations, ratings, runs
+from assistant.infrastructure.persistence import changes, conversations, queue, ratings, runs
 from assistant.infrastructure.persistence.postgres import Postgres
 
 KEEP_JOB = timedelta(days=30)  # after its end, like chats: it can hold private replies
@@ -56,6 +56,7 @@ RULES = (
     Rule("Approvals", "actions", "t.created_at < now() - $1::interval", KEEP_RECORD),
     Rule("Access log", "access_log", "t.at < now() - $1::interval", KEEP_RECORD),
     Rule("Rated answers", "ratings", "t.created_at < now() - $1::interval", ratings.KEEP),
+    Rule("Waiting messages", "queued_questions", "t.created_at < now() - $1::interval", queue.KEEP),
     Rule("Interrupted questions", "runs", "t.created_at < now() - $1::interval", runs.KEEP),
 )
 

@@ -42,6 +42,7 @@ class Answer:
     evidence: list[str] = field(default_factory=list, repr=False)
     unproven: list[str] = field(default_factory=list)  # facts that no record supports
     trace: str = ""  # the record of how it was made, which a rating points to
+    asks: bool = False  # it needs something from the user first, so nothing goes on by itself
 
 
 # What happens on the way to an Answer. The Answer comes last and holds the full text.

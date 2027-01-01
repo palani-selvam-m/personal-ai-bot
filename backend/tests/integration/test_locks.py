@@ -21,7 +21,7 @@ from assistant.domain.entities.identity import LOCAL_USER, Employee, Identity
 from assistant.domain.entities.job import Job, Person, Schedule
 from assistant.domain.entities.memory import Memory
 from assistant.domain.entities.note import Note
-from assistant.domain.entities.run import Run
+from assistant.domain.entities.run import Queued, Run
 from assistant.domain.entities.timeline import Step
 from assistant.domain.errors import DomainError
 from assistant.domain.policies.access import RequestType
@@ -34,6 +34,7 @@ from assistant.infrastructure.persistence.memories import PostgresMemories
 from assistant.infrastructure.persistence.notes import PostgresNotes
 from assistant.infrastructure.persistence.org_chart import PostgresOrgChart
 from assistant.infrastructure.persistence.postgres import MIGRATIONS, Postgres
+from assistant.infrastructure.persistence.queue import PostgresQueue
 from assistant.infrastructure.persistence.ratings import PostgresRatings
 from assistant.infrastructure.persistence.requests import PostgresRequests
 from assistant.infrastructure.persistence.runs import PostgresRuns
@@ -59,7 +60,7 @@ from tests.integration.test_persistence import (
 A, B = ID["asha"], ID["ravi"]
 TABLES = ("memories", "conversations", "messages", "actions", "jobs", "job_messages", "exchanges",
           "bot_rules", "changes", "runs", "arrivals", "watches", "chat_notes",
-          "ratings")
+          "ratings", "queued_questions")
 SECRET = "Zanzibar"  # in every text that A saves
 NOW = datetime.now(UTC)
 
@@ -79,6 +80,8 @@ async def fill(database, name):
     runs = PostgresRuns(database, ID[name], KEYS.of(ID[name]))
     await runs.add(run)
     assert await runs.left() == [run]
+    queue = PostgresQueue(database, ID[name], KEYS.of(ID[name]))
+    await queue.add(Queued(str(uuid.uuid4()), chat, f"{SECRET} next?", (ID["eli"],)))
     arrivals = PostgresArrivals(database, ID[name], KEYS.of(ID[name]))
     await arrivals.begun("gmail", Begun("1", f"box-{name}", {"secret": SECRET}), afresh=True)
     said = [f"{SECRET} {part}" for part in ("sender", "title", "preview", "link")]

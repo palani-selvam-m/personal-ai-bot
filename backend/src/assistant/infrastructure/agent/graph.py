@@ -60,6 +60,7 @@ def delegate(state: AgentState) -> list[Send] | str:
         )
     }
     shared |= {key: state.get(key, []) for key in ("leans_on", "noted")}
+    shared["contact_until"] = state.get("contact_until")
     # As in `write`: a lone finding is the answer.
     shared["is_answer"] = (
         len(assignments) == 1

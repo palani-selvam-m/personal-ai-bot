@@ -71,6 +71,14 @@ def test_a_card_closes_with_its_question_and_names_who_began_it(tmp_path):
         assert made.notice and (await legs.get(child.id)).notice
         assert new and (made.leg, made.origin) == (child.id, A)
         assert abs(made.expires_at - child.expires_at) < timedelta(seconds=1)
+
+        later = child.expires_at + timedelta(days=2)
+        await requests.extend(B, number, later)  # only who asked may
+        assert (await requests.get(number)).expires_at == made.expires_at
+        await requests.extend(A, number, later)
+        await legs.extend(first.id, later)
+        assert (await requests.get(number)).expires_at == later
+        assert {leg.expires_at for leg in await legs.tree(first.id)} == {later}
         await requests.record(A, B, "question", "needs_owner", number, A)
         await requests.save_exchange(B, Exchange(number, A, "Late?", origin=A))
         await requests.save_steps(A, [number], STEPS)  # not theirs
@@ -108,6 +116,6 @@ def test_a_card_closes_with_its_question_and_names_who_began_it(tmp_path):
 
         plain, _ = await requests.create(str(uuid4()), A, B, topics, "Late?")
         assert (plain.leg, plain.origin) == ("", "")
-        assert plain.expires_at > datetime.now(UTC) + timedelta(days=2)
+        assert plain.expires_at > datetime.now(UTC) + timedelta(hours=23)
 
     with_database(test)

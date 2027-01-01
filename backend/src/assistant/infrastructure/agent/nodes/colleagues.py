@@ -57,9 +57,9 @@ class ColleaguesNode:
     async def _prepare(self, tell: list) -> AgentState:
         """A card with a message for people the user named. Nothing is sent."""
         findings, jobs = [], []
-        for message, people in tell:
+        for message, people, until in tell:
             try:
-                prepared = await self._ask_people.prepare(message, people)
+                prepared = await self._ask_people.prepare(message, people, until)
                 text = prepared.text
                 jobs += [prepared.job] if prepared.job else []
             except DomainError as error:

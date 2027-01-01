@@ -32,6 +32,7 @@ class Ask:
     message: str
     deadline: datetime
     reminders: list[Reminder] = field(default_factory=list)
+    hours: int = 0  # chosen as a length, which then counts from the click. 0: until `deadline`
 
 
 @dataclass(frozen=True)
@@ -82,6 +83,7 @@ class Colleague:
     topics: list[str]  # where to look; they decide on each of these
     deadline: datetime
     wanted: str = ""  # the question with what is answered marked
+    hours: int = 0  # chosen as a length, which then counts from the click. 0: until `deadline`
 
 
 @dataclass(frozen=True)
@@ -103,6 +105,7 @@ class Chain:
     direct: bool = False
     wanted: str = ""  # the question with what the asker's own sources answer marked
     team: bool = False  # everyone of a team, each for themselves, with one report by each lead
+    hours: int = 0  # chosen as a length, which then counts from the click. 0: until `deadline`
 
 
 @dataclass(frozen=True)
@@ -125,6 +128,7 @@ class Notice:
     deadline: datetime
     others: list[Recipient] = field(default_factory=list)  # found, but they cannot be told
     direct: bool = False  # skips those in between
+    hours: int = 0  # chosen as a length, which then counts from the click. 0: until `deadline`
 
     def key(self, job_id: str, person: Recipient) -> str:
         """Each of them has a way of their own along the chart."""

@@ -49,6 +49,32 @@ def test_a_job_of_five_days_is_woken_up_when_it_asks():
     asyncio.run(test())
 
 
+def test_a_job_that_was_given_another_end_is_looked_at_at_once():
+    seen = []
+
+    @activity.defn(name="step-job")
+    async def step(job_id: str) -> str | None:
+        seen.append(activity.info().started_time)
+        far = seen[-1] + timedelta(days=5)
+        return far.isoformat() if len(seen) == 1 else None
+
+    async def test():
+        async with await WorkflowEnvironment.start_time_skipping() as env:
+            async with Worker(
+                env.client, task_queue=QUEUE, workflows=[FollowJob], activities=[step]
+            ):
+                job = await env.client.start_workflow(
+                    FollowJob.run, "job", id="job", task_queue=QUEUE
+                )
+                await until(lambda: seen)
+                await job.signal(FollowJob.wake)
+                await job.result()
+        first, second = seen
+        assert second - first < timedelta(hours=1)
+
+    asyncio.run(test())
+
+
 class Steps:
     """Counts the wake-ups of each job. A job is due again every second."""
 

@@ -1,6 +1,7 @@
 """The steps of questions on their way along the team chart."""
 
 from collections.abc import Iterable
+from datetime import datetime
 from uuid import UUID
 
 from assistant.domain.entities.leg import OPEN, Leg
@@ -65,6 +66,16 @@ class PostgresLegs:
                 return False
             await self._insert(db, children)
         return True
+
+    async def extend(self, root: str, until: datetime) -> None:
+        async with self._database.system_connection() as db:
+            await db.execute(
+                "update chain_legs set expires_at = $2 "
+                "where root = $1 and status = any($3::text[])",
+                UUID(root),
+                until,
+                list(OPEN),
+            )
 
     async def forget(self, root: str) -> None:
         async with self._database.system_connection() as db:

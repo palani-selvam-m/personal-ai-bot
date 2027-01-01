@@ -3,6 +3,7 @@ import { desktop } from "../../shared/utils/desktop.js";
 import { apiPost } from "../../shared/api/client.js";
 import Button from "../../shared/components/Button.jsx";
 import { confirm } from "../../shared/components/Confirm.jsx";
+import GiveUp, { toSend } from "./GiveUp.jsx";
 
 const MANY = 10; // more people than these need one more click, which the server checks too
 const LONGEST = 2000;
@@ -27,6 +28,7 @@ export default function NoticeCard({ job, onChange, extra }) {
   const d = job.details;
   const [unticked, setUnticked] = useState(() => new Set());
   const [message, setMessage] = useState(d.message);
+  const [giveUp, setGiveUp] = useState(null); // how long it waits, if the user chose that
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const chosen = d.people.filter((p) => !unticked.has(p.user_id));
@@ -57,10 +59,10 @@ export default function NoticeCard({ job, onChange, extra }) {
     const title = `Send this to ${chosen.length} people?`;
     if (chosen.length > MANY && !(await confirm({ title, text: message, action: "Send" }))) return;
     const telling = { people: chosen.map((p) => p.user_id), message, sure: chosen.length > MANY };
-    return decide(direct ? "direct" : "send", "confirm", { direct, telling });
+    return decide(direct ? "direct" : "send", "confirm", { direct, telling, ...toSend(giveUp) });
   }
 
-  const ready = !busy && chosen.length > 0 && message.trim() !== "";
+  const ready = !busy && chosen.length > 0 && message.trim() !== "" && toSend(giveUp) !== null;
   return (
     <section className="approval job notice-card" aria-label="Tell people">
       <header>
@@ -82,6 +84,7 @@ export default function NoticeCard({ job, onChange, extra }) {
         ))}
         {d.others.map((p, i) => <Person key={i} person={p}><input type="checkbox" disabled /></Person>)}
       </ul>
+      <GiveUp job={job} value={giveUp} onChange={setGiveUp} disabled={busy !== ""} />
       {error && <p className="notice error">{error}</p>}
       <footer>
         <span className="muted">

@@ -22,12 +22,12 @@ from assistant.domain.policies.access import (
     MAX_PEOPLE,
     MAX_WORKING,
     MOST_TIME,
-    OWNER_TIME,
     QUESTION_TIME,
     RequestType,
     for_each,
     worded,
 )
+from assistant.domain.policies.jobs import wait
 from assistant.domain.policies.team_chart import Place
 
 NOBODY = "Nobody asked yet"
@@ -43,6 +43,7 @@ class PeopleQuestion:
     wanted: str = ""  # the question with what is answered marked. Empty: all is open
     ids: tuple[str, ...] = ()  # people the user picked with @
     team: bool = False  # also everyone below them, or below the user if nobody is named
+    until: datetime | None = None  # by when they are to answer, if the user said so
 
     @property
     def text(self) -> str:
@@ -193,6 +194,7 @@ class AskPeople:
             return Reply("failed", warnings=[str(error)]), False
 
     def _card(self, member: Place, item: PeopleQuestion, reply: Reply) -> Job:
+        deadline, hours = wait(item.until, self._now())
         return Job(
             title=f"Ask {member.name}",
             details=Colleague(
@@ -200,18 +202,18 @@ class AskPeople:
                 user_id=member.user_id,
                 question=item.question,
                 topics=[t.value for t in reply.can_ask],
-                deadline=self._now() + OWNER_TIME,
+                deadline=deadline,
+                hours=hours,
                 # What was answered already is marked, so that the owner only has the rest.
                 wanted=reply.rest if reply.text else item.wanted,
             ),
         )
 
     def _way(self, item: PeopleQuestion, targets: list[Target]) -> Job:
+        deadline, hours = wait(item.until, self._now())
         return Job(
             title=f"Ask about {_listed(t.person for t in targets)}",
-            details=Chain(
-                item.question, targets, self._now() + OWNER_TIME, wanted=item.wanted
-            ),
+            details=Chain(item.question, targets, deadline, wanted=item.wanted, hours=hours),
         )
 
     def _team(self, item: PeopleQuestion, team: Team) -> Job:
@@ -225,11 +227,9 @@ class AskPeople:
         else:
             title = f"Ask {_listed(h.name for h in team.heads)} with their teams {many}"
         people = [Target(p.name, p.user_id, team.through[p.user_id]) for p in team.people]
-        deadline = self._now() + OWNER_TIME
-        return Job(
-            title=title,
-            details=Chain(item.question, people, deadline, wanted=item.wanted, team=True),
-        )
+        deadline, hours = wait(item.until, self._now())
+        way = Chain(item.question, people, deadline, wanted=item.wanted, team=True, hours=hours)
+        return Job(title=title, details=way)
 
     # For messages that people confirm, without any AI on their side
 
@@ -238,8 +238,11 @@ class AskPeople:
         below = await self._find.below(self._user.id)
         return [below[i] for i in ids if i in below]
 
-    async def prepare(self, message: str, contacts: list[Contact]) -> Prepared:
-        """A card with everyone who can be told. Nothing goes out before the user's click."""
+    async def prepare(
+        self, message: str, contacts: list[Contact], until: datetime | None = None
+    ) -> Prepared:
+        """A card with everyone who can be told. Nothing goes out before the user's click.
+        `until`: by when they are to confirm it, if the user said so."""
         below = await self._find.below(self._user.id)
         known = await self._find.employees() if any(c.employee_id for c in contacts) else {}
         ids = {}
@@ -279,12 +282,19 @@ class AskPeople:
         if not listed:
             return Prepared("\n".join(["Nobody can be told, so there is no card.", *lines]))
         head = "Nothing was sent. A card below waits for the user to check it and press the button."
-        return Prepared("\n".join([head, *lines]), self._notice(message, listed, others))
+        return Prepared("\n".join([head, *lines]), self._notice(message, listed, others, until))
 
-    def _notice(self, message: str, people: list[Recipient], others: list[Recipient]) -> Job:
+    def _notice(
+        self,
+        message: str,
+        people: list[Recipient],
+        others: list[Recipient],
+        until: datetime | None,
+    ) -> Job:
         who = _listed(p.person for p in people) if len(people) < 4 else f"{len(people)} people"
-        deadline = self._now() + OWNER_TIME
-        return Job(title=f"Tell {who}", details=Notice(message, people, deadline, others))
+        deadline, hours = wait(until, self._now())
+        details = Notice(message, people, deadline, others, hours=hours)
+        return Job(title=f"Tell {who}", details=details)
 
     async def notify(self, job: Job) -> list[Standing]:
         """Puts it before each of them the first time, and then says how it stands."""
@@ -326,6 +336,7 @@ class AskPeople:
             topics,
             job.id,
             wanted=asked.wanted,
+            until=asked.deadline,
         )
 
     async def withdraw(self, job: Job) -> None:

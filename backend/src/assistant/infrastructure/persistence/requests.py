@@ -3,6 +3,7 @@
 import json
 from collections.abc import Iterable
 from dataclasses import asdict
+from datetime import datetime
 from uuid import UUID
 
 from assistant.application import tracing
@@ -133,6 +134,7 @@ class PostgresRequests:
         origin: str = "",
         wanted: str = "",
         draft: str = "",
+        until: datetime | None = None,
     ) -> tuple[BotRequest, bool]:
         async with self._database.system_connection() as db:
             row = await db.fetchrow(
@@ -147,7 +149,7 @@ class PostgresRequests:
                 self._keys.of(owner).seal(question),
                 OWNER_TIME,
                 tracing.origin(),
-                leg and leg.expires_at,
+                leg.expires_at if leg else until,
                 UUID(leg.id) if leg else None,
                 origin or None,
                 self._keys.of(owner).seal(wanted),
@@ -170,6 +172,19 @@ class PostgresRequests:
             return None
         found = await self._read("id = $1", wanted)
         return found[0] if found else None
+
+    async def extend(self, requester: str, request_id: str, until: datetime) -> None:
+        async with self._database.system_connection() as db:
+            owner = await db.fetchval(
+                "update bot_requests set expires_at = $3 where id = $2 and requester = $1 "
+                f"and status in {WAITING} and expires_at >= now() and expires_at <> $3 "
+                "returning owner",
+                requester,
+                UUID(request_id),
+                until,
+            )
+        if owner:
+            self._tell(str(owner))
 
     async def waiting(self, owner: str) -> list[BotRequest]:
         return await self._read(f"owner = $1 and status in {WAITING} order by created_at", owner)

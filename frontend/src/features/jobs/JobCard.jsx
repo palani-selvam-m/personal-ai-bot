@@ -2,6 +2,7 @@ import { useState } from "react";
 import { desktop } from "../../shared/utils/desktop.js";
 import { apiPost } from "../../shared/api/client.js";
 import Button from "../../shared/components/Button.jsx";
+import GiveUp, { canGiveUp, toSend as giveUpToSend } from "./GiveUp.jsx";
 import NoticeCard from "./NoticeCard.jsx";
 import Timing, { spokenTiming, startTiming, toSend } from "./Timing.jsx";
 import Goal from "../requests/Goal.jsx";
@@ -87,8 +88,9 @@ function PollDetails({ job, changing }) {
   );
 }
 
-// Everything that was understood, so that the user sees exactly what will happen.
-export function JobDetails({ job }) {
+// Everything that was understood, so that the user sees exactly what will happen. `choosing`: how
+// long it waits is shown below, where it can be changed.
+export function JobDetails({ job, choosing }) {
   const d = job.details;
   if (job.kind === "ask")
     return (
@@ -102,7 +104,7 @@ export function JobDetails({ job }) {
             <span className="muted">{when(r.at)}, only if there is no reply</span>
           </Field>
         ))}
-        <Field name="Give up">{when(d.deadline)}</Field>
+        {!choosing && <Field name="Give up">{when(d.deadline)}</Field>}
       </dl>
     );
   if (job.kind === "watch")
@@ -116,7 +118,7 @@ export function JobDetails({ job }) {
           {d.targets.join(" or ") || "any other state"}
           <span className="muted">{job.status === "waiting" ? "Now" : "At the start"}: {d.from_state}</span>
         </Field>
-        <Field name={d.only_at_end ? "Look once" : "Stop"}>{when(d.until)}</Field>
+        {!choosing && <Field name={d.only_at_end ? "Look once" : "Stop"}>{when(d.until)}</Field>}
       </dl>
     );
   if (job.kind === "poll") return <PollDetails job={job} />;
@@ -129,7 +131,7 @@ export function JobDetails({ job }) {
           <q><Goal text={d.question} wanted={d.wanted} /></q>
         </Field>
         {lookIn.length > 0 && <Field name="Look in">Their {lookIn.join(" and ")}</Field>}
-        <Field name="Give up">{when(d.deadline)}</Field>
+        {!choosing && <Field name="Give up">{when(d.deadline)}</Field>}
       </dl>
     );
   }
@@ -150,7 +152,7 @@ export function JobDetails({ job }) {
           </Field>
         )}
         {between(job) && <Field name="Sent">{d.direct ? "Directly" : `Through ${between(job)}`}</Field>}
-        <Field name="Give up">{when(d.deadline)}</Field>
+        {!choosing && <Field name="Give up">{when(d.deadline)}</Field>}
       </dl>
     );
   if (job.kind === "chain")
@@ -170,7 +172,7 @@ export function JobDetails({ job }) {
         {job.status !== "waiting" && !d.team && (
           <Field name="Asked">{d.direct || !between(job) ? "Directly" : `Through ${between(job)}`}</Field>
         )}
-        <Field name="Give up">{when(d.deadline)}</Field>
+        {!choosing && <Field name="Give up">{when(d.deadline)}</Field>}
       </dl>
     );
   return (
@@ -196,7 +198,10 @@ function Card({ job, onChange, extra }) {
   const [busy, setBusy] = useState(""); // "confirm" or "dismiss" while that is being done
   const [error, setError] = useState("");
   const [timing, setTiming] = useState(null); // what the user changed, or null
+  const [giveUp, setGiveUp] = useState(null); // the same for how long it waits
   const waiting = job.status === "waiting";
+  const choosing = waiting && canGiveUp(job);
+  const end = giveUpToSend(giveUp);
   const poll = job.kind === "poll";
   const people = job.kind === "ask" ? job.details.people : [];
   const chosen = people.filter((p) => !unticked.has(p.chat_id));
@@ -266,7 +271,8 @@ function Card({ job, onChange, extra }) {
           ))}
         </div>
       )}
-      {poll ? <PollDetails job={job} changing={timing && waiting} /> : <JobDetails job={job} />}
+      {poll ? <PollDetails job={job} changing={timing && waiting} /> : <JobDetails job={job} choosing={choosing} />}
+      {choosing && <GiveUp job={job} value={giveUp} onChange={setGiveUp} disabled={busy !== ""} />}
       {poll && waiting && (timing
         ? <Timing value={timing} onChange={setTiming} onCancel={() => setTiming(null)} disabled={busy !== ""} />
         : <button className="link change-timing" onClick={() => setTiming(startTiming(job.details))}>Change timing</button>)}
@@ -288,16 +294,16 @@ function Card({ job, onChange, extra }) {
             Dismiss
           </Button>
           {chain && !team && job.details.people.every((p) => p.through.length > 0) && (
-            <Button disabled={busy} busy={busy === "direct"} onClick={() => start({ direct: true })}>
+            <Button disabled={busy || !end} busy={busy === "direct"} onClick={() => start({ direct: true, ...end })}>
               Ask {only || "them"} directly
             </Button>
           )}
           <Button
             className="primary"
             busy={busy === "confirm"}
-            disabled={busy || (job.kind === "ask" && !chosen.length) || (timing && !toSend(timing))}
+            disabled={busy || (job.kind === "ask" && !chosen.length) || (timing && !toSend(timing)) || !end}
             onClick={() =>
-              start(job.kind === "ask" ? { chat_ids: chosen.map((p) => p.chat_id) } : timing ? { timing: toSend(timing) } : {})}
+              start({ ...end, ...(job.kind === "ask" ? { chat_ids: chosen.map((p) => p.chat_id) } : timing ? { timing: toSend(timing) } : {}) })}
           >
             {busy === "confirm" ? "Working…" : confirmLabel}
           </Button>

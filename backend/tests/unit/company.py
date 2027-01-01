@@ -112,18 +112,23 @@ class Store:
 
     async def create(
         self, request_id, requester, owner, topics, question, leg=None, origin="", wanted="",
-        draft="",
+        draft="", until=None,
     ):
         if request_id in self.requests:
             return self.requests[request_id], False
         made = BotRequest(
             request_id, requester, owner, topics, question, "drafting",
-            created_at=now(), expires_at=leg.expires_at if leg else now() + OWNER_TIME,
+            created_at=now(), expires_at=leg.expires_at if leg else until or now() + OWNER_TIME,
             trace=tracing.origin(), leg=leg.id if leg else "", origin=origin, wanted=wanted,
             draft=draft, notice=bool(leg and leg.notice),
         )  # fmt: skip
         self.requests[request_id] = made
         return made, True
+
+    async def extend(self, requester, request_id, until):
+        found = self.requests.get(request_id)
+        if found and found.requester == requester:
+            self.change(request_id, ("drafting", "pending"), expires_at=until)
 
     async def get(self, request_id):
         return self.requests.get(request_id)
@@ -226,6 +231,11 @@ class Legs:
         self.rows[leg.id] = leg
         self.rows.update({child.id: child for child in children})
         return True
+
+    async def extend(self, root, until):
+        for leg in await self.tree(root):
+            if leg.open:
+                self.rows[leg.id] = replace(leg, expires_at=until)
 
     async def forget(self, root):
         self.rows = {k: leg for k, leg in self.rows.items() if leg.root != root}

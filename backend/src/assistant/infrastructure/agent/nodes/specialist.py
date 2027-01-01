@@ -216,10 +216,8 @@ class SpecialistNode:
             extra += follow_up.WATCH_PROMPT.format(now=now)
         contacting = state.get("contact") and "erp" in available and self._ask_people
         if contacting:
-            tools = [
-                *tools,
-                contact.contact_tool(tools, jobs, state["contact"], self._ask_people.prepare),
-            ]
+            prepare = partial(self._ask_people.prepare, until=state.get("contact_until"))
+            tools = [*tools, contact.contact_tool(tools, jobs, state["contact"], prepare)]
             prepares.append("select_people")
             extra += contact.PROMPT.format(message=state["contact"])
         not_asked = not changing and not prepares and any(allowed.values())

@@ -7,12 +7,13 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import AwareDatetime, BaseModel, Field
 
-from assistant.application.use_cases.manage_jobs import Telling, Timing
+from assistant.application.use_cases.manage_jobs import GiveUp, Telling, Timing
 from assistant.domain.entities.job import Job, Poll, Schedule
 from assistant.domain.entities.timeline import shown
 from assistant.domain.policies import access
 from assistant.domain.policies.jobs import (
     MAX_CRONS,
+    MAX_DURATION,
     MAX_IN_ANSWER,
     MAX_PEOPLE,
     MAX_TEXT,
@@ -41,7 +42,15 @@ class Told(BaseModel):
     sure: bool = False
 
 
+class ChosenEnd(BaseModel):
+    """When to stop waiting for people or a record: a length, or a time."""
+
+    hours: Annotated[int, Field(ge=0, le=24 * MAX_DURATION.days)] = 0
+    until: AwareDatetime | None = None
+
+
 class Confirmed(BaseModel):
+    give_up: ChosenEnd | None = None
     chat_ids: Annotated[list[str], Field(max_length=MAX_PEOPLE)] | None = None
     direct: bool = False
     timing: ChosenTiming | None = None
@@ -106,9 +115,16 @@ async def confirm(job_id: UUID, body: Confirmed, user: CurrentUser) -> dict:
     timing = Timing(**dict(body.timing)) if body.timing else None
     told = body.telling
     telling = Telling([str(p) for p in told.people], told.message, told.sure) if told else None
+    give_up = GiveUp(**dict(body.give_up)) if body.give_up else None
     return as_dict(
-        await manage.confirm(str(job_id), body.chat_ids, body.direct, timing, telling)
+        await manage.confirm(str(job_id), body.chat_ids, body.direct, timing, telling, give_up)
     )
+
+
+@router.post("/{job_id}/end")
+async def change_end(job_id: UUID, body: ChosenEnd, user: CurrentUser) -> dict:
+    """Gives something that is running more or less time."""
+    return as_dict(await user.manage_jobs.change(str(job_id), GiveUp(**dict(body))))
 
 
 @router.post("/{job_id}/dismiss")

@@ -46,6 +46,7 @@ from assistant.domain.policies.access import (
     worded,
 )
 from assistant.domain.policies.goal import is_marked, mark
+from assistant.domain.policies.jobs import MAX_DURATION
 
 NOT_CERTAIN = " (not certain)"
 NOTHING = "The assistant found nothing that answers it."
@@ -274,11 +275,18 @@ class Orchestrator:
         key: str,
         leg_id: str = "",
         wanted: str = "",
+        until: datetime | None = None,
     ) -> Reply:
-        """Puts the question to the owner. Nothing is answered until they press Send."""
+        """Puts the question to the owner. Nothing is answered until they press Send. `until`: how
+        long the asker waits, who may change that while it waits."""
         owner = await self._owner(bot_id)
+        now = datetime.now(UTC)
+        if until and not now < until <= now + MAX_DURATION:
+            until = None
         found = await self._mine(requester, owner, key)
         if found:
+            if until and not found.leg and found.expires_at != until:
+                await self._store.extend(requester, found.id, until)
             return _standing(found)
         asked = _Asked(requester, owner, _checked(question), _short(wanted), datetime.now(UTC))
         asked.leg = await self._leg(requester, owner, leg_id)
@@ -288,7 +296,7 @@ class Orchestrator:
         if not topics:
             await self._refused(requester, owner, asked.question, asked.origin)
             return REFUSED
-        return await self._put(asked, topics, key, asked.wanted)
+        return await self._put(asked, topics, key, asked.wanted, until=until)
 
     async def _put(
         self,
@@ -301,6 +309,7 @@ class Orchestrator:
         steps: list[tuple[str, dict]] = (),
         seen: BotAnswer | None = None,
         still: str = "",
+        until: datetime | None = None,
     ) -> Reply:
         """Makes the card. `draft`: what was found already, which only the owner sees. `seen`: all
         that the assistant said after looking, also if it answers nothing. `still`: the open parts,
@@ -312,7 +321,7 @@ class Orchestrator:
             return Reply("refused", f"{MAX_WAITING} of your questions already wait for an answer.")
         request, new = await self._store.create(
             request_id_of(asked.requester, key), asked.requester, asked.owner, topics,
-            asked.question, asked.leg, asked.origin, wanted, draft,
+            asked.question, asked.leg, asked.origin, wanted, draft, until,
         )  # fmt: skip
         if new:
             with tracing.step("colleague", "question put"):

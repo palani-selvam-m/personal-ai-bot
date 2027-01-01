@@ -8,6 +8,7 @@ import Initials from "../../shared/components/Initials.jsx";
 import Loader from "../../shared/components/Loader.jsx";
 import { useOnce } from "../../shared/utils/useOnce.js";
 import { when } from "../jobs/JobCard.jsx";
+import { closesSoon } from "./soon.js";
 import Goal from "./Goal.jsx";
 import { NAMES } from "./names.js";
 
@@ -106,6 +107,7 @@ export default function Question({ item, run }) {
           </p>
           <small className="muted">{item.through ? `Passed on by ${item.through}, who also sees your answer` : "Asked via their assistant"} • Expires {when(item.expires_at)}</small>
         </div>
+        {closesSoon(item) && <span className="badge attention">Closes soon</span>}
         <span className="badge attention">{drafting ? "Your assistant is working" : "Needs your reply"}</span>
       </header>
       <blockquote>

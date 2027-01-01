@@ -245,6 +245,7 @@ class PretendBots:
         self.doubts, self.only_closed = {}, {}  # who is not sure, or lacks what is not shared
         self.closed, self.unread = [], []
         self.failed, self.broken, self.told, self.reviewed = {}, {}, [], []
+        self.evidence, self.unproven = [], set()  # what the check saw; who says what nobody knows
 
     async def connected(self, owner):
         return self.sources[EMAIL[owner]]
@@ -252,7 +253,8 @@ class PretendBots:
     async def useful(self, question, topics):
         return topics
 
-    async def review(self, question, answer, own, closed=(), unread=()):
+    async def review(self, question, answer, own, closed=(), unread=(), evidence=""):
+        self.evidence.append(evidence)
         who = answer.split(" says")[0]
         self.checked.append((question, answer))
         self.reviewed.append((who, own))
@@ -297,7 +299,10 @@ class PretendBots:
             elif problem:
                 raise problem
         looked = self.looked.get(owner, sorted(sources))
-        return BotAnswer(f"{owner} says: fine.", failed=self.failed.get(owner, []), looked=looked)
+        return BotAnswer(
+            f"{owner} says: fine.", failed=self.failed.get(owner, []), looked=looked,
+            evidence=f"RECORDS of {owner}", unproven=owner in self.unproven,
+        )  # fmt: skip
 
     @property
     def who(self):

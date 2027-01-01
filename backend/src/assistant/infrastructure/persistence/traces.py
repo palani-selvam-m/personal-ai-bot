@@ -156,8 +156,9 @@ class PostgresTraces:
         """The latest first, and at most a page. `before`: the last one of the page before."""
         async with self._database.system_connection() as db:
             rows = await db.fetch(
-                "select t.*, coalesce(u.name, '') as person from traces t "
-                "left join app_users u on u.id = t.user_id "
+                "select t.*, coalesce(u.name, '') as person, coalesce(r.rating, '') as rating "
+                "from traces t left join app_users u on u.id = t.user_id "
+                "left join ratings r on r.trace = t.id and r.user_id = t.user_id "
                 "where t.started_at > now() - $1::interval and (t.kind = any($2)) = $3 "
                 "and ($4::uuid is null or t.user_id = $4) and ($5 = '' or t.kind = $5) "
                 "and ($6 = '' or t.status = $6) and ($7 = '' or (t.started_at, t.id) < "
@@ -267,8 +268,16 @@ class PostgresTraces:
                 "and started_at > now() - $1::interval group by name "
                 "order by failures desc, seconds desc limit 20"
             )
+            # Only how many. What they were about is in the requests, and never the texts.
+            ratings = await read(
+                "select count(*) filter (where rating = 'up') as good, "
+                "count(*) filter (where rating = 'down') as bad, "
+                "count(*) filter (where allowed) as examples "
+                "from ratings where created_at > now() - $1::interval"
+            )
         return {
             "totals": totals[0],
+            "ratings": ratings[0],
             "people": people,
             "models": models,
             "work": work,

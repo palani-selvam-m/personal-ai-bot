@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4, uuid5
 
 from assistant.application import tracing
+from assistant.application.breaker import STOPPED, Breaker
 from assistant.application.patience import patient
 from assistant.application.ports.requests import (
     BotAnswer,
@@ -86,7 +87,9 @@ class Orchestrator:
         legs: LegStore | None = None,
         wake: Callable[[str], Awaitable[None]] | None = None,
         turns: Turns | None = None,  # without it there is only this server
+        breaker: Breaker | None = None,
     ) -> None:
+        self._breaker = breaker or Breaker()
         self._turns = turns
         self._legs = legs  # questions that are passed along the chart
         self._wake = wake  # goes on with such a question once its owner has decided
@@ -144,15 +147,27 @@ class Orchestrator:
             only_off = off and not missing and asks == [RequestType.QUESTION]
             checked = Checked([], False, closed=whole) if only_off else Checked(whole, False)
             return await self._give(asked, BotAnswer(""), checked, asks, off, warnings)
+        by_hand = await asyncio.to_thread(self._breaker.stopped_by_hand)
+        if by_hand or not self._breaker.may_try():
+            # Nothing is looked up now, so it goes to the owner or on to the people below.
+            return await self._give(
+                asked, BotAnswer(""), Checked(whole, False), asks, [], [*warnings, STOPPED],
+                failed=True,
+            )  # fmt: skip
         try:
             with self._tracer.of(owner).trace("colleague", "answer at once"):
                 answer = await self._answer(
                     asked.origin or requester, owner, asked.text, open_, about
                 )
+                self._breaker.worked()
                 checked = await self._review(
                     asked.text, answer, whole, not about, [] if about else off
                 )
+        except asyncio.CancelledError:
+            self._breaker.gave_up()
+            raise
         except Exception as error:
+            self._breaker.failed()
             log.warning("A bot could not answer: %s", type(error).__name__)
             reason = "took too long" if isinstance(error, TimeoutError) else "could not answer"
             warnings.append(f"The assistant {reason}.")
@@ -555,15 +570,16 @@ class Orchestrator:
         try:
             checked = await self._responder.review(
                 question, answer.text, own, [LABELS[t] for t in off],
-                [LABELS[t] for t in _topics(set(answer.failed))],
+                [LABELS[t] for t in _topics(set(answer.failed))], answer.evidence,
             )  # fmt: skip
         except Exception as error:
             log.warning("An answer could not be checked: %s", type(error).__name__)
             return Checked(whole)
         if checked.open == [question]:  # all of it, but without the words around the marks
             checked = replace(checked, open=whole)
-        if checked.facts and not set(answer.looked) - set(answer.failed):
-            return Checked([], unsure=whole)  # it read nothing, so nothing supports it
+        nothing_read = not set(answer.looked) - set(answer.failed)
+        if checked.facts and (nothing_read or answer.unproven):
+            return Checked([], unsure=whole)  # nothing supports it, or not all of it
         return checked if checked.open or checked.closed or checked.facts else Checked(whole, False)
 
     # Shared

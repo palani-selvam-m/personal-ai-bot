@@ -1,4 +1,5 @@
 import asyncio
+import re
 from collections.abc import AsyncIterator, Callable, Iterable
 from contextlib import AsyncExitStack
 from datetime import date, datetime
@@ -20,7 +21,7 @@ from assistant.domain.entities.answer import Progress, TextDelta, TextReset
 from assistant.domain.entities.job import Job
 from assistant.domain.policies.access import Sharing
 from assistant.domain.policies.history import nearby
-from assistant.infrastructure.agent import contact, follow_up, sources, suggest
+from assistant.infrastructure.agent import contact, follow_up, proof, sources, suggest
 from assistant.infrastructure.agent.gate import Gate
 from assistant.infrastructure.agent.specialists import SPECIALISTS, Call, Specialist
 from assistant.infrastructure.agent.state import (
@@ -103,6 +104,7 @@ def _changes(prepares: list[str], opened: list[str]) -> str:
     return f"- Apart from {named} you can only read." if prepares else READ_ONLY
 
 
+DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 NEARBY = 4  # a specialist gets this part of the chat, because it reads it at every step
 RETRY_AFTER = 1.0  # seconds before a connection is tried once more
 TOOL_CALL_LIMIT = 12  # per assignment; after that it must answer from what it has
@@ -166,6 +168,7 @@ class SpecialistNode:
                 unread = [s for s in sources if s not in available]
                 failed = [*unread, *found.get("failed", [])]
                 held = gate.held if gate else []
+                warnings += found.get("warnings", [])
                 return {**found, "held": held, "warnings": warnings, "failed": failed}
             except MODEL_ERRORS:
                 raise
@@ -254,8 +257,26 @@ class SpecialistNode:
                 stream_mode=["values", "messages"] if state["is_answer"] else ["values"],
             )
         )
+        text = str(reply["messages"][-1].text)
+        evidence = [m.text for m in reply["messages"] if isinstance(m, ToolMessage)]
+        evidence += [m["content"] for m in reference]
+        # What the user and the task say is no record, but repeating it is no invention either.
+        said = [m["content"] for m in state["messages"]] + [assignment["task"]]
+        said += [m.text for m in state["memories"]] + [n.text for n in state.get("noted", [])]
+        said += [state["playbook"].text] if state["playbook"] else []
+        # Days the model worked out to search by. A record number it made up is not among them.
+        said += [
+            day
+            for m in reply["messages"]
+            for call in getattr(m, "tool_calls", None) or []
+            for day in DAY.findall(str(call["args"]))
+        ]
+        unproven = await proof.baseless(self._settings, text, [*evidence, *said])
         return {
-            "findings": [{**assignment, "text": str(reply["messages"][-1].text)}],
+            "findings": [{**assignment, "text": text}],
+            "evidence": evidence,
+            "unproven": unproven,
+            "warnings": [proof.warning(unproven)] if unproven else [],
             "suggested": suggested,
             "jobs": jobs,
             "sources": sources.collect(reply["messages"], getattr(self._mcp, "erp_url", "")),

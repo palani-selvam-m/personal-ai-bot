@@ -21,6 +21,7 @@ import { RobotFace } from "../../shared/components/Robot.jsx";
 import Initials from "../../shared/components/Initials.jsx";
 import TimelineLink from "../requests/TimelineLink.jsx";
 import Mentioned from "./Mentioned.jsx";
+import Rated from "./Rated.jsx";
 
 const LOGOS = { gmail: GmailLogo, outlook: OutlookLogo, erp: ErpLogo, teams: TeamsLogo, autobot: RobotFace };
 
@@ -108,7 +109,7 @@ function Asked({ questions }) {
 }
 
 // `children` are the cards that belong to this answer: what was learned, suggested or prepared.
-export default function Message({ message: m, names = [], busy, onEdit, onAgain, onRate, name, children }) {
+export default function Message({ message: m, names = [], busy, onEdit, onAgain, onRate, onExample, name, children }) {
   const [copied, setCopied] = useState(false);
 
   function copy() {
@@ -207,6 +208,10 @@ export default function Message({ message: m, names = [], busy, onEdit, onAgain,
           </>
         )}
       </div>
+      {/* Asked right after the click. In a chat opened later only what was agreed to is shown. */}
+      {m.trace && m.rating && (m.example || m.justRated) && (
+        <Rated rating={m.rating} trace={m.trace} example={m.example} onExample={onExample} />
+      )}
     </div>
   );
 }

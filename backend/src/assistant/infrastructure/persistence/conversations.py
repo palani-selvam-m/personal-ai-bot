@@ -62,9 +62,12 @@ class PostgresConversations:
         async with self._database.connection(self._user_id) as db:
             rows = await db.fetch(
                 "select m.role, m.content, m.tools_used, m.warnings, m.actions, m.jobs, m.sources, "
-                "m.changes "
+                "m.changes, m.trace, coalesce(r.rating, '') as rating, "
+                "coalesce(r.allowed, false) as example "
                 "from messages m "
                 "join conversations c on c.id = m.conversation_id "
+                "left join ratings r on r.user_id = c.user_id and r.trace = m.trace "
+                "and m.trace <> '' and m.role = 'assistant' "
                 "where c.user_id = $1 and c.id = $2 order by m.id",
                 self._user_id,
                 UUID(conversation_id),
@@ -81,6 +84,9 @@ class PostgresConversations:
                 jobs=list(map(str, row["jobs"])),
                 sources=self._opened(row["sources"]),
                 changes=list(map(str, row["changes"])),
+                trace=row["trace"],
+                rating=row["rating"],
+                example=row["example"],
             )
             for row in rows
         ]
@@ -114,7 +120,7 @@ class PostgresConversations:
             await db.executemany(
                 "insert into messages "
                 "(conversation_id, role, content, tools_used, warnings, actions, jobs, sources, "
-                "changes) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+                "changes, trace) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
                 [
                     (
                         found,
@@ -126,6 +132,7 @@ class PostgresConversations:
                         list(map(UUID, m.jobs)),
                         self._sealed(m.sources),
                         list(map(UUID, m.changes)),
+                        m.trace,
                     )
                     for m in messages
                 ],
@@ -150,7 +157,11 @@ class PostgresConversations:
 
     async def delete(self, conversation_id: str) -> None:
         async with self._database.connection(self._user_id) as db:
-            for table, column in (("chat_notes", "conversation_id"), ("conversations", "id")):
+            for table, column in (
+                ("chat_notes", "conversation_id"),
+                ("ratings", "conversation_id"),
+                ("conversations", "id"),
+            ):
                 await db.execute(
                     f"delete from {table} where user_id = $1 and {column} = $2",
                     self._user_id,

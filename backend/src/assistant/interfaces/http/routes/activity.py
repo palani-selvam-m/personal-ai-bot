@@ -1,9 +1,11 @@
 """What the app did, for how long and at what cost. Only for the people in ADMIN_EMAILS."""
 
+import asyncio
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel
 
 from assistant.container import Container
 from assistant.infrastructure.persistence.traces import PAGE
@@ -23,6 +25,12 @@ router = APIRouter(
     prefix="/activity",
     dependencies=[Depends(require_trusted), Depends(require_administrator)],
 )
+
+
+class BotsSwitch(BaseModel):
+    paused: bool
+
+
 Days = Annotated[int, Query(ge=1, le=365)]
 Number = Annotated[str, Query(pattern="^([0-9a-f]{32})?$")]
 
@@ -43,6 +51,13 @@ async def overview(request: Request, days: Annotated[int, Query(ge=1, le=90)] = 
         "free": container.settings.ai_provider == "gemini",
         "langfuse": container.langfuse.configured,
     }
+
+
+@router.put("/bots", status_code=204)
+async def switch_bots(body: BotsSwitch, request: Request) -> None:
+    """Stops bots from answering each other, or lets them go on. People's own bots go on anyway."""
+    breaker = request.app.state.container.breaker
+    await asyncio.to_thread(breaker.stop if body.paused else breaker.go_on)
 
 
 @router.get("/requests")

@@ -43,6 +43,11 @@
 .message th, .message td { border: 1px solid var(--border-subtle); padding: 0.35rem 0.6rem; text-align: left; }
 .message .stopped { color: var(--text-muted); font-style: italic; }
 .msg-tools { display: flex; gap: 0.15rem; min-height: 30px; }
+.rated { grid-column: 2; display: grid; gap: 0.55rem; max-width: 34rem; margin-top: 0.4rem; padding: 0.8rem 1rem; font-size: 0.9rem;
+  background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 12px; }
+.rated p { margin: 0; line-height: 1.5; }
+.rated textarea { width: 100%; resize: vertical; }
+.rated .buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .chips { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; font-size: 0.78rem; color: var(--text-muted); }
 .chip { display: inline-flex; align-items: center; gap: 0.3rem; background: var(--bg-subtle); border-radius: 99px;
   padding: 0.15rem 0.6rem; }
@@ -135,7 +140,7 @@
   .composer-foot > .spacer { display: none; }
   .turn.bot { grid-template-columns: minmax(0, 1fr); }
   .turn.bot > .speaker { display: none; }
-  .turn.bot > .msg-tools { grid-column: 1; }
+  .turn.bot > .msg-tools, .turn.bot > .rated { grid-column: 1; }
   .turn.user .msg-tools { margin-right: 0; }
   .bubble .initials { display: none; }
 }

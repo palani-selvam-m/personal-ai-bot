@@ -244,6 +244,8 @@ class LangGraphAgent:
             sources=list(dict.fromkeys(sources))[:MAX_SOURCES],
             failed=list(dict.fromkeys(state.get("failed", []))),
             changes=state.get("held", []),
+            evidence=state.get("evidence", []),
+            unproven=list(dict.fromkeys(state.get("unproven", []))),
         )
 
     async def _controlled(self, can_act: bool, own_chat: bool) -> AgentState:

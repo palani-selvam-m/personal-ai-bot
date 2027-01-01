@@ -136,6 +136,7 @@ class AskAgent:
     async def _save(
         self, conversation_id: str | None, question: str, answer: Answer, before: list[Message]
     ) -> Answer:
+        answer = replace(answer, trace=tracing.current())
         if answer.actions:
             try:
                 answer = replace(answer, actions=await self._actions.add(answer.actions))
@@ -166,6 +167,7 @@ class AskAgent:
             [job.id for job in answer.jobs],
             answer.sources,
             [change.id for change in answer.changes],
+            answer.trace,
         )
         try:
             await self._conversations.append(conversation_id, [asked, reply])

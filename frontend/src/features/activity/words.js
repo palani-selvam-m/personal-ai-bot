@@ -102,3 +102,4 @@ export function money(cost, unpriced = 0) {
 }
 export const moment = (at) =>
   at ? new Date(at).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "–";
+export const clock = (at) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });

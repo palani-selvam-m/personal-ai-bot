@@ -20,6 +20,7 @@ from assistant.infrastructure.persistence.cleanup import Cleanup
 from assistant.infrastructure.persistence.conversations import PostgresConversations
 from assistant.infrastructure.persistence.jobs import PostgresJobs
 from assistant.infrastructure.persistence.memories import PostgresMemories
+from assistant.infrastructure.persistence.ratings import PostgresRatings
 from assistant.infrastructure.persistence.requests import PostgresRequests
 from assistant.infrastructure.persistence.runs import PostgresRuns
 from tests.integration.test_persistence import (
@@ -93,7 +94,12 @@ def test_each_kind_goes_just_after_its_time_and_the_report_says_how_many():
             arrivals = PostgresArrivals(database, A, cipher)
             mail = Arrival("gmail", f"m{days}", "t", "mail", "Ravi", "Plan", "Hi", "", NOW)
             await arrivals.keep("gmail", News([mail], "1"), timedelta(minutes=1))
+            trace = f"{new()}".replace("-", "")
+            await PostgresRatings(database, A, cipher).rate(trace, "up", [])
             async with database.system_connection() as db:
+                kept["ratings"] = str(await db.fetchval(
+                    "select id from ratings where trace = $1", trace
+                ))  # fmt: skip
                 kept["chat_notes"] = str(await db.fetchval(
                     "insert into chat_notes (user_id, title, content) values ($1, '', '') "
                     "returning id", A,
@@ -101,6 +107,7 @@ def test_each_kind_goes_just_after_its_time_and_the_report_says_how_many():
                 kept["arrivals"] = str(await db.fetchval(
                     "select id from arrivals where external_id = $1", f"m{days}"
                 ))  # fmt: skip
+            await set_age(database, "ratings", kept["ratings"], created_at=365 + days)
             await set_age(database, "chat_notes", kept["chat_notes"], updated_at=180 + days)
             await set_age(database, "arrivals", kept["arrivals"], created_at=30 + days)
             async with database.system_connection() as db:

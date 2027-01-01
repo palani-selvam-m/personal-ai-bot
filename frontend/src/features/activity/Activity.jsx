@@ -4,13 +4,14 @@ import { RetryIcon } from "../../shared/components/Icons.jsx";
 import Loader from "../../shared/components/Loader.jsx";
 import Tabs from "../../shared/components/Tabs.jsx";
 import { apiGet } from "../../shared/api/client.js";
+import BotsCard from "./BotsCard.jsx";
 import Entries from "./Entries.jsx";
 import Overview from "./Overview.jsx";
 import { KINDS, STATUS } from "./words.js";
 import "./activity.css";
 
 // What the app did, for how long and at what cost. The server decides who may open it.
-export default function Activity() {
+export default function Activity({ bots }) {
   const [tab, setTab] = useState("overview");
   const [days, setDays] = useState(7);
   const [overview, setOverview] = useState(null);
@@ -47,6 +48,7 @@ export default function Activity() {
           </div>
           <Button onClick={async () => { setVersion((n) => n + 1); await load(); }}><RetryIcon /> Refresh</Button>
         </div>
+        <BotsCard state={bots} />
         <Tabs label="Show" value={tab} onChange={setTab}
           items={[["overview", "Overview"], ["requests", "Requests"], ["events", "Sign-ins & connections"]]} />
         <div className="filters">

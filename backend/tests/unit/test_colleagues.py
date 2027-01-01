@@ -18,7 +18,7 @@ from assistant.application.use_cases.ask_people import Asked, PeopleQuestion, Sa
 from assistant.application.use_cases.manage_jobs import ManageJobs
 from assistant.application.use_cases.run_jobs import RunJobs
 from assistant.config import Settings
-from assistant.domain.entities.answer import Message, Source
+from assistant.domain.entities.answer import Answer, Message, Source
 from assistant.domain.entities.identity import SINGLE_USER, Identity
 from assistant.domain.entities.job import Colleague, Job
 from assistant.domain.policies.access import FOR_EACH, RequestType, Sharing, for_each
@@ -517,9 +517,7 @@ def test_the_answering_bot_gets_no_memory_no_people_and_nothing_to_change(monkey
             warnings = ["https://erp.example failed: token x"]
             used = ["get_list", "gmail_search", "suggest_actions"]
             failed = made.get("failed", [])
-            return SimpleNamespace(
-                text="Fine.", warnings=warnings, failed=failed, tools_used=used
-            )
+            return Answer("Fine.", used, warnings, failed=failed)
 
     monkeypatch.setattr(answer_for_others, "LangGraphAgent", Agent)
     person = SimpleNamespace(

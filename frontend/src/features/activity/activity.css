@@ -1,5 +1,8 @@
 .filters { display: flex; flex-wrap: wrap; gap: 0.8rem; }
 .filters label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.8rem; color: var(--text-secondary); }
+.bots-card { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem 1.5rem; }
+.bots-card > div { flex: 1 1 20rem; }
+.bots-card p { margin: 0.35rem 0 0; line-height: 1.5; }
 .sums-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.8rem; }
 .sum-tile { display: flex; flex-direction: column; gap: 0.2rem; padding: 1rem; }
 .sum-tile .muted { font-size: 0.82rem; line-height: 1.4; }

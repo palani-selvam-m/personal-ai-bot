@@ -1,0 +1,73 @@
+# The app on a server. See HOSTING.md. Start: docker compose up -d --build
+name: autobot
+
+x-logs: &logs  # so that they never fill the disk
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
+services:
+  app:
+    build: { context: ., dockerfile: docker/Dockerfile, target: app }
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    environment:
+      TEAMS_MCP_PATH: ""  # the one in the image, whatever .env says
+    volumes:
+      - ./.env:/run/given/env:ro
+      - ${GOOGLE_PUBSUB_KEY_FILE:-/dev/null}:/run/given/pubsub.json:ro
+      - data:/app/backend/data
+      - ./desktop/dist:/app/desktop/dist:ro  # the robot's installer, if there is one
+    tmpfs: [/run/app]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+    logging: *logs
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL in .env, such as https://autobot.duckdns.org}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+    logging: *logs
+
+  # Our own database. Only with COMPOSE_PROFILES=db in .env; otherwise DATABASE_URL leads elsewhere.
+  # No port is open, so only the other parts here can reach it.
+  db:
+    image: pgvector/pgvector:pg17
+    profiles: [db]
+    restart: unless-stopped
+    command: postgres -c shared_buffers=256MB -c effective_cache_size=768MB
+    environment:
+      POSTGRES_USER: autobot
+      POSTGRES_DB: autobot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    volumes: [database:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD, pg_isready, -U, autobot]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: *logs
+
+  backup:
+    build: { context: ., dockerfile: docker/Dockerfile, target: backup }
+    restart: unless-stopped
+    init: true
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+      BACKUP_UPLOAD_URL: ${BACKUP_UPLOAD_URL:-}
+      PGSSLMODE: require  # unless the address says otherwise
+    volumes: [./backups:/backups]
+    logging: *logs
+
+volumes:
+  data:
+  database:
+  certificates:

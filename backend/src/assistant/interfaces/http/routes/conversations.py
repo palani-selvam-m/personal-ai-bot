@@ -1,7 +1,7 @@
 from dataclasses import asdict
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
 from assistant.interfaces.http.middleware.access import require_trusted
@@ -33,5 +33,9 @@ async def rename_conversation(conversation_id: UUID, body: Title, user: CurrentU
 
 
 @router.delete("/{conversation_id}", status_code=204)
-async def delete_conversation(conversation_id: UUID, user: CurrentUser) -> None:
+async def delete_conversation(
+    conversation_id: UUID, request: Request, user: CurrentUser
+) -> None:
     await user.conversations.delete(str(conversation_id))
+    questions = request.app.state.container.questions
+    await questions.chat_deleted(user.identity.id, str(conversation_id))

@@ -7,6 +7,16 @@ from assistant.domain.entities.answer import Answer
 RunStatus = Literal["running", "done", "failed", "stopped", "interrupted"]
 
 
+@dataclass(frozen=True)
+class Queued:
+    """Written while an answer was being made in the same chat. It is asked when its turn comes."""
+
+    id: str  # also that of its run later
+    conversation_id: str
+    question: str
+    mentions: tuple[str, ...] = ()  # IDs of people picked with @
+
+
 @dataclass
 class Run:
     """An answer being made, or one that has just ended. It does not depend on an open page."""

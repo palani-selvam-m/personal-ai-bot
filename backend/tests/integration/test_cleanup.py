@@ -11,7 +11,7 @@ from assistant.domain.entities.change import Change
 from assistant.domain.entities.conversation import SavedMessage
 from assistant.domain.entities.job import Job, Person, Watch
 from assistant.domain.entities.memory import Memory
-from assistant.domain.entities.run import Run
+from assistant.domain.entities.run import Queued, Run
 from assistant.domain.policies.access import RequestType, Sharing
 from assistant.infrastructure.persistence.actions import PostgresActions
 from assistant.infrastructure.persistence.arrivals import PostgresArrivals
@@ -20,6 +20,7 @@ from assistant.infrastructure.persistence.cleanup import Cleanup
 from assistant.infrastructure.persistence.conversations import PostgresConversations
 from assistant.infrastructure.persistence.jobs import PostgresJobs
 from assistant.infrastructure.persistence.memories import PostgresMemories
+from assistant.infrastructure.persistence.queue import PostgresQueue
 from assistant.infrastructure.persistence.ratings import PostgresRatings
 from assistant.infrastructure.persistence.requests import PostgresRequests
 from assistant.infrastructure.persistence.runs import PostgresRuns
@@ -90,6 +91,9 @@ def test_each_kind_goes_just_after_its_time_and_the_report_says_how_many():
             run = kept["runs"] = new()
             await PostgresRuns(database, A, cipher).add(Run(run, "", "Late?", NOW))
             await set_age(database, "runs", run, created_at=1 + days)
+            queued = kept["queued_questions"] = new()
+            await PostgresQueue(database, A, cipher).add(Queued(queued, new(), "And then?"))
+            await set_age(database, "queued_questions", queued, created_at=30 + days)
             await requests.record(B, A, "tasks", "answered", exchange)
             arrivals = PostgresArrivals(database, A, cipher)
             mail = Arrival("gmail", f"m{days}", "t", "mail", "Ravi", "Plan", "Hi", "", NOW)
@@ -222,6 +226,16 @@ def test_the_pages_are_told_of_changes_and_never_because_something_was_read():
         await tells("jobs", jobs.close(job.id, "done", "Done"), times=0)  # it was over already
         await tells("jobs", jobs.seen([job.id]))
 
+        queue, (one, two) = PostgresQueue(database, A, cipher, live), (new(), new())
+        await tells("queue", queue.add(Queued(one, chat, "And then?")))
+        await tells("queue", queue.add(Queued(one, chat, "And then?")), times=0)  # it is there
+        await tells("queue", queue.reword(Queued(one, chat, "And now?")))
+        await tells("queue", queue.put_first(chat, one))
+        await tells("queue", queue.take(chat, one))
+        await tells("queue", queue.take(chat, one), times=0)
+        await tells("queue", queue.add(Queued(two, chat, "Also")))
+        await tells("queue", queue.remove(chat, two))
+
         # Whoever is asked hears of it, whoever did it.
         await tells("requests", requests.save_sharing(A, RequestType.TASK_STATUS, Sharing.ASK))
         asked = request, B, A, [RequestType.TASK_STATUS], "Late?"
@@ -240,6 +254,7 @@ def test_the_pages_are_told_of_changes_and_never_because_something_was_read():
         await tells("requests", requests.record(B, A, "tasks", "answered", request))
 
         for read in (
+            queue.waiting(chat),
             chats.all(), chats.messages(chat), memories.all(), memories.recall("Hi"),
             actions.recent(), actions.get([action.id]), changes.recent(), changes.get([change.id]),
             jobs.recent(), jobs.running(), jobs.get([job.id]),

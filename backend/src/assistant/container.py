@@ -18,6 +18,7 @@ from assistant.application.ports.conversations import ConversationPort
 from assistant.application.ports.jobs import JobStorePort
 from assistant.application.ports.live import SILENT, LivePort
 from assistant.application.ports.memory import MemoryPort
+from assistant.application.ports.queue import QueuePort
 from assistant.application.ports.ratings import RatingPort
 from assistant.application.ports.runs import RunStorePort
 from assistant.application.use_cases.ask_agent import AskAgent
@@ -30,6 +31,7 @@ from assistant.application.use_cases.keep_notes import KeepNotes
 from assistant.application.use_cases.manage_jobs import ManageJobs
 from assistant.application.use_cases.notice_arrivals import Inbox, NoticeArrivals
 from assistant.application.use_cases.orchestrator import Orchestrator, request_id_of
+from assistant.application.use_cases.queue_questions import QueueQuestions
 from assistant.application.use_cases.run_answers import RunAnswers
 from assistant.application.use_cases.run_chain import RunChain
 from assistant.application.use_cases.run_jobs import RunEveryonesJobs, RunJobs
@@ -78,6 +80,7 @@ from assistant.infrastructure.persistence.notes import (
 )
 from assistant.infrastructure.persistence.org_chart import PostgresOrgChart
 from assistant.infrastructure.persistence.postgres import Postgres
+from assistant.infrastructure.persistence.queue import PostgresQueue
 from assistant.infrastructure.persistence.ratings import Examples, PostgresRatings
 from assistant.infrastructure.persistence.requests import PostgresRequests
 from assistant.infrastructure.persistence.runs import PostgresRuns
@@ -116,6 +119,7 @@ class Assistant:
     changes: ChangeStorePort  # what waits for their click because of that
     jobs: JobStorePort
     runs: RunStorePort  # questions being answered at the moment
+    queue: QueuePort  # those that wait until the one before is answered
     ask_agent: AskAgent
     decide_actions: DecideActions
     decide_changes: DecideChanges
@@ -179,6 +183,7 @@ class Container(Assistant):
     tracer: tracing.Tracer
     live: LiveHub  # everyone's open pages
     run_answers: RunAnswers
+    questions: QueueQuestions
     cleanup: Cleanup
     quiet_chats: NoteQuietChats
     # New messages in everyone's mail and chats.
@@ -213,6 +218,13 @@ class Container(Assistant):
             await asyncio.to_thread(self.read_connections, user_id)
             user = await self.still_employed(user)
         return user
+
+    async def may_use(self, user_id: str) -> bool:
+        """For what goes on after the request it began with."""
+        if not self.settings.onboarding_enabled:
+            return True
+        user = await self.person(user_id)
+        return bool(user and user.ready)
 
     async def confirm(self, state: str, code: str, user: Identity | None = None) -> Identity:
         """Finishes an ERP sign-in, which both signs someone in and connects their ERP.
@@ -461,6 +473,7 @@ def build_assistant(
         changes=changes,
         jobs=jobs,
         runs=PostgresRuns(postgres, user_id, cipher),
+        queue=PostgresQueue(postgres, user_id, cipher, live),
         arrivals=arrivals,
         ratings=PostgresRatings(postgres, user_id, cipher),
         notes=notes,
@@ -555,6 +568,7 @@ def build_container(settings: Settings | None = None) -> Container:
     if settings.onboarding_enabled:
         announced += ["gmail"] if gmail_push.configured else []
         announced += ["teams"] if teams_process.usable else []
+    run_answers = RunAnswers(live)
     container = Container(
         settings=settings,
         store=store,
@@ -600,7 +614,8 @@ def build_container(settings: Settings | None = None) -> Container:
         langfuse=langfuse,
         tracer=tracer,
         live=live,
-        run_answers=RunAnswers(live),
+        run_answers=run_answers,
+        questions=QueueQuestions(run_answers, live, lambda user_id: container.may_use(user_id)),
         cleanup=Cleanup(
             postgres, settings.cleanup_enabled, timedelta(days=settings.notes_keep_days)
         ),

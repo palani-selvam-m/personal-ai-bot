@@ -8,7 +8,8 @@ from fastapi import APIRouter, Depends, Request
 from assistant.domain.entities.run import Run
 from assistant.interfaces.http.middleware.access import require_trusted
 from assistant.interfaces.http.middleware.current_user import CurrentUser
-from assistant.interfaces.http.routes.ask import AskRequest, spoken
+from assistant.interfaces.http.routes.ask import AskRequest
+from assistant.interfaces.http.routes.queue import TheAsker
 
 router = APIRouter(prefix="/runs", dependencies=[Depends(require_trusted)])
 
@@ -18,18 +19,16 @@ class NewRun(AskRequest):
 
 
 @router.post("", status_code=202)
-async def start(body: NewRun, request: Request, user: CurrentUser) -> None:
+async def start(body: NewRun, request: Request, user: CurrentUser, asker: TheAsker) -> dict:
+    """Answers it, or lets it wait if the chat is busy, which only the server knows for sure."""
     arguments = body.arguments(request)
     run = Run(
         str(body.id), str(body.conversation_id or ""), body.question.strip(), datetime.now(UTC)
     )
-    await request.app.state.container.run_answers.start(
-        user.identity.id,
-        run,
-        lambda: user.ask_agent.stream(**arguments),
-        user.runs,
-        lambda error: spoken(error, request),
+    queued = await request.app.state.container.questions.ask(
+        asker, run, tuple(arguments["mentions"]), lambda: user.ask_agent.stream(**arguments)
     )
+    return {"queued": queued}
 
 
 @router.post("/{run_id}/stop", status_code=204)

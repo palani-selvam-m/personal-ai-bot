@@ -121,6 +121,16 @@
 .composer textarea::-webkit-scrollbar { width: 8px; }
 .composer textarea::-webkit-scrollbar-button { display: none; }
 .composer textarea::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 99px; }
+.queue { border-bottom: 1px solid var(--border-subtle); padding: 0.5rem 1rem; font-size: 0.86rem; }
+.queue-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.75rem; color: var(--text-muted); font-size: 0.78rem; }
+.queue .speech-problem { padding: 0.3rem 0; }
+.queue ol { margin: 0; padding: 0; list-style: none; max-height: 11rem; overflow-y: auto; }
+.queue li { display: flex; align-items: center; gap: 0.3rem; padding: 0.15rem 0; }
+.queue li + li { border-top: 1px solid var(--border-subtle); }
+.queue li p { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue li button { min-height: 30px; flex: none; }
+.queue li .now { padding: 0.15rem 0.6rem; font-size: 0.78rem; }
+.composer .queue textarea { border: 1px solid var(--field-line); border-radius: 10px; padding: 0.4rem 0.6rem; font-size: 0.9rem; }
 .speech-problem { margin: 0; padding: 0.6rem 1rem 0; font-size: 0.82rem; color: var(--bad-text); }
 .composer-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.75rem; padding: 0.5rem 1rem;
   border-top: 1px solid var(--border-subtle); font-size: 0.75rem; color: var(--text-muted); }

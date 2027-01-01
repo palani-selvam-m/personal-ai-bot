@@ -208,6 +208,13 @@ appear at once. An answer is made by the app itself: you can refresh, close the 
 and it goes on. Only Stop ends it, or a restart of the app, after which you can ask again with Retry. What Teams, the
 ERP and mail have to say is still looked up at intervals, so that is as new as the last look.
 
+**Messages that wait.** While an answer is being made you can write on: up to 10 messages wait above the
+text box of each chat, encrypted, and are asked one after the other, also with the page closed. **Send
+now** stops the present answer and asks that one first; it is told what you stopped, but what was
+already done, such as a message sent, stays done. You can also edit or delete a waiting message. After
+Stop, a failed answer, a question Autobot asks you or a restart they wait until you write again or press
+**Continue**. This needs the database: after updating the app, run the `migrate` command.
+
 Without HTTPS a browser allows only six connections to one address, so on `localhost` keep to about five
 open tabs.
 
@@ -287,6 +294,7 @@ updating the app, run the `migrate` command.
 | Follow-ups, with their Teams messages | 30 days after they end, or as long as their chat if that is longer |
 | Questions between people, and the answers | 30 days |
 | New messages (sender, subject and the first lines) | 30 days, or until you disconnect the account |
+| Messages that wait in a chat | Until they are answered or deleted, 30 days at most |
 | ERP approvals, and who asked about whom | 1 year |
 | Good and bad ratings, and the answers people agreed to give as examples | 1 year, or until their chat is deleted |
 

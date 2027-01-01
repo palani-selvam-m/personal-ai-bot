@@ -7,7 +7,8 @@ from assistant.domain.entities.answer import AnswerEvent
 from assistant.domain.entities.run import Run
 
 Topic = Literal[
-    "jobs", "requests", "actions", "chats", "memories", "connections", "arrivals", "bots"
+    "jobs", "requests", "actions", "chats", "memories", "connections", "arrivals", "bots",
+    "queue",
 ]
 
 

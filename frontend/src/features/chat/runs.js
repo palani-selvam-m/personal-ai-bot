@@ -47,8 +47,9 @@ listen("ready", (state) => {
   put(next);
 });
 
-// Asks the question, and returns the ID of its run at once.
-export function startRun(body) {
+// Asks the question, and returns the ID of its run at once. `onQueued` is called if the chat was busy
+// after all, for example from another window: then the question waits for its turn.
+export function startRun(body, onQueued) {
   const id = crypto.randomUUID();
   const next = new Map(runs);
   for (const old of runs.values()) {
@@ -60,11 +61,21 @@ export function startRun(body) {
     steps: [], text: "", answer: null, problem: "", created_at: new Date().toISOString() };
   put(next.set(id, run));
   apiPost("/runs", { id, ...body }).then(
-    () => runs.get(id)?.status === "sending" && set({ ...runs.get(id), status: "running" }),
+    (sent) => {
+      if (runs.get(id)?.status !== "sending") return;
+      if (!sent?.queued) return set({ ...runs.get(id), status: "running" });
+      onQueued(id);
+      const without = new Map(runs);
+      without.delete(id);
+      put(without);
+    },
     (e) => ([403, 404].includes(e.status) ? stream(id, body) : end(id, { status: "failed", problem: e.message })),
   );
   return id;
 }
+
+// For a chat that is being answered: it waits there, or begins at once if that has just ended.
+export const sendLater = (body) => apiPost("/runs", { id: crypto.randomUUID(), ...body });
 
 const end = (id, values) => isActive(runs.get(id)) && set({ ...runs.get(id), ...values });
 
@@ -98,14 +109,13 @@ function watch(changed) {
   return () => watchers.delete(changed);
 }
 
-// The latest run of a chat.
-export function useRun(chatId) {
-  return useSyncExternalStore(watch, () => {
-    const mine = [...runs.values()].filter((r) => r.conversation_id === chatId);
-    const made = (run) => (isActive(run) ? Infinity : Date.parse(run.created_at));
-    return mine.reduce((last, run) => (last && made(last) > made(run) ? last : run), null);
-  });
+// Those of a chat, in the order they were asked.
+export function runsOf(chatId) {
+  const made = (run) => (isActive(run) ? Number.MAX_VALUE : Date.parse(run.created_at));
+  return [...runs.values()].filter((r) => r.conversation_id === chatId).sort((a, b) => made(a) - made(b));
 }
+
+export const useRun = (chatId) => useSyncExternalStore(watch, () => runsOf(chatId).at(-1) ?? null);
 
 export const useRunList = () => useSyncExternalStore(watch, () => list);
 

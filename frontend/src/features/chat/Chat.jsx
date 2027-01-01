@@ -29,7 +29,9 @@ import { fitting, mentionsIn, pieces, typedMention } from "./mentions.js";
 import { RobotOffer } from "../desktop/GetRobot.jsx";
 import Learned from "../memory/Learned.jsx";
 import Message, { MARKDOWN } from "./Message.jsx";
-import { isActive, startRun, stopRun, useRun } from "./runs.js";
+import Queue from "./Queue.jsx";
+import { isActive, runsOf, sendLater, startRun, stopRun, useRun } from "./runs.js";
+import { useQueue } from "./useQueue.js";
 import "./chat.css";
 
 const LONGEST = 4000; // letters in a question
@@ -160,8 +162,10 @@ export default function Chat({
   const run = useRun(chat.id); // the latest answer here. It is made on the server, page or no page
   const live = isActive(run) ? run : null;
   const busy = live !== null;
-  const asked = useRef(""); // the run whose question is among the messages
-  const taken = useRef(""); // the run whose reply is as well
+  const queue = useQueue(chat.id); // what was written meanwhile
+  const [unsent, setUnsent] = useState(""); // why the last message could not be added to it
+  const followed = useRef(new Map()); // run -> "asked" once its question is among the messages, or "over"
+  const opening = useRef(true);
   // Showing the chat afresh would lose an answer being made or a question being typed.
   busyRef.current = busy || question.trim() !== "";
   const scroller = useRef(null);
@@ -184,25 +188,28 @@ export default function Chat({
   // The floating robot shows what happens here. In a browser there is none.
   useEffect(() => desktop?.report({ listening: speaking }), [speaking]);
 
-  // Shows what became of the run: one asked here, or found under way when the chat was opened.
+  // Shows what became of each run: one asked here, one from the queue, or one found under way when
+  // the chat was opened. Several can have ended while the page was cut off.
   useEffect(() => {
-    if (!run || taken.current === run.id) return;
-    const known = asked.current === run.id;
-    asked.current = run.id;
-    if (isActive(run)) {
-      if (!known) setMessages((all) => [...all, { role: "user", content: run.question }]);
-      return;
-    }
-    taken.current = run.id;
-    if (!known && holds(messages, run)) return;
-    const question = known ? [] : [{ role: "user", content: run.question }];
+    const all = runsOf(chat.id);
+    all.forEach((one, i) => follow(one, opening.current && i < all.length - 1));
+    opening.current = false;
+  }, [run]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function follow(run, past) {
+    const state = followed.current.get(run.id);
+    if (state === "over") return;
+    followed.current.set(run.id, isActive(run) ? "asked" : "over");
+    const question = state ? [] : [{ role: "user", content: run.question }];
+    if (isActive(run)) return setMessages((all) => [...all, ...question]);
+    if (!state && (holds(messages, run) || (past && run.status !== "done"))) return;
     setMessages((all) => [...all, ...question, replyOf(run)]);
     if (run.status !== "done") return;
     onAnswer();
     if (run.answer.learned.length) onMemory();
     if (run.answer.actions.length || run.answer.changes.length) onAction();
     if (run.answer.jobs.length) jobs.refresh();
-  }, [run]); // eslint-disable-line react-hooks/exhaustive-deps
+  }
 
   // Read again on each return to the page: someone may have joined or moved on the team chart.
   useEffect(() => {
@@ -252,8 +259,9 @@ export default function Chat({
   // How much of it goes along with the question is decided by the server.
   function send(text, before = messages) {
     text = text.trim();
-    if (!text || busy) return;
+    if (!text || (busy && !queue.configured)) return;
     speech.cancel();
+    setUnsent("");
     // A trick for the robot, not a question. Only where a robot can be seen.
     if (/^(dance|dance for me|do a dance)[.!]*$/i.test(text) && (desktop || !messages.length)) {
       setQuestion("");
@@ -264,12 +272,24 @@ export default function Chat({
     const history = before
       .filter((m) => !m.failed && !m.stopped)
       .map(({ role, content }) => ({ role, content }));
-    setMessages([...before, { role: "user", content: text }]);
+    const mentions = mentionsIn(text, people, picked.current);
+    const body = { question: text, history, conversation_id: chat.id, mentions };
     setQuestion("");
     setMention(null);
+    if (busy) {
+      sendLater(body).catch((e) => {
+        setUnsent(e.message);
+        setQuestion((now) => now || text);
+      });
+      return;
+    }
     atEnd.current = true;
-    const mentions = mentionsIn(text, people, picked.current);
-    asked.current = startRun({ question: text, history, conversation_id: chat.id, mentions });
+    const id = startRun(body, (id) => {
+      followed.current.delete(id);
+      setMessages((all) => all.filter((m) => m.run !== id));
+    });
+    followed.current.set(id, "asked");
+    setMessages([...before, { role: "user", content: text, run: id }]);
   }
 
   // Asks the question above this reply once more. A failed or stopped turn was never saved, so it
@@ -453,7 +473,10 @@ export default function Chat({
         </div>
       </div>
       <form className="composer" onSubmit={submit}>
-        {speech.problem && <p className="speech-problem" role="alert">{speech.problem}</p>}
+        <Queue chatId={chat.id} queue={queue} people={people} names={names} />
+        {(unsent || speech.problem) && (
+          <p className="speech-problem" role="alert">{unsent || speech.problem}</p>
+        )}
         {offered.length > 0 && (
           <MentionList people={offered} active={active} onPick={mentionPerson} onActive={setActive} />
         )}
@@ -487,9 +510,11 @@ export default function Chat({
                   ? "Listening…"
                   : speaking
                     ? "Allow the microphone to speak…"
-                    : people.length
-                      ? "Ask about your work, or type @ to reach someone…"
-                      : "Ask about your projects, mail, or messages…"
+                    : busy && queue.configured
+                      ? "Write what comes next…"
+                      : people.length
+                        ? "Ask about your work, or type @ to reach someone…"
+                        : "Ask about your projects, mail, or messages…"
               }
               aria-label="Your question"
               title="Shift+Enter adds a line"
@@ -511,14 +536,16 @@ export default function Chat({
             </button>
           )}
           {/* Separate keys, so a click on Stop can never submit the form. */}
-          {busy ? (
+          {busy && (
             <button key="stop" type="button" className="send" onClick={() => stopRun(live.id)}
               aria-label="Stop" title="Stop">
               <StopIcon />
             </button>
-          ) : (
+          )}
+          {(!busy || (queue.configured && question.trim())) && (
             <button key="send" className="primary send" disabled={!question.trim()}
-              aria-label="Send" title="Send (Enter)">
+              aria-label={busy ? "Send after this answer" : "Send"}
+              title={busy ? "Send after this answer (Enter)" : "Send (Enter)"}>
               <SendIcon />
             </button>
           )}

@@ -36,6 +36,7 @@ class RunAnswers:
         events: Callable[[], AsyncGenerator[AnswerEvent, None]],
         store: RunStorePort,
         explain: Callable[[Exception], str] = str,
+        after: Callable[[Run], Awaitable[None]] | None = None,  # when it has ended, however
     ) -> None:
         """The page chooses the ID, so a question that arrives twice is answered once."""
         mine = self._runs.setdefault(user_id, {})
@@ -44,15 +45,24 @@ class RunAnswers:
         running = [r for r in mine.values() if r.status == "running"]
         if run.conversation_id and any(r.conversation_id == run.conversation_id for r in running):
             raise DomainError("An answer is still being written in this chat.")
-        if len(running) >= AT_ONCE:
+        if not self.room(user_id):
             raise DomainError(f"At most {AT_ONCE} answers can be written at once. Wait for one.")
         mine[run.id] = run
         self._live.run(user_id, run.as_it_stands())
         key = user_id, run.id
-        self._tasks[key] = asyncio.create_task(self._make(user_id, run, events, store, explain))
+        self._tasks[key] = asyncio.create_task(
+            self._make(user_id, run, events, store, explain, after)
+        )
         self._tasks[key].add_done_callback(lambda _: self._tasks.pop(key, None))
 
-    async def _make(self, user_id, run, events, store, explain) -> None:
+    def knows(self, user_id: str, run_id: str) -> bool:
+        return run_id in self._runs.get(user_id, {})
+
+    def room(self, user_id: str) -> bool:
+        """Whether this user can have one more answer written."""
+        return sum(r.status == "running" for r in self._runs.get(user_id, {}).values()) < AT_ONCE
+
+    async def _make(self, user_id, run, events, store, explain, after) -> None:
         try:
             await self._quietly(store, store.add, run)
             async with asyncio.timeout(LONGEST), aclosing(events()) as parts:
@@ -72,6 +82,8 @@ class RunAnswers:
             log.exception("Request failed")
             self._end(user_id, run, "failed", explain(error))
         await self._quietly(store, store.remove, run.id)
+        if after:
+            await after(run)
 
     def _take(self, user_id: str, run: Run, part: AnswerEvent) -> None:
         match part:

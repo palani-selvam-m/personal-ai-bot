@@ -247,6 +247,7 @@ class LangGraphAgent:
             changes=state.get("held", []),
             evidence=state.get("evidence", []),
             unproven=list(dict.fromkeys(state.get("unproven", []))),
+            asks=bool(state.get("unclear")),
         )
 
     async def _controlled(self, can_act: bool, own_chat: bool) -> AgentState:

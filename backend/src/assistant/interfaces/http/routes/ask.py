@@ -69,7 +69,7 @@ def as_dict(answer: Answer) -> dict:
         "jobs": [jobs.as_dict(job) for job in answer.jobs],
         "changes": [changes.as_dict(change) for change in answer.changes],
     }
-    for inside in ("failed", "evidence", "unproven"):  # the warnings say it to the user
+    for inside in ("failed", "evidence", "unproven", "asks"):  # the warnings say it to the user
         del data[inside]
     if not data["trace"]:
         del data["trace"]  # there is no record that a rating could belong to

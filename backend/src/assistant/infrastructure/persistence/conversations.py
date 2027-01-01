@@ -160,6 +160,7 @@ class PostgresConversations:
             for table, column in (
                 ("chat_notes", "conversation_id"),
                 ("ratings", "conversation_id"),
+                ("queued_questions", "conversation_id"),
                 ("conversations", "id"),
             ):
                 await db.execute(

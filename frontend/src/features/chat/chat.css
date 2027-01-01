@@ -43,9 +43,11 @@
 .message th, .message td { border: 1px solid var(--border-subtle); padding: 0.35rem 0.6rem; text-align: left; }
 .message .stopped { color: var(--text-muted); font-style: italic; }
 .msg-tools { display: flex; gap: 0.15rem; min-height: 30px; }
-.rated { grid-column: 2; display: grid; gap: 0.55rem; max-width: 34rem; margin-top: 0.4rem; padding: 0.8rem 1rem; font-size: 0.9rem;
+.rated { position: relative; grid-column: 2; display: grid; gap: 0.55rem; max-width: 34rem; margin-top: 0.4rem; padding: 0.8rem 1rem; font-size: 0.9rem;
   background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 12px; }
 .rated p { margin: 0; line-height: 1.5; }
+.rated > .close { position: absolute; top: 0.4rem; right: 0.4rem; }
+.rated > .close + * { padding-right: 1.9rem; }
 .rated textarea { width: 100%; resize: vertical; }
 .rated .buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .chips { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; font-size: 0.78rem; color: var(--text-muted); }

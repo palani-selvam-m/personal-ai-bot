@@ -52,6 +52,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         if container.settings.onboarding_enabled:
             container.gmail_push.open()
             container.keeper.open()
+            container.teams_watch.open()
         if container.settings.onboarding_enabled:
             await container.orchestrator.resume()
         with when_told_to_stop(container.live.close):
@@ -59,6 +60,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         await container.run_answers.close()
         await container.gmail_push.close()
         await container.keeper.close()
+        await container.teams_watch.close()
         await container.quiet_chats.close()
         await container.close_notes()
         await container.cleanup.close()

@@ -110,3 +110,31 @@ def test_who_is_looked_after_and_whose_a_notification_is():
         assert await due() == set() and await registry.users_of("gmail", "shared") == [A]
 
     with_database(test)
+
+
+@needs_server
+def test_teams_is_looked_after_only_once_it_is_switched_on():
+    async def test(database):
+        registry = PostgresArrivalRegistry(database)
+        store = PostgresArrivals(database, A, KEYS.of(A))
+        async with database.system_connection() as db:
+            await db.execute(
+                "insert into connections (user_id, name, value) values ($1, 'teams', 'x')", A
+            )
+
+        async def due():
+            return [d.user_id for d in await registry.due(["gmail", "teams"], datetime.now(UTC))]
+
+        assert await due() == [] and await registry.watching("teams") == []
+        await store.turn("teams", True)
+        assert await due() == [A] and await registry.watching("teams") == []
+        await store.begun("teams", Begun("1:2", "me"), afresh=True)
+        assert await registry.watching("teams") == [A] and await registry.watching("gmail") == []
+        await store.failed("teams", "Oh", LATER)  # then only the keeper tries
+        assert await registry.watching("teams") == []
+        await store.keep("teams", News([], "3:2"), LATER)
+        assert await registry.watching("teams") == [A]
+        await store.turn("teams", False)
+        assert await registry.watching("teams") == []
+
+    with_database(test)

@@ -59,8 +59,10 @@ function Choice({ name, about, options, value, onChoose }) {
 // Whether the user is told of new messages in this account.
 export function Announce({ app, on, problem, save, refresh }) {
   const about = {
-    on: problem || (app === "teams" ? "Messages to you and @mentions." : "Mail in your main inbox, without newsletters and promotions."),
-    off: "Your bot looks only when you ask.",
+    on: problem || (app === "teams" ? "One-to-one messages and @mentions of you." : "Mail in your main inbox, without newsletters and promotions."),
+    off: app === "teams"
+      ? "Microsoft has no official way for this. All the checking could get your Teams account limited or blocked."
+      : "Your bot looks only when you ask.",
   };
   return (
     <Choice name="Tell me about new messages" about={about} options={{ on: "On", off: "Off" }}

@@ -2,8 +2,9 @@
 
 import asyncio
 import json
+import logging
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 
 from assistant.application.tracing import Tracer
 from assistant.domain.errors import DomainError
@@ -28,7 +29,9 @@ class TeamsAuth:
         mcp: McpSources,
         tracer: Tracer | None = None,
         changed: Callable[[], None] = lambda: None,  # tells the user's open pages
+        signed_in: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
+        self._signed_in = signed_in  # called once a sign-in is complete and stored
         self._changed = changed
         self._mcp = mcp
         self._tracer = tracer or Tracer()
@@ -71,11 +74,20 @@ class TeamsAuth:
         # The MCP finishes the sign-in in the background of its own process,
         # so the same session stays open until it reports success.
         try:
+            if await self._sign_in(started) and self._signed_in:
+                await self._signed_in()
+        except Exception as error:
+            logging.getLogger("assistant").warning(
+                "After the Teams sign-in: %s", type(error).__name__
+            )
+
+    async def _sign_in(self, started: asyncio.Future) -> bool:
+        try:
             async with self._mcp.session("teams") as session:
                 reply = await _call(session, "teams_login")
                 if reply.get("alreadySignedIn"):
                     self.login = {"state": "connected", "url": "", "code": "", "detail": ""}
-                    return
+                    return True
                 self.login = {
                     "state": "pending",
                     "url": reply["verificationUrl"],
@@ -89,7 +101,7 @@ class TeamsAuth:
                     if (await _call(session, "teams_status")).get("signedIn"):
                         self._tracer.event("connect", "teams")
                         self.login = {"state": "connected", "url": "", "code": "", "detail": ""}
-                        return
+                        return True
                 self._tracer.event("connect", "teams", TimeoutError())
                 self._fail("The code expired. Start again.")
         except Exception as error:
@@ -98,6 +110,7 @@ class TeamsAuth:
         finally:
             if not started.done():
                 started.set_result(None)
+        return False
 
     def _fail(self, detail: str) -> None:
         self.login = {"state": "failed", "url": "", "code": "", "detail": detail}

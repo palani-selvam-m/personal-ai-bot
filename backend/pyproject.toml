@@ -37,6 +37,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "assistant.infrastructure.persistence" = ["migrations/*.sql"]
+"assistant.infrastructure.arrivals" = ["*.mjs"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

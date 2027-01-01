@@ -217,8 +217,15 @@ The bell at the top shows new mail in your main inbox within seconds, without ne
 assistant knows about it too: ask "What did I miss?". It only tells you. **Draft a reply** opens a chat with the
 request filled in, and nothing happens until you send it. Under Connections you can switch this off.
 
-For now this works for Gmail. It needs sign-in on, `DATABASE_URL`, and Google's message service Pub/Sub, in the same
-Google Cloud project as the Gmail sign-in:
+It works for Gmail and Teams, and needs sign-in on and `DATABASE_URL`.
+
+**Teams.** One-to-one messages, and @mentions of you in groups. It starts off, and each person switches it on under
+Connections. Microsoft has no official way for personal accounts, so the app asks Teams itself: every 30 seconds
+while you have a page or the robot open, otherwise every 3 minutes. Microsoft's terms do not clearly allow this and
+it could limit or block an account, so try it with test accounts first. Messages with only a picture or a file, and
+mentions of everyone, are not announced. A reply that a follow-up waits for is noticed in the same way.
+
+**Gmail.** This needs Google's message service Pub/Sub, in the same Google Cloud project as the Gmail sign-in:
 
 1. Enable the Cloud Pub/Sub API and create a topic, for example `autobot-gmail`.
 2. On the topic, give `gmail-api-push@system.gserviceaccount.com` the role **Pub/Sub Publisher**. Without it Gmail cannot
@@ -233,7 +240,7 @@ Google Cloud project as the Gmail sign-in:
    GOOGLE_PUBSUB_KEY_FILE=<full path of the JSON key>
    ```
 
-Without these three, everything else works as before. While the app is off nothing is shown; it catches up when it
+Without these three, everything but the news of Gmail works as before. While the app is off nothing is shown; it catches up when it
 starts. If the consent screen is *External* and in *Testing*, Google ends each Gmail sign-in after 7 days, and
 new mail stops until the person connects again. Browser notifications need an open page, or the floating robot, which says it itself.
 
@@ -279,7 +286,7 @@ updating the app, run the `migrate` command.
 | Changes prepared for your click | 30 days |
 | Follow-ups, with their Teams messages | 30 days after they end, or as long as their chat if that is longer |
 | Questions between people, and the answers | 30 days |
-| New messages (sender, subject and the first lines) | 30 days, or until you disconnect the mailbox |
+| New messages (sender, subject and the first lines) | 30 days, or until you disconnect the account |
 | ERP approvals, and who asked about whom | 1 year |
 | Good and bad ratings, and the answers people agreed to give as examples | 1 year, or until their chat is deleted |
 

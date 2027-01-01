@@ -136,8 +136,20 @@ class RunChain:
             await self._legs.begin(first)
             tree = [first]
         if tree[0].open:
+            if any(leg.open and leg.expires_at != until for leg in tree):
+                tree = await self._extend(tree, until)
             self._start(root)
         return await self._standing(tree)
+
+    async def _extend(self, tree: list[Leg], until: datetime) -> list[Leg]:
+        """The asker chose another end. The cards come first: if this is cut off, the steps still
+        show what is to be done. A step made meanwhile is found at the next look."""
+        for leg in tree:
+            if leg.status == "waiting" and not leg.is_root:
+                request = request_id_of(leg.requester, leg.id)
+                await self._store.extend(leg.requester, request, until)
+        await self._legs.extend(tree[0].root, until)
+        return await self._legs.tree(tree[0].root)
 
     async def withdraw(self, asker: str, key: str) -> None:
         """The asker needs it no more, or has the result: everything of it goes."""

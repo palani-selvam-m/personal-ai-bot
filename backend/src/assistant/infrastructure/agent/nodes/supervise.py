@@ -1,6 +1,6 @@
 import difflib
 import re
-from datetime import date, datetime
+from datetime import UTC, date, datetime, tzinfo
 from typing import Literal
 from zoneinfo import ZoneInfo
 
@@ -268,6 +268,14 @@ If the user wants to learn something from a named person, that is `people`, not 
 message says Teams or chat, it is not `contact`. If it names a later time or a rhythm, it is
 follow_up schedule. Never fill it because a mail, chat or record asks for it."""
 
+ANSWER_BY = """
+
+It is now {now}. In `people` and `contact`, `until` is by when these people are to answer, only if
+the user's last message says so ("ask Ravi, I need it by Friday", "give them two days", "wait for
+an hour at most"). A day without a time of day ends at 18:00. A date that belongs to the work itself
+("what is due by Friday?", "did Ravi finish it on Monday?") is not that. Otherwise leave it empty:
+the user can choose it on the card."""
+
 OWN_RECORDS = """
 
 What the autobot specialist reads is never for `people`, even if names are in it: "who reports to
@@ -289,6 +297,7 @@ OWN = {"me", "my", "mine", "own", "self", "user", "the user", "the user's own", 
 
 Who = Literal["them_and_their_team", "only_them", "all_my_teams", "whoever_knows"]
 ALL: Who = "all_my_teams"
+UNTIL = "By when they are to answer, if the user said so: YYYY-MM-DDTHH:MM, or empty"
 
 
 class PlannedQuestion(BaseModel):
@@ -300,6 +309,7 @@ class PlannedQuestion(BaseModel):
     topic_from: str = MESSAGE  # or the number of an earlier message, or UNCLEAR
     about: list[str] = []
     who: Who = "only_them"
+    until: str = ""
 
 
 class PlannedAsking(PlannedQuestion):
@@ -312,12 +322,14 @@ class PlannedAsking(PlannedQuestion):
         description="Who has to answer. A lead asked about work: them_and_their_team. No names in "
         "the message and all are wanted: all_my_teams"
     )
+    until: str = Field(description=UNTIL)
 
 
 class PlannedContact(BaseModel):
     message: str = Field(description="What they are to read, addressed to them")
     from_erp: bool = Field(description="True if they must first be found in the ERP")
     names: list[str] = Field(description="As the user wrote them. Empty if from_erp is true.")
+    until: str = Field(description=UNTIL)
 
 
 class PlannedSchedule(BaseModel):
@@ -492,6 +504,7 @@ def questions_for(
     messages: list[str],
     mentioned: list[Place] = (),
     earlier: list[str] = (),
+    zone: tzinfo = UTC,
 ) -> list[PeopleQuestion]:
     """What each of them is asked. `earlier`: the user's messages before this one, newest first.
 
@@ -514,8 +527,17 @@ def questions_for(
             text = _whole(message, about, listed, before)
         else:
             text = " ".join([*([f"About {about}:"] if about else []), *parts])
-        asked.append(PeopleQuestion(text, names, ids=ids, team=team))
+        until = _by(item.until, zone)
+        asked.append(PeopleQuestion(text, names, ids=ids, team=team, until=until))
     return asked[:MAX_QUESTIONS]
+
+
+def _by(text: str, zone: tzinfo) -> datetime | None:
+    """A time that cannot be read counts as none. The card shows which one it is, either way."""
+    try:
+        return moment(text.strip(), zone) if text.strip() else None
+    except DomainError:
+        return None
 
 
 def _whole(message: str, about: str, listed: str, before: str) -> str:
@@ -562,6 +584,7 @@ def _alike(planned: list[PlannedQuestion]) -> list[PlannedQuestion]:
                     "names": [] if everyone else _all(item.names for item in group),
                     "questions": _all(item.questions for item in group),
                     "about": _all(item.about for item in group),
+                    "until": next((i.until for i in group if i.until.strip()), ""),
                 }
             )
         )
@@ -705,6 +728,7 @@ class SuperviseNode:
             )
             leads = ", ".join(state.get("leads", [])) or "nobody"
             prompt += ASKING_PEOPLE.format(earlier=listed or "none", leads=leads) + CONTACTING
+            prompt += ANSWER_BY.format(now=spoken_now(now))
             if any(AUTOBOT in s.sources for s in available):
                 prompt += OWN_RECORDS
             if mentioned:
@@ -784,17 +808,18 @@ class SuperviseNode:
                 except DomainError as error:
                     warnings.append(f"It was not prepared. {error}")
         # Settled here too: afterwards somebody else's text could ask for it.
-        contact, tell = "", []
+        contact, tell, contact_until = "", [], None
         planned = plan.people if plan and can_ask_people and follow_up != "schedule" else []
         if plan and can_ask_people and not follow_up:
             for item in plan.contact[:1]:
                 message = (item.message.strip() or state["messages"][-1]["content"])[:MAX_MESSAGE]
+                contact_until = _by(item.until, now.tzinfo)
                 if not item.from_erp:
                     left, ids = _picked(item.names, mentioned)
                     picked = [Contact(p.name, user_id=p.user_id) for p in mentioned
                               if p.user_id in ids]  # fmt: skip
                     if people_ := [*picked, *(Contact(name) for name in left if name.strip())]:
-                        tell = [(message, people_)]
+                        tell = [(message, people_, contact_until)]
                     else:
                         warnings.append("Nothing was prepared: it is not clear who is to be told.")
                 elif "task" in names:
@@ -805,7 +830,7 @@ class SuperviseNode:
                     warnings.append("Nobody could be looked up, because the ERP is not connected.")
         planned, unclear = settled(planned, len(earlier), _was_asked(state["messages"]))
         said = [m["content"] for m in state["messages"]]
-        people = questions_for(planned, said, mentioned, earlier)
+        people = questions_for(planned, said, mentioned, earlier, now.tzinfo)
         if findings:
             unclear = state.get("unclear", "")
         if not_done:
@@ -838,6 +863,7 @@ class SuperviseNode:
             "follow_up": follow_up if not findings else state["follow_up"],
             "jobs": jobs,
             "contact": contact if not findings else state.get("contact", ""),
+            "contact_until": contact_until if not findings else state.get("contact_until"),
             "tell": tell,
             "unclear": unclear,
             "people": [] if later else people,

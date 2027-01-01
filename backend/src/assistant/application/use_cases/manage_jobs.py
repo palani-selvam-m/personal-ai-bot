@@ -5,10 +5,18 @@ from datetime import datetime
 
 from assistant.application import tracing
 from assistant.application.ports.jobs import JobStorePort, SchedulerPort
-from assistant.domain.entities.job import Ask, Chain, Colleague, Job, Notice, Poll
+from assistant.domain.entities.job import Ask, Chain, Colleague, Details, Job, Notice, Poll
 from assistant.domain.errors import DomainError
 from assistant.domain.policies.access import MAX_AT_ONCE
-from assistant.domain.policies.jobs import MAX_RUNNING, check
+from assistant.domain.policies.jobs import (
+    MAX_RUNNING,
+    after,
+    check,
+    check_change,
+    check_wait,
+    end_of,
+    ending,
+)
 
 
 @dataclass(frozen=True)
@@ -16,6 +24,21 @@ class Timing:
     every: int
     cron: list[str]
     until: datetime | None
+
+
+@dataclass(frozen=True)
+class GiveUp:
+    """When to stop waiting: so many hours from the click, or at a time."""
+
+    hours: int = 0
+    until: datetime | None = None
+
+    def at(self, now: datetime) -> datetime:
+        if self.until:
+            return self.until.astimezone(now.tzinfo)
+        if self.hours <= 0:
+            raise DomainError("Say how long to wait.")
+        return after(self.hours, now)
 
 
 @dataclass(frozen=True)
@@ -51,10 +74,12 @@ class ManageJobs:
         direct: bool = False,
         timing: Timing | None = None,
         telling: Telling | None = None,
+        give_up: GiveUp | None = None,
     ) -> Job:
         """Starts it. `chat_ids` are the people still ticked, for a job that asks people. `direct`
         skips those in between, for a question that would be passed on. `timing` is what the user
-        changed on the card of a regular check, `telling` what they did on that of a message."""
+        changed on the card of a regular check, `telling` what they did on that of a message, and
+        `give_up` how long it waits, if they chose that."""
         self._scheduler.require_ready()
         job = await self._get(job_id)
         if job.status != "waiting":
@@ -71,7 +96,9 @@ class ManageJobs:
             same = timing.cron == job.details.cron
             words = job.details.timing if same else ", ".join(timing.cron)
             job = replace(job, details=replace(job.details, **vars(timing), timing=words))
-        check(job.details, self._now())
+        now = self._now()
+        job = replace(job, details=_from_the_click(job.details, give_up, now))
+        check(job.details, now)
         if len(await self._store.running()) >= MAX_RUNNING:
             raise DomainError(f"{MAX_RUNNING} follow-ups are already running. Cancel one first.")
         with self._tracer.trace("approval", "start follow-up", cause=job.trace):
@@ -83,6 +110,21 @@ class ManageJobs:
                     raise DomainError(
                         f"It could not be started. Nothing was done. {error}"
                     ) from error
+        return await self._get(job_id)
+
+    async def change(self, job_id: str, give_up: GiveUp) -> Job:
+        """Gives a running one more or less time. Whoever is asked sees the new end as well: the
+        next look takes it there, and that is brought forward."""
+        job, now = await self._get(job_id), self._now()
+        if job.status != "running":
+            raise DomainError("It is not running any more.")
+        end = give_up.at(now)
+        check_change(job.details, end, job.decided_at or now, now)
+        details = ending(job.details, end, 0 if give_up.until else give_up.hours)
+        if not await self._store.change(job_id, details):
+            raise DomainError("It is not running any more.")
+        self._tracer.event("approval", "change follow-up", cause=job.trace)
+        await self._scheduler.wake(job)
         return await self._get(job_id)
 
     async def dismiss(self, job_id: str) -> Job:
@@ -108,6 +150,19 @@ class ManageJobs:
         if not found:
             raise DomainError("That follow-up no longer exists.")
         return found[0]
+
+
+def _from_the_click(details: Details, give_up: GiveUp | None, now: datetime) -> Details:
+    """A card can lie there for a day, so a length of time only begins when it is confirmed."""
+    if give_up:
+        if end_of(details) is None:
+            raise DomainError("The end of this one cannot be chosen.")
+        end = give_up.at(now)
+        check_wait(end, now)
+        return ending(details, end, 0 if give_up.until else give_up.hours)
+    if hours := getattr(details, "hours", 0):
+        return ending(details, after(hours, now), hours)
+    return details
 
 
 def _told(notice: Notice, telling: Telling | None, direct: bool) -> Notice:

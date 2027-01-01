@@ -94,7 +94,7 @@ MAX_TALK = 10  # messages of an owner to their assistant about one question: eac
 QUESTION_TIME = timedelta(minutes=5)  # for everyone asked together
 ANSWER_TIME = timedelta(minutes=2)  # for one person's bot
 MOST_TIME = timedelta(minutes=20)  # for either, with the wait for a turn at the AI
-OWNER_TIME = timedelta(days=3)  # to decide on a question that waits
+OWNER_TIME = timedelta(days=1)  # to decide on a question, unless the asker chose another time
 KEEP_EXCHANGE = timedelta(days=30)  # what was asked and said, for the owner to read, like chats
 KEEP_ANSWER = timedelta(days=7)  # for the asker's bot to pick it up
 

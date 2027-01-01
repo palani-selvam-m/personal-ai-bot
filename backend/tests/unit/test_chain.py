@@ -35,6 +35,7 @@ class Chain(Company):
     def __init__(self, tmp_path):
         super().__init__(tmp_path)
         self.legs, self.time, self.told_done = Legs(), now(), []
+        self.ends = {}
         self.wire()
 
     def wire(self):
@@ -53,8 +54,9 @@ class Chain(Company):
 
     async def look(self, *about, asker=KARTHIK, direct=False, key="job", days=3):
         return await self.chain.look(
-            ID[asker], key, QUESTION, [ID[p] for p in about], direct, self.time_at(days)
-        )
+            ID[asker], key, QUESTION, [ID[p] for p in about], direct,
+            self.ends.setdefault((asker, key), self.time_at(days)),  # a card has one end
+        )  # fmt: skip
 
     def time_at(self, days):
         return now() + timedelta(days=days)

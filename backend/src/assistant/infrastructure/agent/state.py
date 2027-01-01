@@ -1,3 +1,4 @@
+from datetime import datetime
 from operator import add
 from typing import Annotated, Literal, TypedDict
 
@@ -67,7 +68,8 @@ class AgentState(TypedDict, total=False):
     leads: list[str]  # who below the user has a team of their own
     unclear: str  # what to ask the user before a colleague's assistant can be asked
     contact: str  # what the people found in the ERP are to be told, from the user's own message
-    tell: list[tuple[str, list[Contact]]]  # the same for people the user named
+    contact_until: datetime | None  # by when they are to confirm it, if the user said so
+    tell: list[tuple[str, list[Contact], datetime | None]]  # all of it, for people the user named
     memories: list[Memory]  # what the user taught that could matter here
     playbook: Memory | None  # the taught procedure the supervisor chose
     to_remember: list[MemoryChange]
@@ -107,6 +109,7 @@ class SpecialistInput(TypedDict):
     change_now: bool
     follow_up: FollowUp
     contact: str
+    contact_until: datetime | None
     is_answer: bool  # its finding will be the whole answer, so its text can be shown as it comes
 
 

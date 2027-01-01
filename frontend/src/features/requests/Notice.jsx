@@ -4,6 +4,7 @@ import { apiPost } from "../../shared/api/client.js";
 import Button from "../../shared/components/Button.jsx";
 import Initials from "../../shared/components/Initials.jsx";
 import { when } from "../jobs/JobCard.jsx";
+import { closesSoon } from "./soon.js";
 
 const GOT_IT = "Got it.";
 
@@ -33,6 +34,7 @@ export default function Notice({ item, run }) {
           </p>
           <small className="muted">{item.through ? `Passed on by ${item.through}, who also sees your reply` : "Sent via their assistant"} • Expires {when(item.expires_at)}</small>
         </div>
+        {closesSoon(item) && <span className="badge attention">Closes soon</span>}
         <span className="badge attention">Please confirm</span>
       </header>
       <blockquote><p className="steps">{item.question}</p></blockquote>

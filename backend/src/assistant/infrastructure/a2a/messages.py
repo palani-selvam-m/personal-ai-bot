@@ -1,5 +1,7 @@
 """Our replies as A2A tasks, and back. The kit's types stay inside this folder."""
 
+from datetime import datetime
+
 from a2a.types import a2a_pb2 as a2a
 from google.protobuf.json_format import MessageToDict
 
@@ -45,14 +47,29 @@ def card(bot_id: str, address: str) -> a2a.AgentCard:
 
 
 def question(
-    text: str, key: str, topics: list[RequestType] | None = None, wanted: str = ""
+    text: str,
+    key: str,
+    topics: list[RequestType] | None = None,
+    wanted: str = "",
+    until: datetime | None = None,
 ) -> a2a.Message:
     message = a2a.Message(message_id=key, role=a2a.ROLE_USER, parts=[a2a.Part(text=text)])
     if topics is not None:
         message.metadata.update({"ask_owner": [t.value for t in topics]})
     if wanted:
         message.metadata.update({"wanted": wanted})
+    if until:
+        message.metadata.update({"until": until.isoformat()})
     return message
+
+
+def read_until(message: a2a.Message) -> datetime | None:
+    """How long the asker waits for the owner, if they say so."""
+    try:
+        found = datetime.fromisoformat(str(MessageToDict(message.metadata).get("until") or ""))
+    except ValueError:
+        return None
+    return found if found.tzinfo else None
 
 
 def read_question(message: a2a.Message) -> tuple[str, str, list[RequestType] | None]:

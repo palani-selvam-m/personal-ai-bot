@@ -130,6 +130,13 @@ class PostgresJobs:
             VALID_FOR,
         )
 
+    async def change(self, job_id: str, details: Details) -> bool:
+        return await self._change(
+            "update jobs set details = $3 where user_id = $1 and id = $2 and status = 'running'",
+            job_id,
+            self._written(details),
+        )
+
     async def release(self, job_id: str) -> None:
         await self._change(
             "update jobs set status = 'waiting', decided_at = null "

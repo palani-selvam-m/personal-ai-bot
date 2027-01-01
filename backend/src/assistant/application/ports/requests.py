@@ -168,11 +168,17 @@ class RequestStore(Protocol):
         origin: str = "",
         wanted: str = "",
         draft: str = "",
+        until: datetime | None = None,
     ) -> tuple[BotRequest, bool]:
         """An ID that exists already gives that request again, and False. One that belongs to a
-        step waits as long as the whole question does. `draft`: what was found already."""
+        step waits as long as the whole question does, any other until `until`. `draft`: what was
+        found already."""
 
     async def get(self, request_id: str) -> BotRequest | None: ...
+
+    async def extend(self, requester: str, request_id: str, until: datetime) -> None:
+        """The asker gives its owner more or less time. Does nothing if it is not waiting, or if
+        that is its end already."""
 
     async def waiting(self, owner: str) -> list[BotRequest]: ...
 
@@ -285,6 +291,9 @@ class LegStore(Protocol):
     async def save(self, leg: Leg, children: Iterable[Leg] = ()) -> bool:
         """Both or neither. False if the step had already ended."""
 
+    async def extend(self, root: str, until: datetime) -> None:
+        """Another end for all of its steps that are still open."""
+
     async def forget(self, root: str) -> None: ...
 
 
@@ -305,8 +314,10 @@ class BotNetwork(Protocol):
         key: str,
         leg: str = "",
         wanted: str = "",
+        until: datetime | None = None,
     ) -> Reply:
-        """The same key is never asked twice: it returns how that question stands."""
+        """The same key is never asked twice: it returns how that question stands. `until`: how
+        long its owner has, which may be another time than before. A step has its own."""
 
     async def withdraw(self, requester: str, bot_id: str, key: str) -> None: ...
 

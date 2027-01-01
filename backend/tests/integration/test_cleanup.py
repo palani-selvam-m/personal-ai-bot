@@ -212,6 +212,7 @@ def test_the_pages_are_told_of_changes_and_never_because_something_was_read():
         await tells("actions", changes.finish(change.id, Outcome("done", "Done")))
         (job,) = await tells("jobs", jobs.add([watch()], chat))
         await tells("jobs", jobs.claim(job))
+        await tells("jobs", jobs.change(job.id, job.details))
         await tells("jobs", jobs.note(job.id, "Waiting for Ravi"))
         await tells("jobs", jobs.note(job.id, "Waiting for Ravi"), times=0)  # nothing new
         await tells("jobs", jobs.checked(job.id, NOW, NOW + timedelta(minutes=1)), times=0)
@@ -226,6 +227,9 @@ def test_the_pages_are_told_of_changes_and_never_because_something_was_read():
         asked = request, B, A, [RequestType.TASK_STATUS], "Late?"
         await tells("requests", requests.create(*asked))
         await tells("requests", requests.create(*asked), times=0)  # it is there already
+        later = NOW + timedelta(days=5)
+        await tells("requests", requests.extend(B, request, later))
+        await tells("requests", requests.extend(B, request, later), times=0)  # it is that already
         await tells("requests", requests.save_draft(request, "No", ""))
         await tells("requests", requests.tell(A, request, [Line("owner", "Look")], "No"))
         await tells("requests", requests.save_draft(request, "No", "", "I looked"))

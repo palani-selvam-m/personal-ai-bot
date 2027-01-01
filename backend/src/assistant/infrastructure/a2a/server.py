@@ -20,7 +20,7 @@ from starlette.routing import BaseRoute, Route
 
 from assistant.application.use_cases.orchestrator import Orchestrator
 from assistant.domain.errors import DomainError
-from assistant.infrastructure.a2a.messages import as_task, card, read_question
+from assistant.infrastructure.a2a.messages import as_task, card, read_question, read_until
 from assistant.infrastructure.a2a.passes import Passes
 
 CARD = "/{bot_id}/.well-known/agent-card.json"
@@ -71,8 +71,9 @@ class Entrance(RequestHandler):
                 reply = await self._orchestrator.ask(requester, context.tenant, text, leg, wanted)
             else:
                 reply = await self._orchestrator.ask_owner(
-                    requester, context.tenant, text, topics, params.message.message_id, leg, wanted
-                )
+                    requester, context.tenant, text, topics, params.message.message_id, leg,
+                    wanted, read_until(params.message),
+                )  # fmt: skip
         except DomainError as error:
             raise InvalidRequestError(message=str(error)) from error
         return as_task(reply, str(uuid.uuid4()))

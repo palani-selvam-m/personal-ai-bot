@@ -154,7 +154,8 @@ def test_silence_is_named_and_stopping_takes_it_back(firm):
     async def test():
         step = await told(firm, [employee(PALANI)])
         await step()
-        firm.time = later = now() + timedelta(days=3, minutes=5)
+        job = step.manage._store.kept[step.id]
+        firm.time = later = job.details.deadline + timedelta(minutes=5)
         await step(later)
         after, job = await step(later)
         assert (after, job.status, job.result) == (
@@ -285,7 +286,7 @@ class People(PretendPeople):
     async def mentioned(self, ids):
         return [Place(i, "Eli Thomas", "employee") for i in ids if i == ID[ELI]]
 
-    async def prepare(self, message, contacts):
+    async def prepare(self, message, contacts, until=None):
         from assistant.application.use_cases.ask_people import Prepared
 
         self.prepared.append((message, contacts))
@@ -293,7 +294,7 @@ class People(PretendPeople):
 
 
 def contacting(*specialists, message=TEXT, from_erp=False, names=(), people=()):
-    item = {"message": message, "from_erp": from_erp, "names": list(names)}
+    item = {"message": message, "from_erp": from_erp, "names": list(names), "until": ""}
     values = {"assignments": [], "needs_followup": False, "contact": [item], "people": list(people)}
     return plan(*specialists).model_copy(
         update={k: getattr(Plan(**values), k) for k in ("contact", "people")}

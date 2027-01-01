@@ -120,6 +120,13 @@ class Scheduler:
             if not isinstance(error, RPCError) or error.status != RPCStatusCode.NOT_FOUND:
                 log.warning("Cancelling %s in Temporal: %s", job.id, error)
 
+    async def wake(self, job: Job) -> None:
+        try:
+            self.require_ready()
+            await self._client.get_workflow_handle(_id(job)).signal(FollowJob.wake)
+        except (DomainError, RPCError) as error:
+            log.warning("Waking %s in Temporal: %s", job.id, type(error).__name__)
+
     async def _run(self) -> None:
         while True:
             try:

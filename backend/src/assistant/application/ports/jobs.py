@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
-from assistant.domain.entities.job import Job, MessageState, Person, Watch
+from assistant.domain.entities.job import Details, Job, MessageState, Person, Watch
 from assistant.domain.entities.timeline import Step
 from assistant.domain.errors import DomainError
 
@@ -44,6 +44,10 @@ class JobStorePort(Protocol):
 
     async def claim(self, job: Job) -> bool:
         """Turns a waiting job into a running one, with these details. False if it was not."""
+        ...
+
+    async def change(self, job_id: str, details: Details) -> bool:
+        """Gives a running job other details. False if it had ended."""
         ...
 
     async def release(self, job_id: str) -> None:
@@ -116,6 +120,10 @@ class SchedulerPort(Protocol):
         ...
 
     async def cancel(self, job: Job) -> None: ...
+
+    async def wake(self, job: Job) -> None:
+        """Has it looked at now. If that fails, its next look comes by itself."""
+        ...
 
 
 class ChatsPort(Protocol):

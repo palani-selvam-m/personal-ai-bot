@@ -5,6 +5,7 @@ import { confirm } from "../../shared/components/Confirm.jsx";
 import { JobStory, seen } from "../jobs/Followup.jsx";
 import Timeline from "../requests/Timeline.jsx";
 import { between, when, HEADINGS } from "../jobs/JobCard.jsx";
+import { canGiveUp, ChangeEnd } from "../jobs/GiveUp.jsx";
 import { spokenTiming } from "../jobs/Timing.jsx";
 
 const GOT_IT = ["sent", "unknown"]; // they may have read it, so they may reply
@@ -125,6 +126,7 @@ function times(job) {
 // Something that goes on by itself. Everything that matters is readable without opening it.
 export default function RunningCard({ job, onChange, onOpenChat }) {
   const [error, setError] = useState("");
+  const [changing, setChanging] = useState(false);
 
   async function run(action) {
     try {
@@ -135,6 +137,11 @@ export default function RunningCard({ job, onChange, onOpenChat }) {
     }
     await onChange();
   }
+
+  const saveEnd = (end) => run(async () => {
+    await apiPost(`/jobs/${job.id}/end`, end);
+    setChanging(false);
+  });
 
   async function stop() {
     const after = forPeople(job) || job.kind === "poll" ? "" : "Nothing already sent is taken back.";
@@ -159,7 +166,11 @@ export default function RunningCard({ job, onChange, onOpenChat }) {
       )}
       <p className="times">
         {times(job).filter(Boolean).map((text) => <span key={text}>{text}</span>)}
+        {canGiveUp(job) && !changing && (
+          <button className="link" onClick={() => setChanging(true)}>Change</button>
+        )}
       </p>
+      {changing && <ChangeEnd job={job} save={saveEnd} onClose={() => setChanging(false)} />}
       <details>
         <summary className="link">Details</summary>
         <div className="follow"><JobStory job={job} /></div>

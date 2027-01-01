@@ -27,11 +27,14 @@ from assistant.domain.policies.jobs import (
     MAX_IN_ANSWER,
     MAX_PEOPLE,
     MAX_REMINDERS,
+    WAIT_HOURS,
+    after,
     check,
     fitted,
     next_sending_time,
     spoken_time,
     spoken_timing,
+    wait,
 )
 from assistant.infrastructure.sources.erp_actions import read_state
 from assistant.infrastructure.sources.teams_messages import call
@@ -180,13 +183,16 @@ def question_tool(
             if problems := [str(f) for f in found if isinstance(f, Exception)]:
                 raise DomainError(" ".join(problems))
             times = [next_sending_time(moment(r.at, zone)) for r in reminders]
+            # A length of its own begins with the click. After reminders it cannot.
+            end, hours = (None, 0) if deadline or times else wait(None, now)
             ask = Ask(
                 people=list({p.chat_id: p for p in found}.values()),
                 message=message.strip(),
                 reminders=[
                     Reminder(at, r.text.strip()) for at, r in zip(times, reminders, strict=True)
                 ],
-                deadline=moment(deadline, zone) if deadline else _default_end(now, times),
+                deadline=moment(deadline, zone) if deadline else end or _after_reminders(times),
+                hours=hours,
             )
             check(ask, now)
         except Exception as error:
@@ -284,10 +290,9 @@ def _room(prepared: list[Job]) -> None:
         raise DomainError(f"At most {MAX_IN_ANSWER} can be prepared at once.")
 
 
-def _default_end(now: datetime, reminders: list[datetime]) -> datetime:
-    last = max([now, *reminders])
-    end = next_sending_time((last + timedelta(days=2)).replace(hour=17, minute=0, second=0))
-    return end.replace(hour=17, microsecond=0)
+def _after_reminders(reminders: list[datetime]) -> datetime:
+    """The day after the last one, or the time to answer it would depend on its time of day."""
+    return after(WAIT_HOURS, max(reminders)).replace(hour=17, minute=0, second=0, microsecond=0)
 
 
 async def _known_states(tools: dict[str, BaseTool], doctype: str) -> dict[str, str]:

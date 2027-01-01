@@ -23,6 +23,7 @@ const NAMES = {
   "approval:dismiss": "Approval: dismissed",
   "approval:start follow-up": "Follow-up started",
   "approval:stop follow-up": "Follow-up stopped",
+  "approval:change follow-up": "Follow-up given another end",
 };
 
 const STEPS = {

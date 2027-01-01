@@ -27,6 +27,16 @@
 .field dd { margin: 0; overflow-wrap: anywhere; }
 .field dd .muted { display: block; }
 .field q { white-space: pre-wrap; }
+.give-up { border: 0; margin: 0; padding: 0 1.1rem 0.85rem; min-width: 0; display: flex; flex-direction: column; gap: 0.45rem; }
+.give-up legend { padding: 0 0 0.45rem; color: var(--text-muted); }
+.give-up .choices { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+.approval .give-up label, .give-up label { display: inline-flex; align-items: center; gap: 0.4rem; margin: 0; padding: 0.35rem 0.75rem;
+  border: 1px solid var(--border-subtle); border-radius: 999px; cursor: pointer; }
+.approval .give-up label.chosen, .give-up label.chosen { border-color: var(--text-secondary); background: var(--brand-50); }
+.give-up label:has(:disabled) { opacity: 0.5; cursor: default; }
+.give-up label input { margin: 0; width: auto; }
+.give-up > input { width: 100%; max-width: 20rem; min-width: 0; }
+.change-end .give-up { padding-inline: 0; }
 .change-timing { margin: 0 1.1rem 0.85rem; }
 .timing { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 0.6rem; align-items: center; margin: 0;
   border: 0; border-top: 1px solid var(--border-subtle); padding: 0.85rem 1.1rem; }

@@ -890,8 +890,9 @@ def test_refused_lookups(tool, args):
     assert refusal(tool, args)
 
 
-def test_deadline_is_three_days(company):
+def test_a_question_waits_for_one_day_unless_the_user_says_otherwise(company):
     company.bots.gaps = {ELI: "- all"}
     (job,) = company.ask(KUMARESAN, QUESTION, "Eli").jobs
-    assert timedelta(days=2) < job.details.deadline - now() <= timedelta(days=3)
+    assert timedelta(hours=23) < job.details.deadline - now() <= timedelta(days=2)  # never a Sunday
+    assert job.details.hours == 24
     assert isinstance(job.details.deadline, datetime) and RAJ not in company.bots.who

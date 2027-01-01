@@ -82,6 +82,9 @@ class FakeJobs:
             job.id, "waiting", status="running", details=job.details, decided_at=now
         )
 
+    async def change(self, job_id, details):
+        return self._change(job_id, "running", details=details)
+
     async def release(self, job_id):
         self._change(job_id, "running", status="waiting", decided_at=None)
 
@@ -211,6 +214,10 @@ class FakeChats:
 class FakeScheduler:
     def __init__(self):
         self.started, self.cancelled, self.broken = [], [], False
+        self.woken = []
+
+    async def wake(self, job):
+        self.woken.append(job.id)
 
     def require_ready(self):
         pass

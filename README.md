@@ -109,8 +109,8 @@ of your leads, a card lets you choose, and nobody is asked before that:
   You get one summary. The lead can see the question and the answer, and the card says so.
 - **Directly** (CEO, SPM and PM): the lead only learns that you asked, not what.
 
-Either way the person's own sharing choices apply. An open question closes after three days, and the
-result names everyone who did not answer.
+Either way the person's own sharing choices apply. An open question closes at the time on the
+card (see below), and the result names everyone who did not answer.
 
 "I cannot see it" never counts as an answer. An assistant that cannot tell asks on: the people below,
 or, where nobody is below, its own user:
@@ -118,7 +118,7 @@ or, where nobody is below, its own user:
 - **Incomplete or not certain:** nothing is sent yet. Its user gets a card in the Action Center and works
   the answer out with their assistant: say what you know, or where to look. What was found already waits
   there as the proposed answer. The person asking sees only what is sent with **Send reply**, never that
-  conversation, and nothing at all after **Decline** or when the three days are over.
+  conversation, and nothing at all after **Decline** or when the time is over.
 - **Only a source set to Never could tell:** the reply says that it is not shared. No card comes for that.
 
 This needs the team chart above. Someone can be asked once they are on it and have signed in.
@@ -128,7 +128,7 @@ This needs the team chart above. Someone can be asked once they are on it and ha
   before they join that those above them see their tasks without a question first.
 - **Ask me**, and whatever their assistant could not tell for certain: you get a card with an Ask button. The
   other person sees the question and a draft, changes it if they like, and presses Send or Decline.
-  The reply comes to your chat. Without one, the question ends after 3 days. Whoever sets everything
+  The reply comes to your chat. Without one, the question ends at the time you chose. Whoever sets everything
   to Never is not asked.
 - **Only downwards** in the chart, through all levels.
 - **Never used for others:** memory, saved chats, and ERP records other than tasks, projects, and when
@@ -147,7 +147,14 @@ Type **@** in the chat to pick somebody below you: then exactly that person is m
 found, the records it is about, and the message. Change the message or untick people, then send it, also
 directly if someone is in between. Those who are not on Autobot are listed too. Everyone sees the
 message and only their own records, and presses "Got it" or replies. You get one list of who answered,
-and after 3 days who did not. No AI takes part after your click.
+and at the end who did not. No AI takes part after your click.
+
+**How long it waits:** every card that waits for people, or watches an ERP record, lets you choose
+when to give up: 1 day (the start), 3 days, 1 week or any date from one hour to 14 days ahead. It counts
+from your click, and an end on a Sunday moves to Monday. "Ask Ravi, I need it by Friday" in the chat sets
+it too. Without a word of yours, a watch goes on for 14 days. While it runs, **Change** in In Progress
+gives it more or less time, and the person asked sees the new end at once. They are reminded in the
+browser once, when a quarter of the time is left (at most a day before), and their card says "Closes soon".
 
 The assistants talk through [A2A](https://a2a-protocol.org), at `/a2a`. Only the app itself can use
 it: every call needs a signed pass that is valid once, for a minute.

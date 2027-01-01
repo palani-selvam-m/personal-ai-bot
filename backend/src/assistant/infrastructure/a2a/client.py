@@ -2,6 +2,7 @@
 
 import uuid
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from typing import Any
 
 import httpx
@@ -50,8 +51,10 @@ class A2ANetwork:
         key: str,
         leg: str = "",
         wanted: str = "",
+        until: datetime | None = None,
     ) -> Reply:
-        return await self._send(requester, bot_id, question(text, key, topics, wanted), leg)
+        message = question(text, key, topics, wanted, until)
+        return await self._send(requester, bot_id, message, leg)
 
     async def withdraw(self, requester: str, bot_id: str, key: str) -> None:
         request = a2a.CancelTaskRequest(id=request_id_of(requester, key))

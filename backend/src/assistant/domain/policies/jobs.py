@@ -27,6 +27,8 @@ MAX_RUNNING = 20
 MAX_IN_ANSWER = 5
 MAX_TEXT = 2000
 VALID_FOR = timedelta(hours=24)  # to confirm it
+WAIT_HOURS = access.OWNER_TIME // timedelta(hours=1)  # for people, if the user says nothing
+SHORTEST_WAIT = timedelta(hours=1)  # that the user can choose: colleagues need a chance
 
 FIRST_HOUR, LAST_HOUR = time(9), time(19)  # reminders, Monday to Saturday
 SUNDAY = 6
@@ -63,6 +65,56 @@ def next_sending_time(moment: datetime) -> datetime:
         if moment.weekday() == SUNDAY:
             moment += timedelta(days=1)
     return moment.replace(hour=FIRST_HOUR.hour, minute=0, second=0, microsecond=0)
+
+
+def after(hours: int, now: datetime) -> datetime:
+    """The end of a wait that begins now. One that would end on a Sunday, when nobody is there to
+    answer, goes on for a day. The page shows the same (`endOf` in features/jobs/GiveUp.jsx)."""
+    end = now + timedelta(hours=hours)
+    return end + timedelta(days=1) if end.weekday() == SUNDAY else end
+
+
+def wait(asked: datetime | None, now: datetime) -> tuple[datetime, int]:
+    """When to give up on people, and the length it came from, if it is one. `asked`: what a model
+    read in the user's message. A time that makes no sense counts as none; the card shows it."""
+    if asked is None or asked < now + SHORTEST_WAIT:
+        return after(WAIT_HOURS, now), WAIT_HOURS
+    return min(asked, now + MAX_DURATION - timedelta(minutes=1)), 0
+
+
+def end_of(details: Details) -> datetime | None:
+    """When it gives up, if that can be chosen. Not for what looks once at a certain time."""
+    match details:
+        case Ask() | Colleague() | Chain() | Notice():
+            return details.deadline
+        case Watch(only_at_end=False):
+            return details.until
+    return None
+
+
+def ending(details: Details, end: datetime, hours: int = 0) -> Details:
+    if isinstance(details, Watch):
+        return replace(details, until=end)
+    return replace(details, deadline=end, hours=hours)
+
+
+def check_change(details: Details, end: datetime, started: datetime, now: datetime) -> None:
+    """Refuses another end for something that is running."""
+    old = end_of(details)
+    if old is None:
+        raise DomainError("The end of this one cannot be changed.")
+    if old <= now:
+        raise DomainError("Its time is already over. Ask again instead.")
+    check_wait(end, now)
+    if end > started + MAX_DURATION:
+        raise DomainError(f"It can take at most {MAX_DURATION.days} days from its start.")
+    if isinstance(details, Ask) and any(now < r.at and r.at >= end for r in details.reminders):
+        raise DomainError("The last reminder must be before the deadline.")
+
+
+def check_wait(end: datetime, now: datetime) -> None:
+    if end < now + SHORTEST_WAIT - timedelta(minutes=1):  # the time between looking and clicking
+        raise DomainError("Give it at least one hour.")
 
 
 def check(details: Details, now: datetime) -> None:

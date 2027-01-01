@@ -406,6 +406,9 @@ takes a few minutes and uses OpenAI credits. Answers are saved in `backend/expor
 
 ## Host it for your team
 
+**On a server of its own** (the better way, since your computer may then be off): see [HOSTING.md](HOSTING.md).
+What follows is for running it on this computer.
+
 Your colleagues then use the app in their browser, each with their own sign-in. It keeps running on this
 computer, which must stay on; Cloudflare Tunnel leads people to it without opening your network. Check
 first that your company allows this data to be reached from the internet.

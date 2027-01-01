@@ -1,0 +1,11 @@
+# Only what the image needs. Above all, never the settings or keys.
+*
+!backend/pyproject.toml
+!backend/src
+!frontend
+!docker
+**/__pycache__
+**/*.egg-info
+frontend/node_modules
+frontend/dist
+**/.env*

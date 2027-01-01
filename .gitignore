@@ -20,3 +20,6 @@ plan_docs/
 
 # Made by the installer build
 desktop/address.json
+
+# Saved databases on the server
+backups/

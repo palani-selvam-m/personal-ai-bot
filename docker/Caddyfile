@@ -1,0 +1,5 @@
+# Gets the HTTPS certificate for PUBLIC_URL and renews it. Everything goes on to the app.
+{$PUBLIC_URL} {
+	encode
+	reverse_proxy app:8000
+}

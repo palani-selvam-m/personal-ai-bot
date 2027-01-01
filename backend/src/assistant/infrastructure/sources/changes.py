@@ -5,9 +5,12 @@ and exactly what was kept is then called, once.
 """
 
 import asyncio
+import html
 import json
 import re
 from collections.abc import AsyncIterator, Mapping
+from contextlib import suppress
+from dataclasses import dataclass
 from typing import Any
 
 from langchain_core.tools import BaseTool
@@ -53,6 +56,7 @@ NAMES = {
 SENDS = ("teams_send_message", "teams_reply_to_message")
 RECORD = ("name", "docname")  # how tools call the ID of a record
 FIELD = re.compile(r"[a-z][a-z0-9_]*")
+MAX_COMPARED = 12  # fields read one by one
 SHOWN = 500  # characters of one value
 MAX_NAMED = 8
 
@@ -294,13 +298,135 @@ class ChangeRunner:
         except Exception as error:
             text = f"The ERP did not confirm it. Look there first. {_said(error)}"
             return Outcome("unknown", text)
-        if change.before:
-            try:
-                moved[key] = str((await _record(tools, doctype, name, []))["modified"])
-            except Exception:
-                pass  # then a second change of the same record is refused
+        seen = await read_back(tools, change.tool, change.args, made)
+        if change.before and seen.modified:  # otherwise a second change of it is refused
+            moved[key] = seen.modified
         created = made.get("name") if isinstance(made, dict) and not name else ""
-        return Outcome("done", f"Done in the ERP: {created}." if created else "Done in the ERP.")
+        done = f"Done in the ERP: {created}." if created else "Done in the ERP."
+        return Outcome("done", f"{done} {seen.text}") if seen.fine else Outcome(
+            "unknown", f"The ERP said yes, but {seen.text}"
+        )
+
+
+@dataclass(frozen=True)
+class Seen:
+    """What the ERP shows after a change. Its own reply only says that it took the request."""
+
+    fine: bool
+    text: str  # one sentence, or the end of "The ERP said yes, but"
+    modified: str = ""
+
+
+async def read_back(
+    tools: Mapping[str, BaseTool], tool: str, args: Mapping[str, Any], made: Any = None
+) -> Seen:
+    """Looks the record up again and compares it with what was asked for. Never raises, and never
+    changes anything."""
+    if tool == "request_upload_ticket":
+        return Seen(True, "No record was changed by this.")
+    doctype, name = _record_of(args)
+    if not name and isinstance(made, dict):
+        name = str(made.get("name") or "")
+        doctype = doctype or str(made.get("doctype") or "")
+    if not doctype or not name:
+        return Seen(False, "it did not say which record, so I could not check it. Look there.")
+    wanted = _wanted(args) if tool in ("create_doc", "update_doc") else {}
+    gone = tool.startswith(("delete", "remove")) and tool.endswith("doc")
+    try:
+        row, unread = await _shown_now(tools, doctype, name, wanted)
+    except ErpRefused:
+        if gone:
+            return Seen(True, "Checked: it is no longer there.")
+        return Seen(False, f"I cannot find {doctype} {name} there now. Look there first.")
+    except Exception as error:
+        return Seen(False, f"I could not read it back to check. Look there first. {_said(error)}")
+    modified = str(row.get("modified") or "")
+    if gone:
+        return Seen(False, f"{doctype} {name} is still there. Look there first.", modified)
+    other = [
+        f"{_label(field)} shows {_shown(row[field]) or 'nothing'} instead of {_shown(value)}"
+        for field, value in wanted.items()
+        if field in row and not _alike(row[field], value)
+    ]
+    if other:
+        return Seen(False, f"{'; '.join(other)}. Look there first.", modified)
+    if tool == "apply_workflow":
+        before = args.get("expected_state")
+        state = str(row.get("workflow_state") or row.get("status") or "")
+        if before and state == before:
+            return Seen(False, f"it still shows {state}. Look there first.", modified)
+        if state:
+            return Seen(True, f"Checked: it now shows {state}.", modified)
+    left = [_label(field) for field in wanted if field in unread]
+    if len(left) == len(wanted):
+        what = f"I could not compare {', '.join(left)}" if left else "I did not compare details"
+        return Seen(True, f"The record is there. {what}.", modified)
+    text = "Checked: it shows what you asked for."
+    if left:
+        text += f" I could not compare {', '.join(left)}."
+    return Seen(True, text, modified)
+
+
+def _wanted(args: Mapping[str, Any]) -> dict[str, Any]:
+    wanted: dict[str, Any] = {}
+    for key, value in args.items():
+        value = parsed(value)
+        if key not in ("doctype", *RECORD):
+            wanted |= value if isinstance(value, dict) else {key: value}
+    return {field: value for field, value in wanted.items() if field not in ("doctype", *RECORD)}
+
+
+async def _shown_now(
+    tools: Mapping[str, BaseTool], doctype: str, name: str, wanted: Mapping[str, Any]
+) -> tuple[dict[str, Any], set[str]]:
+    """The record with these fields, and those that cannot be compared: lists of rows, and what
+    the ERP does not give. If it refuses all at once, they are asked for one by one."""
+    simple = [
+        f for f, v in wanted.items() if FIELD.fullmatch(f) and not isinstance(v, dict | list)
+    ]
+
+    async def read(fields: list[str]) -> dict[str, Any]:
+        rows = await erp_actions.call(
+            tools, LIST, doctype=doctype, filters=[["name", "=", name]],
+            fields=list(dict.fromkeys(["name", "modified", *fields])), limit=1,
+        )  # fmt: skip
+        if not rows:
+            raise ErpRefused(f"{doctype} {name} was not found.")
+        return rows[0]
+
+    row = await read([])  # that it is there at all
+    try:
+        row |= await read(simple or ["workflow_state", "status"])
+    except ErpRefused:
+        for field in simple[:MAX_COMPARED] or ["workflow_state", "status"]:
+            with suppress(ErpRefused):
+                row |= await read([field])
+    return row, {f for f in wanted if f not in row}
+
+
+def _alike(shown: Any, wanted: Any) -> bool:
+    """The ERP writes some values in its own way: 1 for yes, 8.0 for 8, a time after a date."""
+
+    def plain(value: Any) -> str:
+        if value is None:
+            return ""
+        if isinstance(value, bool):
+            return str(int(value))
+        text = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", str(value))).split())
+        try:
+            return f"{float(text):g}" if len(text) < 16 else text
+        except ValueError:
+            return text.casefold()
+
+    one, other = plain(shown), plain(wanted)
+    if one == other or {one, other} == {"", "0"}:
+        return True
+    date = re.compile(r"\d{4}-\d{2}-\d{2}")
+    days = date.match(one), date.match(other)
+    if all(days) and (len(one) == 10 or len(other) == 10):
+        return days[0].group() == days[1].group()
+    # A time can come back with seconds or parts of them.
+    return bool(all(days)) and one[:16].replace("t", " ") == other[:16].replace("t", " ")
 
 
 def _said(error: Exception) -> str:

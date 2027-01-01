@@ -129,6 +129,7 @@ function replyOf({ status, answer, text, problem }) {
     held: answer.changes,
     prepared: answer.jobs,
     sources: answer.sources,
+    trace: answer.trace,
   };
 }
 
@@ -285,10 +286,14 @@ export default function Chat({
   }
 
   function rate(index, rating) {
-    const tools_used = messages[index].tools || [];
-    apiPost("/feedback", { rating, tools_used })
-      .then(() => setMessages((all) => all.map((m, i) => (i === index ? { ...m, rating } : m))))
+    const { tools: tools_used = [], trace = "" } = messages[index];
+    apiPost("/feedback", { rating, tools_used, trace })
+      .then(() => update(index, { rating, justRated: true }))
       .catch(() => {}); // the buttons stay available to try again
+  }
+
+  function update(index, values) {
+    setMessages((all) => all.map((m, i) => (i === index ? { ...m, ...values } : m)));
   }
 
   function speak() {
@@ -407,6 +412,7 @@ export default function Chat({
               // Only the latest reply can be asked again without disturbing later ones.
               onAgain={i === messages.length - 1 && i > 0 ? () => again(i) : null}
               onRate={(rating) => rate(i, rating)}
+              onExample={(example) => update(i, { example })}
             >
               {m.learned?.map((change) => (
                 <Learned key={change.memory.id} change={change} onChange={onMemory} />

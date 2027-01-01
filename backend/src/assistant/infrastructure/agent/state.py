@@ -85,6 +85,8 @@ class AgentState(TypedDict, total=False):
     suggested: Annotated[list[Action], add]  # changes for the user to confirm; none is made
     held: Annotated[list[Change], add]  # wait for the user's click; none is made
     jobs: Annotated[list[Job], add]  # for the user to start; none is
+    evidence: Annotated[list[str], add]  # what the tools returned, only to check the answer by
+    unproven: Annotated[list[str], add]  # facts of the answer that no record supports
 
 
 class SpecialistInput(TypedDict):

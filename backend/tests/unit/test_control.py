@@ -28,6 +28,7 @@ from assistant.domain.policies.control import (
     decide_use,
     kind_of_use,
     level_from,
+    parsed,
     rules_from,
 )
 from assistant.domain.policies.team_chart import Place
@@ -164,6 +165,8 @@ class World:
     def __init__(self):
         self.done = []
         self.modified = {"TASK-1": "10:00", "TASK-2": "10:00"}
+        self.values = {}  # what was written into which record
+        self.forgets = self.hides = False  # says yes and changes nothing; cannot be read after it
         self.fails = None
         self.offline = False
 
@@ -181,18 +184,24 @@ class World:
     def _erp(self, name, args):
         if name == "get_list":
             record = args["filters"][0][2]
+            if self.hides and self.done:
+                raise ConnectionError("away")
             if record not in self.modified:
                 return []
             if "odd_field" in args["fields"]:
                 raise PermissionError("Field not permitted")
             row = {"name": record, "modified": self.modified[record], "subject": "Login page",
                    "employee_name": "Ravi", "current_date": "2027-01-01",
-                   "status": "Open"}  # fmt: skip
+                   "status": "Open", **self.values.get(record, {})}  # fmt: skip
             return [{f: row[f] for f in args["fields"] if f in row}]
         if name in self.modified or (record := args.get("name")) in self.modified:
             self.modified[record] += "+"
         self._changed(name, args)
-        return {"name": args.get("name") or "TASK-9"}
+        record = args.get("name") or "TASK-9"
+        self.modified.setdefault(record, "10:00")
+        if not self.forgets and name != "apply_workflow":
+            self.values.setdefault(record, {}).update(parsed(args.get("values", {})))
+        return {"name": record}
 
     def _changed(self, name, args):
         if self.fails:
@@ -548,11 +557,55 @@ def test_two_changes_of_one_record_on_a_card_both_work(world):
 def test_a_new_record_is_named_and_a_refusal_is_no_change(world):
     new = ("erp", "create_doc", {"doctype": "Task", "values": {"subject": "Test"}})
     decide, ids, _ = hold(world, new)
-    assert asyncio.run(decide.confirm(ids))[0].result == "Done in the ERP: TASK-9."
+    assert asyncio.run(decide.confirm(ids))[0].result == (
+        "Done in the ERP: TASK-9. Checked: it shows what you asked for."
+    )
     decide, ids, _ = hold(world, new)
     world.fails = PermissionError("You may not.")
     (refused,) = asyncio.run(decide.confirm(ids))
     assert (refused.status, refused.result) == ("failed", "The ERP refused: You may not.")
+
+
+LATER = ("erp", "update_doc", {"doctype": "Task", "name": "TASK-1",
+                               "values": {"current_date": "2027-01-09"}})  # fmt: skip
+
+
+def test_a_yes_of_the_erp_is_no_proof_so_the_record_is_read_again(world):
+    decide, ids, _ = hold(world, LATER)
+    (done,) = asyncio.run(decide.confirm(ids))
+    assert (done.status, done.result.split(". ")[1]) == (
+        "done", "Checked: it shows what you asked for."
+    )  # fmt: skip
+    world.forgets, world.values = True, {}
+    decide, ids, _ = hold(world, LATER)
+    (other,) = asyncio.run(decide.confirm(ids))
+    assert other.status == "unknown"
+    assert "Current date shows 2027-01-01 instead of 2027-01-09" in other.result
+
+
+def test_what_cannot_be_read_back_is_not_called_done(world):
+    decide, ids, _ = hold(world, LATER)
+    world.hides = True
+    (change,) = asyncio.run(decide.confirm(ids))
+    assert change.status == "unknown" and "could not read it back" in change.result
+    assert len(world.done) == 1  # and it is not tried again
+
+
+def test_a_field_the_erp_does_not_show_is_named(world):
+    decide, ids, _ = hold(world, ("erp", "update_doc", {
+        "doctype": "Task", "name": "TASK-1", "values": {"odd_field": "x", "subject": "New"},
+    }))  # fmt: skip
+    (change,) = asyncio.run(decide.confirm(ids))
+    assert change.status == "done" and "could not compare Odd field" in change.result
+
+
+def test_the_model_learns_what_the_record_shows_after_a_change_at_once(world):
+    args = {"doctype": "Task", "name": "TASK-1", "values": {"current_date": "2027-01-09"}}
+    reply = use(Gate(START), world, "update_doc", "erp", **args)
+    assert "Read back by the app: Checked" in reply
+    world.forgets, world.values = True, {}
+    reply = use(Gate(START), world, "update_doc", "erp", **args)
+    assert "this is not certain" in reply and "never say that it was done" in reply
 
 
 # On the page

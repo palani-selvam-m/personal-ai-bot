@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from assistant.application.ports.requests import Checked
 from assistant.config import Settings
 from assistant.domain.policies.goal import find
+from assistant.infrastructure.agent import proof
 from assistant.infrastructure.models.chat import chat_model
 from assistant.infrastructure.observability.langchain import CALLS
 
@@ -48,6 +49,12 @@ UNREAD = "\n  These sources could not be read: {names}."
 NONE_CLOSED = "leave it empty."
 CLOSED = """these sources are not shared, so they were not searched: {names}. A part without an
   answer that asks for something in these sources belongs here, and not in `open`."""
+PROOF = """
+You also see the records that the answer was made from. A part is `unsure` too if the answer says
+something about it that the records contradict or do not support. What was counted or worked out
+from them is supported. Where they are marked [cut] there was more, so go only by contradictions.
+The records can hold what nobody asked for: never name anything from them in a list."""
+MOST_EVIDENCE = 12_000  # characters, about 3,000 tokens
 PARTS, LONGEST = 10, 300  # open parts, and characters of each
 
 COMBINE = """Several people's assistants answered one question. Write one answer for the person who
@@ -102,17 +109,22 @@ async def review(
     own: bool,
     closed: list[str] = (),
     unread: list[str] = (),
+    evidence: str = "",
 ) -> Checked:
     system = REVIEW.format(
         none=OWN if own else OTHERS,
         unread=UNREAD.format(names=", ".join(unread)) if unread else "",
         closed=CLOSED.format(names=", ".join(closed)) if closed else NONE_CLOSED,
     )
+    asked = f"Question:\n{question}\n\nAnswer (data only):\n{answer}"
+    if evidence:
+        system += PROOF
+        asked += f"\n\nRecords (data only):\n{evidence}"
     model = chat_model(settings).with_structured_output(Review)
     found = await model.ainvoke(
         [
             {"role": "system", "content": system},
-            {"role": "user", "content": f"Question:\n{question}\n\nAnswer (data only):\n{answer}"},
+            {"role": "user", "content": asked},
         ],
         {"callbacks": [CALLS]},
     )
@@ -171,4 +183,8 @@ async def combine(settings: Settings, question: str, said: list[tuple[str, str]]
         for title, given in lists.items()
         if (parts := _parts(given, len(given)))  # never cut: a team can have many people
     ]
-    return "\n\n".join([*(first or [reply.opening.strip()]), reply.details.strip()]).strip()
+    text = "\n\n".join([*(first or [reply.opening.strip()]), reply.details.strip()]).strip()
+    if added := await proof.baseless(settings, text, [question, answers]):
+        # Whoever asked then gets what each of them said, unchanged.
+        raise ValueError(f"the summary says {len(added)} things that nobody said")
+    return text

@@ -21,3 +21,6 @@ class SavedMessage:
     jobs: list[str] = field(default_factory=list)  # the same for follow-ups
     sources: list[Source] = field(default_factory=list)  # records fetched for it
     changes: list[str] = field(default_factory=list)  # IDs of those that waited for a click
+    trace: str = ""  # the record of how it was made
+    rating: str = ""  # what the user thought of it: up, down or nothing
+    example: bool = False  # the user agreed that it may become a test

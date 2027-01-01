@@ -16,6 +16,7 @@ from assistant.application.ports.requests import BotAnswer, Checked, Line, Told
 from assistant.config import Settings
 from assistant.domain.entities.answer import Message
 from assistant.domain.policies.access import SOURCES, RequestType
+from assistant.domain.policies.proof import excerpt
 from assistant.infrastructure.agent import pass_on
 from assistant.infrastructure.agent import talk as talking
 from assistant.infrastructure.agent.graph import LangGraphAgent
@@ -252,12 +253,21 @@ class Bots:
         if not answer.text.strip():
             raise ConnectionError("The sources gave nothing.")
         looked = {kind for name in answer.tools_used if (kind := kind_of(name))} | {*answer.failed}
-        return BotAnswer(answer.text, warnings, answer.failed, sorted(looked))
+        evidence = excerpt(answer.evidence, pass_on.MOST_EVIDENCE)
+        return BotAnswer(
+            answer.text, warnings, answer.failed, sorted(looked), evidence, bool(answer.unproven)
+        )
 
     async def review(
-        self, question: str, answer: str, own: bool, closed: list[str] = (), unread: list[str] = ()
+        self,
+        question: str,
+        answer: str,
+        own: bool,
+        closed: list[str] = (),
+        unread: list[str] = (),
+        evidence: str = "",
     ) -> Checked:
-        return await pass_on.review(self._settings, question, answer, own, closed, unread)
+        return await pass_on.review(self._settings, question, answer, own, closed, unread, evidence)
 
     async def problems(self, owner: str, sources: set[str]) -> list[str]:
         return await asyncio.to_thread(self._problems, owner, sources)

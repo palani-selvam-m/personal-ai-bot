@@ -59,6 +59,8 @@ export default function Overview({ data, onPerson }) {
         <Tile label="AI tokens" value={count(t.input_tokens + t.output_tokens)}
           note={`${count(t.input_tokens)} in, ${count(t.output_tokens)} out, ${count(t.ai_calls)} calls`} />
         <Tile label="AI cost at list price" value={cost(t)} note={data.free ? "the free Gemini plan is used, so nothing is billed" : ""} />
+        <Tile label="Rated good / bad" value={`${count(data.ratings.good)} / ${count(data.ratings.bad)}`}
+          note={`${count(data.ratings.examples)} may be used as examples`} />
       </div>
       {t.unpriced > 0 && (
         <p className="notice">

@@ -281,6 +281,7 @@ updating the app, run the `migrate` command.
 | Questions between people, and the answers | 30 days |
 | New messages (sender, subject and the first lines) | 30 days, or until you disconnect the account |
 | ERP approvals, and who asked about whom | 1 year |
+| Good and bad ratings, and the answers people agreed to give as examples | 1 year, or until their chat is deleted |
 
 Memories and the team chart stay until someone changes them. The app looks once a day, for everyone, but
 it deletes only with `CLEANUP_ENABLED=true` in `.env`; until then its log says how much is too old (chats and
@@ -289,6 +290,21 @@ prepared changes of people who use the app go anyway). To look yourself, from `b
 .venv\Scripts\python -m assistant.interfaces.cli.cleanup
 ```
 It shows only numbers. With `--delete` it deletes, which cannot be undone.
+
+## Learn from ratings
+
+A thumb under an answer saves only the rating. If the user agrees below it, the question, the answer and
+their note are kept too, encrypted. To read them, on the computer that runs the app, from `backend/`:
+```
+.venv\Scripts\python -m assistant.interfaces.cli.examples
+```
+It writes them to `backend/exports/examples.json`, which git ignores: they are real people's questions. A test
+made of one, in `tests/unit/test_key_requests.py`, needs made-up names, records and dates.
+
+## When assistants stop answering each other
+
+After 5 failures in a row they pause for 10 minutes, then one question is tried. Everyone sees a note, and
+questions go to the person instead. On Monitoring & Metrics it can be paused and turned on by hand.
 
 ## Approve and reject in the ERP
 

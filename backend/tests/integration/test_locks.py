@@ -34,6 +34,7 @@ from assistant.infrastructure.persistence.memories import PostgresMemories
 from assistant.infrastructure.persistence.notes import PostgresNotes
 from assistant.infrastructure.persistence.org_chart import PostgresOrgChart
 from assistant.infrastructure.persistence.postgres import MIGRATIONS, Postgres
+from assistant.infrastructure.persistence.ratings import PostgresRatings
 from assistant.infrastructure.persistence.requests import PostgresRequests
 from assistant.infrastructure.persistence.runs import PostgresRuns
 from assistant.infrastructure.persistence.seal_texts import AFTER, seal_texts
@@ -57,7 +58,8 @@ from tests.integration.test_persistence import (
 
 A, B = ID["asha"], ID["ravi"]
 TABLES = ("memories", "conversations", "messages", "actions", "jobs", "job_messages", "exchanges",
-          "bot_rules", "changes", "runs", "arrivals", "watches", "chat_notes")
+          "bot_rules", "changes", "runs", "arrivals", "watches", "chat_notes",
+          "ratings")
 SECRET = "Zanzibar"  # in every text that A saves
 NOW = datetime.now(UTC)
 
@@ -84,7 +86,11 @@ async def fill(database, name):
     await arrivals.keep("gmail", News([news], "2"), timedelta(minutes=1))
     record = Source("erp", f"{SECRET} record", f"{SECRET} state")
     asked = SavedMessage("user", f"{SECRET}?", [], [f"{SECRET} warning"], sources=[record])
-    await chats.append(chat, [asked])
+    trace = uuid.uuid4().hex
+    await chats.append(chat, [asked, SavedMessage("assistant", f"{SECRET}.", trace=trace)])
+    ratings = PostgresRatings(database, ID[name], KEYS.of(ID[name]))
+    await ratings.rate(trace, "down", [])
+    await ratings.allow(trace, f"{SECRET} was wrong")
     notes = PostgresNotes(database, ID[name], no_embedding, KEYS.of(ID[name]), 1000)
     await notes.save(chat, [Note(f"{SECRET} title", f"{SECRET} text")], 0)
     (action,) = await PostgresActions(database, ID[name]).add([suggestion("T-1")])
@@ -220,7 +226,7 @@ def test_the_ids_of_someone_elses_things_are_of_no_use():
         assert not await jobs.close(theirs["job"].id, "cancelled")
 
         assert [m.active for m in await memories_of(database, "asha").all()] == [True] * 3
-        assert len(await chats_of(database, "asha").messages(theirs["chat"])) == 1
+        assert len(await chats_of(database, "asha").messages(theirs["chat"])) == 2
         (action,) = await PostgresActions(database, A).recent()
         (job,) = await jobs_of(database, "asha").recent()
         assert (action.status, job.status) == ("waiting", "running")

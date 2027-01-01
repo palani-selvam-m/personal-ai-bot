@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import ActionCenter from "../features/actionCenter/ActionCenter.jsx";
 import Activity from "../features/activity/Activity.jsx";
+import { useBots } from "../features/activity/useBots.js";
+import { clock } from "../features/activity/words.js";
 import { draftRequest } from "../features/arrivals/draft.js";
 import { useArrivals } from "../features/arrivals/useArrivals.js";
 import { useActions } from "../features/actions/useActions.js";
@@ -94,6 +96,7 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
   const changes = useActions(decided, "/changes");
   const requests = useRequests(me.enabled);
   const arrivals = useArrivals();
+  const bots = useBots(me.enabled);
   const agent = APP_NAME;
   const jobs = useJobs(agent, (job) => {
     desktop?.report({ note: "A follow-up has a result" });
@@ -191,6 +194,13 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
               {error} <button className="link" onClick={onCloseError}>Close</button>
             </p>
           )}
+          {bots?.paused && (
+            <p className="notice banner" role="status">
+              Assistants do not answer each other at the moment
+              {bots.until && !bots.by_hand && `, until about ${clock(bots.until)}`}. Questions to colleagues go to
+              the person instead. Your own chat works as usual.
+            </p>
+          )}
           {/* The chat stays mounted, so an answer goes on while another page is open. */}
           <div className="page-chat" hidden={page !== "chat"}>
             <Chat
@@ -220,7 +230,7 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
           )}
           {page === "memory" && <Memory memories={memories} onChange={onMemory} />}
           {page === "connections" && <Connections {...shared} requests={requests} arrivals={arrivals} />}
-          {page === "activity" && <Activity />}
+          {page === "activity" && <Activity bots={bots} />}
           {page === "team" && <TeamChart me={me} go={show} onChange={onChart} />}
         </div>
       </div>

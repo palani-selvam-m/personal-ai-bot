@@ -51,6 +51,7 @@ export default function Entries({ path, version, events = false }) {
             {time(t.seconds)}{t.ai_calls > 0 && <> · {count(t.input_tokens + t.output_tokens)} tokens · {money(t.cost, t.unpriced)}</>}
           </span>
         )}
+        {t.rating && <span className={`badge ${t.rating === "up" ? "done" : "failed"}`}>{t.rating === "up" ? "Good" : "Bad"} answer</span>}
         <span className={`badge ${BADGE[t.status]}`}>{STATUS[t.status]}</span>
       </button>
       {open === t.id && <Trace id={t.id} onOpen={show} />}

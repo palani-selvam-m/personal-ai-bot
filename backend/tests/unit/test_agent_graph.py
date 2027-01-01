@@ -190,7 +190,7 @@ def test_follow_up_sees_the_first_findings_and_stops_after_two_rounds(ask):
 
 @pytest.mark.parametrize("bad", [ValueError("not JSON"), None, plan("finance", "task")])
 def test_unusable_plan_asks_every_specialist(ask, bad):
-    answer = ask(bad)
+    answer = ask(bad, bad)
     assert answer.text == "Merged."
     assert answer.warnings == ["Could not choose a specialist, so all of them were asked."]
 
@@ -203,7 +203,7 @@ def test_schema_allows_only_the_offered_specialists():
 
 
 def test_unusable_follow_up_keeps_the_first_findings(ask):
-    answer = ask(plan("task", followup=True), None)
+    answer = ask(plan("task", followup=True), None, None)
     assert answer.text == "Read get_current_user+get_list."
     assert answer.warnings == ["The follow-up could not be planned, so this may be incomplete."]
 
@@ -498,7 +498,7 @@ def follow_up(kind, *names, schedule=()):
 
 
 def run_follow_up(ask, planned, allowed, mcp=None):
-    agent = ask.agent(planned, mcp=mcp)
+    agent = ask.agent(planned, planned, mcp=mcp)  # the second if the first leaves a gap
     return asyncio.run(agent.ask("status?", [], can_act=allowed, can_follow_up=allowed))
 
 
@@ -508,7 +508,8 @@ def test_only_the_right_specialist_can_prepare_a_follow_up(ask):
     assert "suggest_watch" not in run_follow_up(ask, follow_up("ask", "task"), True).text
     assert "suggest_watch" not in run_follow_up(ask, follow_up("watch", "communication"), True).text
     # Without Teams there is nobody to ask.
-    asking = run_follow_up(ask, follow_up("ask", "communication"), True)
+    planned = follow_up("ask", "communication").model_copy(update={"wants_action": False})
+    asking = run_follow_up(ask, planned, True)
     assert asking.text == "Read gmail_search."
 
 

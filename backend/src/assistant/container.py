@@ -10,6 +10,7 @@ from threading import Lock
 from zoneinfo import ZoneInfo
 
 from assistant.application import tracing
+from assistant.application.breaker import Breaker
 from assistant.application.ports.actions import ActionStorePort
 from assistant.application.ports.arrivals import Feed
 from assistant.application.ports.changes import ChangeStorePort, RulesPort
@@ -17,6 +18,7 @@ from assistant.application.ports.conversations import ConversationPort
 from assistant.application.ports.jobs import JobStorePort
 from assistant.application.ports.live import SILENT, LivePort
 from assistant.application.ports.memory import MemoryPort
+from assistant.application.ports.ratings import RatingPort
 from assistant.application.ports.runs import RunStorePort
 from assistant.application.use_cases.ask_agent import AskAgent
 from assistant.application.use_cases.ask_people import AskPeople
@@ -76,6 +78,7 @@ from assistant.infrastructure.persistence.notes import (
 )
 from assistant.infrastructure.persistence.org_chart import PostgresOrgChart
 from assistant.infrastructure.persistence.postgres import Postgres
+from assistant.infrastructure.persistence.ratings import Examples, PostgresRatings
 from assistant.infrastructure.persistence.requests import PostgresRequests
 from assistant.infrastructure.persistence.runs import PostgresRuns
 from assistant.infrastructure.persistence.traces import PostgresTraces
@@ -119,6 +122,7 @@ class Assistant:
     manage_jobs: ManageJobs
     run_jobs: RunJobs
     arrivals: PostgresArrivals
+    ratings: RatingPort  # what they thought of their answers
     notes: KeepNotes  # about their chats, so that a matter can be picked up later
 
 
@@ -165,7 +169,9 @@ class Container(Assistant):
     network: A2ANetwork
     orchestrator: Orchestrator
     chain: RunChain
-    feedback: FeedbackLog
+    breaker: Breaker  # stops bots from answering each other when that keeps failing
+    feedback: FeedbackLog  # ratings while there is no database
+    examples: Examples  # rated answers whose users let the developer use them
     # What everyone's use of the app looks like, for administrators.
     traces: PostgresTraces
     trace_writer: TraceWriter
@@ -456,6 +462,7 @@ def build_assistant(
         jobs=jobs,
         runs=PostgresRuns(postgres, user_id, cipher),
         arrivals=arrivals,
+        ratings=PostgresRatings(postgres, user_id, cipher),
         notes=notes,
         ask_agent=ask_agent,
         decide_actions=DecideActions(actions, ErpActionRunner(mcp), tracer),
@@ -501,6 +508,7 @@ def build_container(settings: Settings | None = None) -> Container:
     postgres = Postgres(settings.database_url)
     keys = KnowledgeKeys(store)
     live = LiveHub()
+    breaker = Breaker(store, partial(live.everyone, "bots"))
     request_store = PostgresRequests(postgres, keys, live)
     org = PostgresOrgChart(postgres)
     # What two servers must agree on. Without a database there is only one.
@@ -568,7 +576,9 @@ def build_container(settings: Settings | None = None) -> Container:
             mcp, tracer.of(SINGLE_USER.id), partial(live.changed, SINGLE_USER.id, "connections")
         ),
         request_store=request_store,
+        breaker=breaker,
         feedback=FeedbackLog(settings.data_dir),
+        examples=Examples(postgres, keys),
         org=org,
         profiles=Profiles(request_store),
         passes=passes,
@@ -583,6 +593,7 @@ def build_container(settings: Settings | None = None) -> Container:
             legs,
             chain.wake,
             turns,
+            breaker,
         ),
         traces=traces,
         trace_writer=trace_writer,

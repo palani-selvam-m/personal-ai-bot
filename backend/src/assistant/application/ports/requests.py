@@ -83,6 +83,9 @@ class BotAnswer:
     warnings: list[str] = field(default_factory=list)
     failed: list[str] = field(default_factory=list)  # sources that could not be read
     looked: list[str] = field(default_factory=list)  # sources it tried, also those that failed
+    # What it was made from, only for the check of the answer: it can hold more than was asked.
+    evidence: str = field(default="", repr=False)
+    unproven: bool = False  # it says something that no record supports
 
 
 @dataclass(frozen=True)
@@ -238,11 +241,17 @@ class Responder(Protocol):
         """`about`: the names of people below the owner, when it is about them."""
 
     async def review(
-        self, question: str, answer: str, own: bool, closed: list[str] = (), unread: list[str] = ()
+        self,
+        question: str,
+        answer: str,
+        own: bool,
+        closed: list[str] = (),
+        unread: list[str] = (),
+        evidence: str = "",
     ) -> Checked:
         """What the answer leaves open or in doubt. `own`: it is about the owner's own work. Only
         then does "there is none" settle anything. `closed` and `unread`: the sources that are not
-        shared, and those that could not be read."""
+        shared, and those that could not be read. `evidence`: the records it was made from."""
 
     async def problems(self, owner: str, sources: set[str]) -> list[str]:
         """What the owner has to repair before these can be read. Only for their own eyes."""

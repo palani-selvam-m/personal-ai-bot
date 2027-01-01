@@ -38,6 +38,10 @@ class Answer:
     sources: list[Source] = field(default_factory=list)  # records fetched for it
     failed: list[str] = field(default_factory=list)  # sources that could not be read
     changes: list[Change] = field(default_factory=list)  # wait for the user's click
+    # What it was made from, to check it by. Never sent to a page, and never to anyone else.
+    evidence: list[str] = field(default_factory=list, repr=False)
+    unproven: list[str] = field(default_factory=list)  # facts that no record supports
+    trace: str = ""  # the record of how it was made, which a rating points to
 
 
 # What happens on the way to an Answer. The Answer comes last and holds the full text.

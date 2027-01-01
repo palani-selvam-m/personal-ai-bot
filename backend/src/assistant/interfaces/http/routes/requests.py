@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import asdict
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -127,6 +128,12 @@ async def overview(request: Request, user: CurrentUser) -> dict:
             for row in _lines(log)
         ],
     }
+
+
+@router.get("/bots")
+async def bots(request: Request, user: CurrentUser) -> dict:
+    """Whether assistants answer each other at the moment."""
+    return asdict(await asyncio.to_thread(request.app.state.container.breaker.state))
 
 
 @router.get("/people")

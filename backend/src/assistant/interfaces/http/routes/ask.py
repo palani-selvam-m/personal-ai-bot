@@ -4,10 +4,10 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import aclosing
 from dataclasses import asdict
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Path, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -21,7 +21,7 @@ from assistant.domain.entities.answer import (
     TextReset,
 )
 from assistant.domain.errors import DomainError
-from assistant.interfaces.http.middleware.access import is_trusted
+from assistant.interfaces.http.middleware.access import is_trusted, require_trusted
 from assistant.interfaces.http.middleware.current_user import CurrentUser
 from assistant.interfaces.http.routes import changes, jobs
 
@@ -59,6 +59,7 @@ class AskRequest(BaseModel):
 
 class Feedback(BaseModel):
     rating: Literal["up", "down"]
+    trace: str = Field(default="", pattern="^([0-9a-f]{32})?$")  # which answer it is about
     tools_used: list[str] = Field(default=[], max_length=50)
 
 
@@ -68,7 +69,10 @@ def as_dict(answer: Answer) -> dict:
         "jobs": [jobs.as_dict(job) for job in answer.jobs],
         "changes": [changes.as_dict(change) for change in answer.changes],
     }
-    del data["failed"]  # the warnings say it to the user
+    for inside in ("failed", "evidence", "unproven"):  # the warnings say it to the user
+        del data[inside]
+    if not data["trace"]:
+        del data["trace"]  # there is no record that a rating could belong to
     if not data["sources"]:
         del data["sources"]  # nothing was fetched, so there is nothing to list
     return data
@@ -153,6 +157,30 @@ async def ask_stream(body: AskRequest, request: Request, user: CurrentUser) -> S
     )
 
 
+class ExampleNote(BaseModel):
+    note: str = Field(default="", max_length=1000)
+
+
+Trace = Annotated[str, Path(pattern="^[0-9a-f]{32}$")]
+
+
 @router.post("/feedback", status_code=204)
-def feedback(body: Feedback, request: Request, user: CurrentUser) -> None:
-    request.app.state.container.feedback.add(body.rating, body.tools_used)
+async def feedback(body: Feedback, request: Request, user: CurrentUser) -> None:
+    if body.trace and user.ratings.configured and is_trusted(request):
+        await user.ratings.rate(body.trace, body.rating, body.tools_used)
+        return
+    log = request.app.state.container.feedback
+    await asyncio.to_thread(log.add, body.rating, body.tools_used)
+
+
+@router.put("/feedback/{trace}/example", status_code=204, dependencies=[Depends(require_trusted)])
+async def allow_example(trace: Trace, body: ExampleNote, user: CurrentUser) -> None:
+    """The user agrees that the developer reads this question and answer, to make a test of it."""
+    await user.ratings.allow(trace, body.note)
+
+
+@router.delete(
+    "/feedback/{trace}/example", status_code=204, dependencies=[Depends(require_trusted)]
+)
+async def take_back_example(trace: Trace, user: CurrentUser) -> None:
+    await user.ratings.take_back(trace)

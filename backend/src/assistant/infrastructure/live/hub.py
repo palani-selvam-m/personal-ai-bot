@@ -86,6 +86,11 @@ class LiveHub:
     def changed(self, user_id: str, topic: Topic) -> None:
         self._each(user_id, lambda connection: connection.add_topic(topic))
 
+    def everyone(self, topic: Topic) -> None:
+        with self._lock:
+            connections = [c for mine in self._open.values() for c in mine]
+        self._tell(connections, lambda connection: connection.add_topic(topic))
+
     def run(self, user_id: str, part: RunPart | Run) -> None:
         self._each(user_id, lambda connection: connection.add_run(part))
 

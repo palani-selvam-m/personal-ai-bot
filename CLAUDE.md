@@ -121,10 +121,17 @@ The team chart (`/team` on the page, `routes/admin.py`) gives each identity a ro
 Rules from the architecture review of 31 December 2026. Where an older paragraph above says otherwise, these hold:
 
 - Change tools are handed out only when the user's own message asks for a change (`change_now`, settled in the first round) or a playbook runs, whose changes all wait for a click (`specialist.py`).
+- A plan is checked by code (`agent/plan_check.py`): if it says a change, an approval or a follow-up is wanted and gives nobody the job, or plans nothing at all where changes are possible, the supervisor makes it once more with the reason, never more often. If that does not help, code writes what was not done (`NOT_DONE`). A second plan gives no rights: `change_now` and the `Gate` decide as before.
 - Jev reads the user's last two messages, and only guesses: the supervisor can bring back a source it dropped (`_with_dropped`).
 - A certain part of a direct question, found in what the owner always shares, goes to the asker at once; only the open part waits for the owner. Anything uncertain holds all of it, and so do passed-on questions (`Orchestrator._give`).
 - A passed-on question asks no more people than `MAX_AI_CALLS` allows (an estimate, `CALLS_PER_PERSON`), and names the others.
 - A second server must share used passes and turns in the database (`application/ports/turns.py`, `persistence/turns.py`). Never use a session lock: the transaction pooler changes connections.
+- An answer is compared with what its tools returned (`domain/policies/proof.py`: dates, IDs, addresses, amounts, full names). Only what code cannot find goes to one AI call (`agent/proof.py`), which may name facts but never reword. In the user's own chat the doubt becomes a warning; an answer to a colleague is held back for its owner; a summary that adds facts is replaced by what each person said.
+- After every change in the ERP the record is read back and compared (`sources/changes.py`, `read_back`). A yes of the ERP that the record does not show is "unknown", never "done", and never repeated.
+- Assistants stop answering each other after 5 failures in a row, for 10 minutes, and then try one (`application/breaker.py`), or by hand on Monitoring, which survives a restart. Questions then go to the person, so nothing is lost. It is counted in the memory of one server; only the stop by hand is shared.
+- A thumb is saved in `ratings` with the trace of its answer, never a text. Only if the user agrees are question, answer and note copied, sealed, and only `python -m assistant.interfaces.cli.examples` (run by the developer) opens them. Turning one into a test is done by hand, with made-up names. Nothing learns from ratings by itself.
+
+A request that once failed for a user gets a test in `tests/unit/test_key_requests.py`, with the model's part written down. GitHub runs all tests on every pull request (`.github/workflows/tests.yml`), without any key.
 
 Tests never call an AI or any other outside service: `tests/conftest.py` fails any test that tries. Use the stand-ins in `tests/unit/company.py` and `test_agent_graph.py`. Only the evals use the real model, and only when the developer asks.
 

@@ -51,18 +51,11 @@ export default function TimelineLink({ job: given, id }) {
         self && <span key={name} className="chip">{name}: own reply</span>,
       ])}
       {through.length > 0 && <span>through {through.join(", ")}</span>}
-      <button type="button" className="link brand" onClick={() => setOpen(true)}>View timeline →</button>
+      <button type="button" className="link brand" onClick={() => setOpen(true)}>How did this come about? →</button>
     </div>
       {open && (
-        <Modal title="How this was answered" onClose={() => setOpen(false)}>
-          <section className="told"><div>
-            <small className="muted">You asked</small>
-            <blockquote>{job.details.question}</blockquote>
-          </div></section>
-          <section aria-label="Timeline">
-            <h3 className="caps">Timeline</h3>
-            <Timeline steps={job.steps} asker open />
-          </section>
+        <Modal title="How this was answered" wide onClose={() => setOpen(false)}>
+          <Timeline steps={job.steps} question={job.details.question ?? job.details.message} start />
         </Modal>
       )}
     </>

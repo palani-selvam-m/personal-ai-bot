@@ -104,9 +104,10 @@ sources answer a part of it, only what is still missing is asked.
 Questions go **one step at a time** along the team chart. If you ask about someone who works for one
 of your leads, a card lets you choose, and nobody is asked before that:
 - **Through the lead:** the lead's assistant answers first, and only what is still open goes to the person.
-- **The timeline:** the asker, the lead and the person asked each see who received the question, where each assistant
-  looked, whom it went on to, and what came back. Nobody sees steps of the people above them.
-  You get one summary. The lead can see the question and the answer, and the card says so.
+- **How it came about:** you get one reply, or one report per team. Below it you can open who it came from, lead by
+  lead: each lead's report, the replies of their team, who did not answer, and whether someone answered in person or
+  their assistant did. Nobody sees what happened above them.
+  The lead can see the question and the answer, and the card says so.
 - **Directly** (CEO, SPM and PM): the lead only learns that you asked, not what.
 
 Either way the person's own sharing choices apply. An open question closes at the time on the

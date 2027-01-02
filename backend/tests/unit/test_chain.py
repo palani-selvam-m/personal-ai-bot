@@ -17,7 +17,7 @@ from assistant.application.use_cases.run_chain import RunChain
 from assistant.application.use_cases.run_jobs import RunJobs
 from assistant.domain.entities.job import Chain as Way
 from assistant.domain.entities.job import Job, Target
-from assistant.domain.entities.timeline import shown
+from assistant.domain.entities.timeline import ref, shown
 from assistant.domain.errors import DomainError
 from assistant.domain.policies.access import MAX_WORKING, RequestType, Sharing
 from assistant.domain.policies.goal import REST
@@ -621,8 +621,8 @@ def test_two_teams_give_two_reports(firm):
     asyncio.run(test())
 
 
-def test_a_ceo_gets_one_summary_written_right_below(firm):
-    """Four levels: the summary is made once, from everyone's own words."""
+def test_every_level_has_a_report_from_everyones_own_words(firm):
+    """Four levels. A report never comes from another report, so that no mistake adds up."""
 
     async def test():
         firm.org.put(KARTHIK, "spm")
@@ -633,13 +633,36 @@ def test_a_ceo_gets_one_summary_written_right_below(firm):
         firm.bots.gaps = {p: "- all" for p in (KARTHIK, PALANI, KUMARESAN)}
         result = await firm.passed(ELI, asker=RAJ)
         assert [a[0] for a in firm.bots.asked] == [KARTHIK, PALANI, KUMARESAN, ELI]
-        ((_, said),) = firm.bots.combined
+        assert [len(said) for _, said in firm.bots.combined] == [2, 3, 4]  # from the bottom up
+        said = firm.bots.combined[-1][1]
         assert [name for name, _ in said] == ["Karthik V", "Palani M", "Kumaresan S", "Eli Thomas"]
         assert said[3][1] == "eli@x.com says: fine.\n(From Eli Thomas's ERP.)"
         assert result.text == "SUMMARY of 4"
         assert all(question.endswith(QUESTION) for _, _, question, _ in firm.bots.asked)
-        top = [leg for leg in firm.legs.rows.values() if leg.summary]
-        assert [leg.owner for leg in top] == [ID[KARTHIK]]
+        page = shown(result.steps)
+        reports = [(s["name"], s["text"]) for s in page if s["kind"] == "summed"]
+        assert reports == [
+            ("Kumaresan S", "SUMMARY of 2"),
+            ("Palani M", "SUMMARY of 3"),
+            ("Karthik V", "SUMMARY of 4"),
+        ]  # fmt: skip
+        own = [s["name"] for s in page if s["kind"] == "looked" and s["text"]]
+        assert own == ["Karthik V", "Palani M", "Kumaresan S"]  # what they had to say themselves
+
+    asyncio.run(test())
+
+
+def test_a_lead_with_only_one_team_below_has_the_same_report(firm):
+    """The same answers again would only cost another AI call."""
+
+    async def test():
+        firm.org.put(KARTHIK, "spm")
+        firm.org.put(RAJ, "ceo")
+        firm.org.put(KARTHIK, "spm", RAJ)
+        result = await Teams(firm, ELI, DEV, asker=RAJ).passed()
+        assert result.text == "SUMMARY of 2" and len(firm.bots.combined) == 1
+        reports = [s.name for s in result.steps if s.kind == "summed"]
+        assert reports == ["Kumaresan S", "Karthik V"]
 
     asyncio.run(test())
 
@@ -1000,6 +1023,10 @@ def test_everyone_sees_the_same_way_from_their_own_place(firm):
         assert seen_by(firm, ELI) == [[
             "you received Kumaresan", "you looked mail_summary all", "you returned Kumaresan",
         ]]  # fmt: skip
+        # The page draws the lines between people from these.
+        assert [(s["ref"], s["to_ref"]) for s in shown(result.steps) if s["kind"] == "passed"] == [
+            (ref(ID[KARTHIK]), ref(ID[KUMARESAN])), (ref(ID[KUMARESAN]), ref(ID[ELI])),
+        ]  # fmt: skip
         assert result.steps[2].text == "- was the account made"
         # Named and logged is only what was opened, not all that is shared.
         assert result.steps[4].text == result.text

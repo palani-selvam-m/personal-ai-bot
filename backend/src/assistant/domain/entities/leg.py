@@ -26,7 +26,7 @@ class Leg:
     direct: bool = False
     wanted: str = ""  # the question with what was answered before it came here marked
     answer: str = ""  # what this bot or its owner said, with where it comes from
-    summary: str = ""  # only on the step right below the asker
+    summary: str = ""  # the report, where more than one answer came back
     note: str = ""
     status: LegStatus = "new"
     attempts: int = 0

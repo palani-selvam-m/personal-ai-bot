@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-const PAGES = ["chat", "communication", "communication/working", "communication/done", "memory", "connections", "team", "activity",
+const PAGES = ["chat", "communication", "communication/working", "communication/done", "memory", "memory/facts", "memory/playbooks", "connections", "team", "activity",
   ...["requests", "failures", "time", "cost", "hours", "lookups", "people", "sign-ins"].map((view) => `activity/${view}`)];
 const OLD = { admin: "team", access: "connections", actions: "communication", progress: "communication/working" };
 

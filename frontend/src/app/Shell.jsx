@@ -13,7 +13,7 @@ import { sourcesOf, useConnections } from "../features/connections/useConnection
 import GetRobot, { canGetRobot } from "../features/desktop/GetRobot.jsx";
 import SmallBar from "../features/desktop/SmallBar.jsx";
 import { useJobs } from "../features/jobs/useJobs.js";
-import Memory from "../features/memory/Memory.jsx";
+import Memory, { kindOf } from "../features/memory/Memory.jsx";
 import { useMemories } from "../features/memory/useMemories.js";
 import { useRequests } from "../features/requests/useRequests.js";
 import TeamChart from "../features/team/TeamChart.jsx";
@@ -195,7 +195,7 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
             go={show}
             open={open}
             onToggle={hideOrShow}
-            counts={{ waiting, news: results + checks, memories: memories.items.length, sources }}
+            counts={{ waiting, news: results + checks, memories: memories.items.filter((m) => m.active).length, sources }}
             history={{
               version: answers,
               current: chat.id,
@@ -256,7 +256,7 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
               actions={actions} changes={changes} version={decided} onAction={onAction}
               jobs={jobs} requests={requests} onOpenChat={openChat} />
           )}
-          {page === "memory" && <Memory memories={memories} onChange={onMemory} />}
+          {page.startsWith("memory") && <Memory kind={kindOf(page)} memories={memories} go={show} />}
           {page === "connections" && <Connections {...shared} requests={requests} arrivals={arrivals} />}
           {page.startsWith("activity") && (
             <Suspense fallback={<Loader label="Loading" cards={3} />}>

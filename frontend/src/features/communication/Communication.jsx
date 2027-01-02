@@ -17,7 +17,7 @@ import { when } from "../../shared/utils/when.js";
 import Decided from "./Decided.jsx";
 import { decidedKey } from "./folders.js";
 import Work from "./Work.jsx";
-import "./communication.css";
+import "../../shared/components/mailbox.css";
 
 const MANY = 8; // from more things on, finding one needs help
 const PATHS = { waiting: "communication", working: "communication/working", done: "communication/done" };

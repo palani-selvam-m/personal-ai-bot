@@ -369,3 +369,15 @@ export const BackIcon = () => (
     <path d="m14.500 5-7 7 7 7" />
   </Line>
 );
+
+export const BulbIcon = () => (
+  <Line>
+    <path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.8 10.6c.5.5.8 1.1.8 1.9h6c0-.8.3-1.4.8-1.9A6 6 0 0 0 12 3Z" />
+  </Line>
+);
+
+export const StepsIcon = () => (
+  <Line>
+    <path d="M10 6h10M10 12h10M10 18h10M4.5 6h.5M4.5 12h.5M4.5 18h.5" />
+  </Line>
+);

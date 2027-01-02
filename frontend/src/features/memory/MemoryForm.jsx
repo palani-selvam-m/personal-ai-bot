@@ -1,53 +1,72 @@
 import { useState } from "react";
 import Button from "../../shared/components/Button.jsx";
+import { useKept } from "../../shared/utils/useKept.js";
 import { useOnce } from "../../shared/utils/useOnce.js";
+import { KINDS } from "./words.js";
 import "./memory.css";
 
-export const KINDS = {
-  rule: { one: "Rule", label: "Always-on rule", about: "Always applies, such as what a word means" },
-  fact: { one: "Fact", label: "Context fact", about: "Used when it fits the question" },
-  playbook: { one: "Playbook", label: "Workflow playbook", about: "Steps to follow for a kind of request" },
-};
-
-export default function MemoryForm({ memory, onSave, onCancel }) {
-  const [form, setForm] = useState({ title: "", use_when: "", ...memory });
+// `bar`: puts the buttons in the bar of the page, which also settles the kind. Without it, as in the
+// chat, the kind can be changed and the buttons are at the end.
+export default function MemoryForm({ memory, onSave, onCancel, bar }) {
+  const [typed, setTyped] = useKept(`memory ${memory.id ?? `new ${memory.kind}`}`, null);
+  const form = typed ?? { title: "", use_when: "", ...memory };
   const [error, setError] = useState("");
   const playbook = form.kind === "playbook";
-  const set = (name) => (event) => setForm({ ...form, [name]: event.target.value });
+  const { ask, example } = KINDS[form.kind];
+  const set = (name) => (event) => setTyped({ ...form, [name]: event.target.value });
 
   const [submit, saving] = useOnce(async () => {
     try {
       await onSave(form);
+      setTyped(null);
     } catch (e) {
       setError(e.message);
     }
   });
+  const cancel = () => {
+    setTyped(null);
+    onCancel();
+  };
+  const buttons = (
+    <>
+      <button type="button" onClick={cancel}>Cancel</button>
+      <Button className="primary" busy={saving}>Save</Button>
+    </>
+  );
 
   return (
     <form className="memory-form" onSubmit={submit}>
-      <select value={form.kind} onChange={set("kind")} aria-label="Kind">
-        {Object.entries(KINDS).map(([kind, { one, about }]) => (
-          <option key={kind} value={kind}>
-            {one}: {about}
-          </option>
-        ))}
-      </select>
-      {playbook && (
-        <>
-          <input value={form.title} onChange={set("title")} placeholder="Title"
-            aria-label="Title" maxLength={200} required />
-          <input value={form.use_when} onChange={set("use_when")} placeholder="Use when…"
-            aria-label="Use when" maxLength={500} required />
-        </>
+      {bar ? bar(buttons) : (
+        <select value={form.kind} onChange={set("kind")} aria-label="Kind">
+          {Object.entries(KINDS).map(([kind, { one, about }]) => (
+            <option key={kind} value={kind}>{one}: {about}</option>
+          ))}
+        </select>
       )}
-      <textarea value={form.text} onChange={set("text")} rows={playbook ? 9 : 3}
-        placeholder={playbook ? "1. First step…" : "What to remember"}
-        aria-label="What to remember" maxLength={6000} required />
-      {error && <p className="notice error">{error}</p>}
-      <div className="end">
-        <button type="button" onClick={onCancel}>Cancel</button>
-        <Button className="primary" busy={saving}>Save</Button>
+      <div className="memory-fields">
+        {playbook && (
+          <>
+            <label className="labelled">
+              Name
+              <input value={form.title} onChange={set("title")} placeholder="Weekly project report" maxLength={200}
+                autoFocus={Boolean(bar)} required />
+            </label>
+            <label className="labelled">
+              Use it when
+              <input value={form.use_when} onChange={set("use_when")} placeholder="I ask for the weekly report"
+                maxLength={500} required />
+            </label>
+          </>
+        )}
+        <label className="labelled">
+          {ask}
+          <textarea value={form.text} onChange={set("text")} rows={playbook ? 9 : 4} placeholder={example}
+            autoFocus={Boolean(bar) && !playbook} maxLength={6000} required />
+        </label>
+        {error && <p className="notice error" role="alert">{error}</p>}
+        {bar && !memory.id && <p className="muted">Or tell Autobot in the chat: “Remember that …”</p>}
       </div>
+      {!bar && <div className="end">{buttons}</div>}
     </form>
   );
 }

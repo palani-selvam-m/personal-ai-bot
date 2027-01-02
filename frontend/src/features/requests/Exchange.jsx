@@ -27,28 +27,23 @@ export default function Exchange({ line, onClose }) {
   const sources = line.requests.filter((r) => r !== "question").map((r) => NAMES[r] || r);
   const steps = texts?.steps ?? []; // older ones have none
   return (
-    <Modal title="Conversation between assistants" onClose={onClose}>
+    <Modal title="Conversation between assistants" wide={steps.length > 0} onClose={onClose}>
       <p className="muted">{new Date(line.at).toLocaleString()}</p>
       {error && <p className="notice error" role="alert">{error}</p>}
       {!texts && !error && <Loader label="Opening the conversation" />}
       {texts && (
         <>
-          <section className="told">
+          {!steps.length && <section className="told">
             <Initials name={line.requester} look="soft" />
             <div>
               <small className="muted">{from}, through {line.through || "their assistant"}</small>
               {texts.question && <blockquote>{texts.question}</blockquote>}
             </div>
-          </section>
-          {steps.length > 0 && (
-            <section aria-label="Timeline">
-              <h3 className="caps">Timeline</h3>
-              <Timeline steps={steps} open notes={{
-                received: line.through && `${line.requester} asked it first.`,
-                looked: line.outcome === "allowed" && "You always share this, so you were not asked.",
-              }} />
-            </section>
-          )}
+          </section>}
+          <Timeline steps={steps} question={texts.question} notes={{
+            asked: line.through && `${line.requester} asked it first.`,
+            mine: line.outcome === "allowed" && "You always share this, so you were not asked.",
+          }} />
           {!steps.length && <section className="decision">
             <strong>{DECISIONS[line.outcome] ?? line.outcome}</strong>
             {sources.length > 0 && <span className="muted">Could look in: {sources.join(", ")}</span>}

@@ -157,7 +157,7 @@ export default function RunningCard({ job, onChange, onOpenChat }) {
         <span className="badge running"><span className="dot running" /> Running</span>
       </header>
       <What job={job} />
-      <Timeline steps={job.steps} asker />
+      <Timeline steps={job.steps} />
       {job.result && (
         <div className="latest">
           <strong>{["chain", "notice"].includes(job.kind) ? "Known so far" : "Last result"} {job.unseen && <span className="badge attention">New</span>}</strong>

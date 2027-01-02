@@ -2,12 +2,12 @@ import asyncio
 from dataclasses import asdict
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from assistant.application.ports.requests import Member
 from assistant.application.use_cases.orchestrator import left
-from assistant.domain.entities.timeline import shown
+from assistant.domain.entities.timeline import ref, shown
 from assistant.domain.policies.access import MAX_TEXT, SHARING_DEFAULTS, RequestType, Sharing
 from assistant.domain.policies.team_chart import ROLES, Chart
 from assistant.interfaces.http.middleware.access import require_trusted
@@ -148,6 +148,22 @@ async def people(request: Request, user: CurrentUser) -> list[dict]:
         {"id": p.user_id, "name": p.name, "title": p.described_as, "ready": p.user_id in known}
         for p in sorted(found, key=lambda p: p.name.lower())
     ]
+
+
+@router.get("/photos/{person}")
+async def photo(person: str, request: Request, user: CurrentUser) -> Response:
+    """Someone on a timeline, as far as the user's own ERP account may see their picture."""
+    container = request.app.state.container
+    if not (container.org.configured and "erp" in user.mcp.configured):
+        raise HTTPException(404)
+    employees = await container.org.employees()
+    employee = next((number for number, who in employees.items() if ref(who) == person), "")
+    found = await user.mcp.team_photo(employee) if employee else None
+    if not found:
+        raise HTTPException(404)
+    content, kind = found
+    headers = {"Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff"}
+    return Response(content, media_type=kind, headers=headers)
 
 
 @router.get("/log/{exchange_id}")

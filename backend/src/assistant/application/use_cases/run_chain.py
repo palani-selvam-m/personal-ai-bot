@@ -4,7 +4,9 @@ Each bot first answers from what its owner always shares, and says what that lea
 open parts still count for the people below, but the question itself always goes on whole, with
 what is answered marked in it. Where nobody is below, the bot's own user gets a card with
 what was found, and nothing goes back before they press Send. On the way back nobody rewords
-anything: only the bot right below the asker writes one summary. Every step is a row, so this goes
+anything, but each bot that more than one answer comes back to writes a report from them, always
+from everyone's own words. The asker's reply is the report right below them; the others are for
+whoever looks at how it came about. Every step is a row, so this goes
 on after a restart. Whether one bot may ask another is not decided here but at its door, by the
 orchestrator.
 
@@ -329,7 +331,11 @@ class RunChain:
         leg = replace(leg, answer=text, note=" ".join(reply.warnings), attempts=leg.attempts + 1)
         if reply.found:
             places = [t.value for t in reply.looked]
-            leg = await self._noted(leg, "looked", places=places, found=reply.found, note=leg.note)
+            # If it goes on from here, this is all that shows what this bot had to say itself.
+            part = text if reply.open and leg.about else ""
+            leg = await self._noted(
+                leg, "looked", places=places, found=reply.found, note=leg.note, text=part
+            )
         # Nothing if all of it is open: it is shown with the question already.
         still = "\n".join(f"- {part}" for part in reply.open if part != leg.question)
         if reply.state == "waiting":  # its user has it on a card, with whatever was found
@@ -400,14 +406,18 @@ class RunChain:
         return await self._over(leg, missed)
 
     async def _finish(self, leg: Leg) -> Leg:
-        """Everyone below has answered or failed. Only the top step puts it into one text."""
+        """Everyone below has answered or failed. More than one answer becomes a report."""
         if leg.is_root:
             return await self._save(replace(leg, status="done"))
         tree = await self._legs.tree(leg.root)
         if not any(child.parent == leg.id for child in tree):
             return await self._over(leg, "failed")  # those it is about have left or moved
         said = _said(leg, tree)
-        if leg.is_top and len(said) > 1:
+        if len(said) > 1:
+            # One lead below and nothing to add: the same answers, so the same report.
+            same = [c for c in tree if c.parent == leg.id and c.summary and _said(c, tree) == said]
+            if same:
+                return await self._over(replace(leg, summary=same[0].summary), "done")
             named = [(await self._name(part.owner), part.answer) for part in said]
             try:
                 async with self._places:

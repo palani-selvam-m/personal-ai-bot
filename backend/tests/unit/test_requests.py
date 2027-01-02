@@ -18,6 +18,7 @@ from assistant.application.use_cases.orchestrator import Orchestrator, request_i
 from assistant.config import Settings
 from assistant.container import build_container
 from assistant.domain.entities.identity import Identity
+from assistant.domain.entities.timeline import ref
 from assistant.domain.errors import Busy, DomainError
 from assistant.domain.policies.access import (
     MAX_FOUND,
@@ -30,6 +31,7 @@ from assistant.domain.policies.access import (
 )
 from assistant.domain.policies.team_chart import ROLES
 from assistant.infrastructure.agent.answer_for_others import refusal
+from assistant.infrastructure.sources.mcp import McpSources
 from assistant.interfaces.http.app import create_app
 from tests.conftest import RealServiceError
 from tests.unit.company import (
@@ -810,6 +812,19 @@ def test_the_owner_sees_and_answers_on_the_page(company):
         ]
         assert company.browser(KUMARESAN).get(kept).status_code == 404
         assert company.browser().get(kept).status_code == 401
+
+
+def test_a_timeline_has_everyones_picture(company, monkeypatch):
+    async def picture(_, employee_id):
+        return (b"picture", "image/png") if employee_id == f"E-{ELI}" else None
+
+    monkeypatch.setattr(McpSources, "team_photo", picture)
+    monkeypatch.setattr(McpSources, "configured", ["erp"])
+    found = company.browser(KUMARESAN).get(f"/api/requests/photos/{ref(ID[ELI])}")
+    assert (found.content, found.headers["content-type"]) == (b"picture", "image/png")
+    for unknown in (ref(ID[DEV]), ID[ELI], "nobody"):
+        assert company.browser(KUMARESAN).get(f"/api/requests/photos/{unknown}").status_code == 404
+    assert company.browser().get(f"/api/requests/photos/{ref(ID[ELI])}").status_code == 401
 
 
 def test_one_line_for_a_question_leads_to_what_was_said(company):

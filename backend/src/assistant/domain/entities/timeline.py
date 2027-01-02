@@ -7,6 +7,7 @@ bots below it, so nobody learns more than what came back to them anyway.
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from hashlib import sha256
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
@@ -20,7 +21,7 @@ Kind = Literal[
     "sent",  # by that user, to `to`
     "returned",  # by the bot itself, to `to`
     "forwarded",  # the answers from below, unchanged
-    "summed",  # one summary of them
+    "summed",  # one report of them
     "declined", "expired", "failed", "withdrawn",
     "held",  # nothing was shared yet, but the asker may put it to the user
 ]  # fmt: skip
@@ -80,6 +81,11 @@ def _merged(lists: list[list[Step]]) -> list[Step]:
     return sorted((s for steps in lists for s in steps), key=lambda s: s.at)
 
 
+def ref(who: str) -> str:
+    """Tells people of a timeline apart on a page, and finds their picture. Not their ID."""
+    return sha256(f"timeline {who}".encode()).hexdigest()[:20] if who else ""
+
+
 def shown(steps: Iterable[Step]) -> list[dict]:
     """For the page of the person it belongs to, who is always the one of the first step."""
     steps = list(steps)
@@ -88,8 +94,10 @@ def shown(steps: Iterable[Step]) -> list[dict]:
         {
             "at": s.at,
             "kind": s.kind,
+            "ref": ref(s.who),
             "name": s.name,
             "mine": s.who == me,
+            "to_ref": ref(s.to),
             "to": s.to_name,
             "to_me": s.to == me,
             "places": s.places,

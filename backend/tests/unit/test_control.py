@@ -536,6 +536,44 @@ def test_a_failure_is_told_as_what_it_is(world):
     assert world.done == []
 
 
+def unclear(world):
+    decide, ids, store = hold(world, ("teams", "teams_send_message", SEND))
+    world.fails = TimeoutError()
+    asyncio.run(decide.confirm(ids))
+    world.fails = None
+    return decide, ids, store
+
+
+def test_what_was_unclear_is_closed_once_the_owner_looked(world):
+    decide, ids, _ = unclear(world)
+    (change,) = asyncio.run(decide.settle(ids))
+    assert (change.status, change.result) == ("done", "You looked there yourself: it was done.")
+    assert asyncio.run(decide.reopen(ids))[0].status == "done"  # nothing is unclear any more
+    asyncio.run(decide.confirm(ids))
+    assert world.done == []
+
+
+def test_sending_it_again_needs_one_more_click(world):
+    decide, ids, _ = unclear(world)
+    (change,) = asyncio.run(decide.reopen(ids))
+    assert (change.status, change.result, world.done) == ("waiting", "", [])
+    assert asyncio.run(decide.settle(ids))[0].status == "waiting"  # only what is unclear
+    asyncio.run(decide.confirm(ids))
+    asyncio.run(decide.reopen(ids))
+    asyncio.run(decide.confirm(ids))
+    assert world.done == [("teams_send_message", SEND)]
+
+
+def test_what_failed_can_be_tried_again_but_never_called_done(world):
+    decide, ids, _ = hold(world, ("teams", "teams_send_message", SEND))
+    world.fails = ToolException("Sending failed (403)")
+    asyncio.run(decide.confirm(ids))
+    world.fails = None
+    assert asyncio.run(decide.settle(ids))[0].status == "failed"
+    asyncio.run(decide.reopen(ids))
+    assert asyncio.run(decide.confirm(ids))[0].status == "done"
+
+
 def update(task, **values):
     return "erp", "update_doc", {"doctype": "Task", "name": task, "values": values}
 
@@ -623,7 +661,7 @@ def test_only_the_signed_in_page_sets_rules_and_confirms(tmp_path, world):
     rule = {"connector": "teams", "level": "look"}
     for headers in (TUNNEL, {"origin": "https://evil.example"}):
         assert api.put("/api/access", json=rule, headers=headers).status_code == 403
-        for path in ("confirm", "dismiss"):
+        for path in ("confirm", "dismiss", "settle", "reopen"):
             sent = api.post(f"/api/changes/{path}", json={"ids": ids}, headers=headers)
             assert sent.status_code == 403
         assert api.get("/api/changes", headers=headers).status_code == 403

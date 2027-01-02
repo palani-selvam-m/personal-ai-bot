@@ -15,7 +15,7 @@ HEADERS = {
 
 
 class Pages(StaticFiles):
-    """An address such as /actions is a page of the app, so it gets index.html."""
+    """An address such as /communication is a page of the app, so it gets index.html."""
 
     def __init__(self, folder: Path) -> None:
         super().__init__(directory=folder, html=True)

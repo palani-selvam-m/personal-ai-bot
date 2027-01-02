@@ -11,6 +11,7 @@ from assistant.domain.policies.access import MAX_AT_ONCE
 from assistant.domain.policies.jobs import (
     MAX_RUNNING,
     after,
+    again,
     check,
     check_change,
     check_wait,
@@ -145,11 +146,29 @@ class ManageJobs:
                     logging.getLogger("assistant").warning("Withdrawing a question: %s", error)
         return await self._get(job_id)
 
+    async def again(self, job_id: str) -> Job:
+        """Prepares the same question for those who did not answer. Nothing is sent: the new card
+        waits for the user's click. Asked twice, it gives the one that waits already."""
+        job = await self._get(job_id)
+        new = again(job, self._now())
+        for other in await self._store.recent():
+            if other.status == "waiting" and _alike(other.details, new.details):
+                return other
+        with self._tracer.trace("approval", "ask again", cause=job.trace):
+            (added,) = await self._store.add([new], job.conversation_id or None)
+        await self._store.seen([job_id])
+        return added
+
     async def _get(self, job_id: str) -> Job:
         found = await self._store.get([job_id])
         if not found:
             raise DomainError("That follow-up no longer exists.")
         return found[0]
+
+
+def _alike(one: Details, other: Details) -> bool:
+    """Apart from when they end, which moves with every click."""
+    return type(one) is type(other) and replace(one, deadline=other.deadline) == other
 
 
 def _from_the_click(details: Details, give_up: GiveUp | None, now: datetime) -> Details:

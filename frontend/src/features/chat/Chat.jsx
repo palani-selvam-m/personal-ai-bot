@@ -38,7 +38,7 @@ const LONGEST = 4000; // letters in a question
 
 const SUGGESTIONS = [
   { source: "mail", Icon: MailIcon, text: "Summarise my emails from the last 3 days" },
-  { source: "mail", look: "amber", Icon: ReplyIcon, text: "Which client mails are waiting for my reply?" },
+  { source: "mail", look: "amber", Icon: ReplyIcon, text: "Which client emails are waiting for my reply?" },
   { source: "erp", Icon: ClipboardIcon, text: "Which of my tasks are pending or overdue?" },
   { source: "erp", Icon: ChartIcon, text: "What is the status of my projects?" },
   { source: "teams", Icon: ChatIcon, text: "Which Teams messages need a follow-up from me?" },
@@ -400,12 +400,12 @@ export default function Chat({
                 {userName && `, ${userName}`}
               </h1>
               <p>
-                Ask once across your ERP, mail and Teams.
+                Ask anything across your ERP, email and Teams.
               </p>
               {on?.length === 0 && (
                 <p className="notice">
-                  Nothing is connected yet, so there is nothing to look in.{" "}
-                  <PageLink to="connections" go={go}>Connect a source</PageLink>
+                  No apps connected yet.{" "}
+                  <PageLink to="connections" go={go}>Connect an app</PageLink>
                 </p>
               )}
               <div className="suggestions">
@@ -514,7 +514,7 @@ export default function Chat({
                       ? "Write what comes next…"
                       : people.length
                         ? "Ask about your work, or type @ to reach someone…"
-                        : "Ask about your projects, mail, or messages…"
+                        : "Ask about your projects, email, or messages…"
               }
               aria-label="Your question"
               title="Shift+Enter adds a line"
@@ -559,7 +559,7 @@ export default function Chat({
           )}
           <span>• {rules} {rules === 1 ? "Rule" : "Rules"} Active</span>
           <span className="spacer" />
-          <span>Answers can be wrong, so check the records</span>
+          <span>Autobot can make mistakes. Verify important information.</span>
         </div>
       </form>
     </main>

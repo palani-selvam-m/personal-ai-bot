@@ -17,15 +17,20 @@ from assistant.container import build_container
 from assistant.domain.entities.answer import Answer
 from assistant.domain.entities.job import (
     Ask,
+    Chain,
+    Colleague,
     Job,
     JobMessage,
+    Notice,
     Person,
+    Recipient,
     Reminder,
     Schedule,
+    Target,
     Watch,
 )
 from assistant.domain.errors import DomainError
-from assistant.domain.policies.jobs import check, next_run, next_sending_time
+from assistant.domain.policies.jobs import WAIT_HOURS, again, check, next_run, next_sending_time
 from assistant.interfaces.http.app import create_app
 from tests.unit.test_app import TUNNEL, empty_settings
 
@@ -347,6 +352,46 @@ def test_nobody_replies():
         assert len(world.sent) == 4
 
     asyncio.run(test())
+
+
+def test_asking_again_goes_only_to_those_who_stayed_silent_and_waits_for_a_click():
+    async def test():
+        world = World((RAVI, at(4, 12), "Done"))
+        await world.start(question())
+        await world.run()
+        sent = len(world.sent)
+        new = await world.manage.again(world.id)
+        assert (new.status, new.conversation_id, new.details.people) == ("waiting", CHAT, [MEENA])
+        assert new.details.reminders == [] and new.details.deadline > world.now
+        assert not world.job.unseen and len(world.sent) == sent
+        world.now += timedelta(minutes=5)
+        assert (await world.manage.again(world.id)).id == new.id  # not a second card
+        assert (await world.manage.confirm(new.id)).status == "running"
+
+    asyncio.run(test())
+
+
+@pytest.mark.parametrize(
+    ("kind", "status", "fine"),
+    [
+        (Colleague("Ravi", "u1", "How far?", [], START), "failed", True),
+        (Chain("How far?", [Target("Ravi", "u1", [])], START, hours=3), "failed", True),
+        (Notice("Read this", [Recipient("Ravi", "u1")], START), "failed", True),
+        (Colleague("Ravi", "u1", "How far?", [], START), "done", False),
+        (Chain("How far?", [Target("Ravi", "u1", [])], START), "cancelled", False),
+        (Schedule("How far?", ["mon"], "10:00"), "failed", False),
+    ],
+)
+def test_only_a_question_without_an_answer_can_be_asked_again(kind, status, fine):
+    old = Job("Ask Ravi", kind, status=status)
+    if not fine:
+        with pytest.raises(DomainError):
+            again(old, START)
+        return
+    new = again(old, START)
+    assert (new.title, new.status, new.result) == ("Ask Ravi", "waiting", "")
+    assert new.details.hours == (kind.hours or WAIT_HOURS)
+    check(new.details, START)
 
 
 def test_cancelling_stops_everything():

@@ -8,12 +8,12 @@ import { mentionsIn } from "./mentions.js";
 const LONGEST = 4000; // letters, as in the box below
 
 const PAUSED = {
-  stopped: "Paused, because you stopped the last answer.",
-  failed: "Paused, because the last answer did not work.",
-  question: "Paused, because Autobot asked you something. Answer it below, or continue.",
-  editing: "Paused, because a message is being edited.",
-  busy: "Paused, because your other chats are being answered.",
-  restart: "Paused, because the app was restarted.",
+  stopped: "Paused: you stopped the last answer.",
+  failed: "Paused: the last answer failed.",
+  question: "Paused: Autobot has a question for you. Answer it below, or continue.",
+  editing: "Paused: a message is being edited.",
+  busy: "Paused: your other chats are being answered.",
+  restart: "Paused: the app was restarted.",
 };
 
 // Messages written while an answer was being made. They are asked one after the other.

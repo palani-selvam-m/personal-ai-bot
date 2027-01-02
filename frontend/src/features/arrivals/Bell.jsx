@@ -83,7 +83,7 @@ export default function Bell({ arrivals, go, onDraft }) {
           <h2>New messages</h2>
           {!asked && (
             <p className="notice">
-              Get a message on this computer too.{" "}
+              Turn on desktop notifications.{" "}
               <Button onClick={() => Notification.requestPermission().then(() => setAsked(true))}>Turn on</Button>
             </p>
           )}
@@ -106,8 +106,8 @@ export default function Bell({ arrivals, go, onDraft }) {
                 `Nothing new yet. Messages to you from ${on.map(([name]) => CHANNELS[name]).join(" and ")} show up here.`
               ) : (
                 <>
-                  You are not told about new messages yet.{" "}
-                  <PageLink to="connections" go={(to) => { setOpen(false); go(to); }}>See Connections</PageLink>
+                  Notifications are off.{" "}
+                  <PageLink to="connections" go={(to) => { setOpen(false); go(to); }}>Manage in Connections</PageLink>
                 </>
               )}
             </p>

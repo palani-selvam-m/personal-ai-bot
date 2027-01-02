@@ -21,7 +21,7 @@ It can also change things in Teams, the ERP and Gmail. When it asks first is set
    ```
 4. Open http://localhost:5173.
 
-The pages are Chat, Action Center (`/actions`), In Progress (`/progress`), Memory & Rules (`/memory`), Connections (`/connections`)
+The pages are Chat, Communication (`/communication`, with Needs your action, In progress and Completed), Memory & Rules (`/memory`), Connections (`/connections`)
 and, with sign-in on, Team Chart (`/team`). Pick the light or dark theme at the top. `COMPANY_NAME` in `.env` puts your company's name
 on the pages. After updating the app, run the `pip install` line above and the `migrate` command below before you restart the backend.
 
@@ -84,12 +84,12 @@ who reports to whom: CEO, SPM, PM, Team Lead, Member. It needs sign-in and `DATA
 latest tables (run the `migrate` command again after an update).
 
 - The assistant knows its user's role from here. Its name is Autobot for everyone.
-- People appear under **Not placed** once they have signed in.
+- People appear under **Unassigned** once they have signed in.
 - Drag someone onto the person they report to, or click one and then the other. Change the role in the
   list on the card. Levels can be skipped, and the person above always needs a higher role.
 - Taking someone off the chart leaves their team there, with nobody above it.
 - **The chart decides whose work people can ask about**, from the next question on. Everyone above sees
-  someone's ERP work status without a question first, unless that person changes it in the Action Center.
+  someone's ERP work status without a question first, unless that person changes it under Connections.
 - **Anyone who is signed in can change it**, also to put themselves above others. Every change is kept in
   the table `org_changes`, with who made it. Before more people join, put the ERP emails of those who
   may in `ADMIN_EMAILS`.
@@ -116,15 +116,15 @@ card (see below), and the result names everyone who did not answer.
 "I cannot see it" never counts as an answer. An assistant that cannot tell asks on: the people below,
 or, where nobody is below, its own user:
 - **Complete and certain:** the answer goes back at once.
-- **Incomplete or not certain:** nothing is sent yet. Its user gets a card in the Action Center and works
+- **Incomplete or not certain:** nothing is sent yet. Its user gets a card under **Communication** and works
   the answer out with their assistant: say what you know, or where to look. What was found already waits
-  there as the proposed answer. The person asking sees only what is sent with **Send reply**, never that
-  conversation, and nothing at all after **Decline** or when the time is over.
+  there as the proposed answer. The person asking sees only what is sent with **Send answer**, never that
+  conversation, and nothing at all after **Don’t answer** or when the time is over.
 - **Only a source set to Never could tell:** the reply says that it is not shared. No card comes for that.
 
 This needs the team chart above. Someone can be asked once they are on it and have signed in.
 
-- **Each person chooses what their assistant may tell**, in the **Action Center**, under Privacy
+- **Each person chooses what their assistant may tell**, under **Connections**, in Privacy
   boundaries: Always share, Ask me each time, or Never. ERP tasks and projects start on Always share, Teams and mail on Ask me. Tell people
   before they join that those above them see their tasks without a question first.
 - **Ask me**, and whatever their assistant could not tell for certain: you get a card with an Ask button. The
@@ -147,15 +147,15 @@ Type **@** in the chat to pick somebody below you: then exactly that person is m
 "notify whoever has not updated the ERP", or simply "tell Ravi that ...". You get a card with the people
 found, the records it is about, and the message. Change the message or untick people, then send it, also
 directly if someone is in between. Those who are not on Autobot are listed too. Everyone sees the
-message and only their own records, and presses "Got it" or replies. You get one list of who answered,
+message and only their own records, and presses "Mark as read" or replies. You get one list of who answered,
 and at the end who did not. No AI takes part after your click.
 
 **How long it waits:** every card that waits for people, or watches an ERP record, lets you choose
 when to give up: 1 day (the start), 3 days, 1 week or any date from one hour to 14 days ahead. It counts
 from your click, and an end on a Sunday moves to Monday. "Ask Ravi, I need it by Friday" in the chat sets
-it too. Without a word of yours, a watch goes on for 14 days. While it runs, **Change** in In Progress
-gives it more or less time, and the person asked sees the new end at once. They are reminded in the
-browser once, when a quarter of the time is left (at most a day before), and their card says "Closes soon".
+it too. Without a word of yours, a watch goes on for 14 days. While it runs, **More options** under
+Communication, In progress, gives it more or less time, and the person asked sees the new end at once. They are reminded in the
+browser once, when a quarter of the time is left (at most a day before), and their card says until when.
 
 The assistants talk through [A2A](https://a2a-protocol.org), at `/a2a`. Only the app itself can use
 it: every call needs a signed pass that is valid once, for a minute.
@@ -223,12 +223,12 @@ open tabs.
 
 The bell at the top shows new mail in your main inbox within seconds, without newsletters and promotions. The
 assistant knows about it too: ask "What did I miss?". It only tells you. **Draft a reply** opens a chat with the
-request filled in, and nothing happens until you send it. Under Connections you can switch this off.
+request filled in, and nothing happens until you send it. The bell next to the app under Connections switches this off.
 
 It works for Gmail and Teams, and needs sign-in on and `DATABASE_URL`.
 
-**Teams.** One-to-one messages, and @mentions of you in groups. It starts off, and each person switches it on under
-Connections. Microsoft has no official way for personal accounts, so the app asks Teams itself: every 30 seconds
+**Teams.** One-to-one messages, and @mentions of you in groups. It starts off, and each person switches it on with
+the bell next to Teams under Connections. Microsoft has no official way for personal accounts, so the app asks Teams itself: every 30 seconds
 while you have a page or the robot open, otherwise every 3 minutes. Microsoft's terms do not clearly allow this and
 it could limit or block an account, so try it with test accounts first. Messages with only a picture or a file, and
 mentions of everyone, are not announced. A reply that a follow-up waits for is noticed in the same way.
@@ -334,8 +334,10 @@ as you and with your ERP permissions. It cannot be undone here.
 - Possible: completing or rejecting tasks in Pending Review, and approving or rejecting leave
   requests in Draft. At most 20 at a time.
 - A suggestion lapses after 24 hours, or when the record is edited after it was checked.
-- The **Action Center** lists what is waiting and, under Decided changes, what was decided. This log
-  is kept for a year.
+- **Communication** lists what is waiting and, under Done, what was decided. This log is kept for a year.
+- If it is not clear whether something was done, Done says **Please check**. Look there first, then press
+  **Mark as sent** or **Send again**. The second only puts the card back: it is sent after one more click.
+  **Try again** does the same for what failed.
 - Only on the computer running the app, never through ngrok.
 
 ## Follow-ups: work that takes days
@@ -360,7 +362,7 @@ Good to know:
 - Everything runs only while this computer and the app are on. It catches up at the next start; a
   check at a fixed time that was missed by more than 12 hours is left out.
 - Each regular check is an AI request of its own, of about 3 to 6 calls.
-- **In Progress** shows everything that is running, what it waits for, when it is checked next and its
+- **Communication**, **In progress** shows everything that is running, what it waits for, when it is checked next and its
   result. You can stop it there. **View in Temporal** opens the timer behind it, only for
   looking. Everyone who is signed in can see everyone's timers there, but only as IDs and times.
 - Results appear there and in the chat where you asked, with a browser notification

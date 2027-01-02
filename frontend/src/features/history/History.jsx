@@ -98,7 +98,7 @@ export default function History({ version, current, marked, working, begun = [],
     <section className="history" aria-label="Chats">
       {error && <p className="notice error">{error}</p>}
       {!data && !error && (
-        <div className="history-loader" role="status" aria-label="Reading your chats">
+        <div className="history-loader" role="status" aria-label="Loading">
           {[80, 60, 72].map((width) => (
             <span key={width} className="loader-line" style={{ width: `${width}%` }} />
           ))}

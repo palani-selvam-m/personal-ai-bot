@@ -10,6 +10,7 @@ from assistant.domain.entities.job import (
     Chain,
     Colleague,
     Details,
+    Job,
     Notice,
     Poll,
     Schedule,
@@ -96,6 +97,23 @@ def ending(details: Details, end: datetime, hours: int = 0) -> Details:
     if isinstance(details, Watch):
         return replace(details, until=end)
     return replace(details, deadline=end, hours=hours)
+
+
+def again(job: Job, now: datetime) -> Job:
+    """The same once more, for those who did not answer. It waits for a click like any other. The
+    page offers it for the same ones (`canAskAgain` in features/jobs/words.js)."""
+    details = job.details
+    if isinstance(details, Ask) and job.status in ("done", "failed"):
+        heard = {m.chat_id for m in job.messages if m.state == "received"}
+        silent = [p for p in details.people if p.chat_id not in heard]
+        details = replace(details, people=silent, reminders=[])  # their times are over
+        open_ = bool(silent)
+    else:
+        open_ = job.status == "failed" and isinstance(details, Colleague | Chain | Notice)
+    if not open_:
+        raise DomainError("There is nobody left to ask again.")
+    hours = details.hours or WAIT_HOURS
+    return Job(job.title, ending(details, after(hours, now), hours))
 
 
 def check_change(details: Details, end: datetime, started: datetime, now: datetime) -> None:

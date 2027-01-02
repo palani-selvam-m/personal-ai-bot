@@ -9,6 +9,12 @@
 .source-title p { margin-top: 0.2rem; font-size: 0.83rem; color: var(--text-secondary); overflow-wrap: anywhere; }
 .source > header > p.muted, .source > header > details, .source > header > .device-login { flex: 1 0 100%; line-height: 1.5; }
 .source > p.muted { margin-top: 0.9rem; line-height: 1.5; }
+.source-bell { color: var(--text-secondary); }
+.source-bell.on { background: var(--brand-50); border-color: transparent; color: var(--brand-text); }
+.source-bell.busy .line-icon { display: none; }
+.source-told { order: 1; flex: 1 0 100%; font-size: 0.83rem; color: var(--text-secondary); }
+.source-told:empty { display: none; }
+.source-told.bad { color: var(--bad-text); }
 .rule-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem 1.4rem;
   margin-top: 1rem; padding-top: 0.9rem; border-top: 1px solid var(--border-subtle); }
 .rule-row > div:first-child { flex: 1 1 14rem; }

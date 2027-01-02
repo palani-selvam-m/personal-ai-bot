@@ -76,7 +76,7 @@ export default function TeamChart({ me, go, onChange }) {
       : "";
     setOver(null);
     const text = `${about} They can be placed again at any time.`.trim();
-    if (await confirm({ title: `Take ${name} off the chart?`, text, action: "Take off", danger: true }))
+    if (await confirm({ title: `Remove ${name} from the chart?`, text, action: "Remove", danger: true }))
       await change(() => apiDelete(`/admin/chart/${id}`));
   }
 
@@ -137,7 +137,7 @@ export default function TeamChart({ me, go, onChange }) {
             {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
           </select>
           <button className="tool-btn" disabled={saving} onClick={(e) => { e.stopPropagation(); remove(id); }}
-            aria-label={`Take ${name} off the chart`} title="Take off the chart">
+            aria-label={`Remove ${name} from the chart`} title="Remove from chart">
             <TrashIcon />
           </button>
         </div>
@@ -165,7 +165,7 @@ export default function TeamChart({ me, go, onChange }) {
           </div>
         </div>
         {error && <p className="notice error" role="alert">{error}</p>}
-        {!data && !error && <Loader label="Opening the team chart" cards={2} />}
+        {!data && !error && <Loader label="Loading" cards={2} />}
         {data && !data.configured && (
           <p className="notice">
             The team chart needs sign-in and a database. Set ONBOARDING_ENABLED and DATABASE_URL in
@@ -176,15 +176,14 @@ export default function TeamChart({ me, go, onChange }) {
         {picked && (
           <p className="notice with-icon picking" role="status">
             <span>
-              Who does <strong>{find(picked)?.name}</strong> report to? Click that person, or “Nobody
-              above”.
+              Select <strong>{find(picked)?.name}</strong>’s manager, or “Nobody above”.
             </span>
             <button className="link" onClick={() => setPicked("")}>Cancel</button>
           </p>
         )}
         {data?.configured && (
           <div className="team">
-            <section className="card not-placed" aria-label="Not placed"
+            <section className="card not-placed" aria-label="Unassigned"
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
                 e.preventDefault();
@@ -192,8 +191,8 @@ export default function TeamChart({ me, go, onChange }) {
                 if (find(id)?.role) remove(id);
               }}>
               <header>
-                <h2 className="caps">Not placed ({waiting.length})</h2>
-                {waiting.length > 0 && <small className="muted">Click to assign</small>}
+                <h2 className="caps">Unassigned ({waiting.length})</h2>
+                {waiting.length > 0 && <small className="muted">Select to assign</small>}
               </header>
               {waiting.map((p) => (
                 <button key={p.id} className={`person${picked === p.id ? " over" : ""}`}

@@ -26,6 +26,14 @@ class ActionStorePort(Protocol):
 
     async def dismiss(self, ids: list[str]) -> None: ...
 
+    async def settle(self, ids: list[str], result: str) -> None:
+        """The user looked there: those of which nobody knew are done."""
+        ...
+
+    async def reopen(self, ids: list[str]) -> None:
+        """Those that failed or that nobody knew about wait for a click again, as if new."""
+        ...
+
 
 class ActionRunnerPort(Protocol):
     def run(self, actions: list[Action]) -> AsyncIterator[tuple[Action, Outcome]]:

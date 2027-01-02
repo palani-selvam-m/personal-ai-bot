@@ -533,7 +533,9 @@ class Orchestrator:
             read |= set(answer.looked) - set(failed)
         problems = await self._problems(owner, shared, failed)
         if first and seen and not seen.text and not topics:
-            problems.append("I could not finish looking. Press “Look again” to let me try.")
+            problems.append(
+                "I could not finish looking. Press “Generate new answer” to let me try."
+            )
         looked = [t for t in SOURCES if set(SOURCES[t]) & read]
         return draft, _opening(looked, draft, saw if looked else "", _doubts(checked), problems)
 

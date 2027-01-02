@@ -19,7 +19,7 @@ function SignIn() {
         <h2>Welcome</h2>
         <p className="muted">
           Sign in with your own ERP account. You enter your password on the ERP’s page, never here.
-          This also connects the ERP to your assistant.
+          This also connects the ERP to Autobot.
         </p>
       </div>
       <Button className="primary large" onClick={() => leaveTo(ERP_START)}>
@@ -40,7 +40,7 @@ function Connect({ me, onDone }) {
       <div>
         <h2>Connect your accounts</h2>
         <p className="muted">
-          The ERP is connected already. Add the mail and chats you want searched. You can change
+          The ERP is connected already. Add the email and chats you want searched. You can change
           this later.
         </p>
       </div>
@@ -70,7 +70,7 @@ export default function Setup({ me, error, look, onSignOut, onDone }) {
             </div>
             <h1>One question, one verified answer about your projects.</h1>
             <ol>
-              <li><span>Search across your <b>{company} ERP, Mail and Teams</b> at once.</span></li>
+              <li><span>Search across your <b>{company} ERP, email and Teams</b> at once.</span></li>
               <li><span>See the exact records behind every answer.</span></li>
               <li><span>You decide what it may change, and what needs your click first.</span></li>
             </ol>

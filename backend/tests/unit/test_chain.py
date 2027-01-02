@@ -230,7 +230,7 @@ def test_an_assistant_that_failed_says_so_and_does_not_try_again_by_itself(firm)
         firm.bots.fails = {ELI: [ConnectionError("away")]}
         await firm.passed(ELI)
         (request,) = await firm.store.waiting(ID[ELI])
-        assert "I could not finish looking. Press “Look again”" in request.talk[0].text
+        assert "I could not finish looking. Press “Generate new answer”" in request.talk[0].text
         assert len(firm.bots.asked) == 2
 
     asyncio.run(test())

@@ -34,7 +34,7 @@ export default function Trace({ id, onOpen }) {
   }, [id]);
 
   if (error) return <p className="notice error" role="alert">{error}</p>;
-  if (!data) return <Loader label="Opening the steps" />;
+  if (!data) return <Loader label="Loading" />;
 
   const began = new Date(data.started_at).getTime();
   const steps = tree(data.steps);

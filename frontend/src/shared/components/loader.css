@@ -3,7 +3,6 @@
 .loader-bar { position: relative; overflow: hidden; height: 5px; border-radius: 99px; background: var(--bg-subtle); }
 .loader-bar::before { content: ""; position: absolute; inset: 0 60% 0 0; border-radius: 99px;
   background: linear-gradient(90deg, var(--brand-600), var(--brand-500)); animation: loader-run 1.3s ease-in-out infinite; }
-.approval > .loader { padding: 0.9rem 1rem; }
 .loader-card { display: flex; flex-direction: column; gap: 0.7rem; box-shadow: none; }
 .loader-card span, .loader-line { display: block; height: 10px; border-radius: 99px; background: linear-gradient(90deg,
   var(--bg-subtle) 30%, var(--border-strong) 50%, var(--bg-subtle) 70%) 0 0 / 250% 100%; animation: loader-sweep 1.6s linear infinite; }

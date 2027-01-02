@@ -18,7 +18,7 @@ export default function BotsCard({ state }) {
     <section className="card bots-card">
       <div>
         <h2>
-          Assistants answering each other{" "}
+          Automatic replies between assistants{" "}
           <span className={`badge ${paused ? "attention" : "done"}`}>{paused ? "Paused" : "On"}</span>
         </h2>
         <p className="muted">

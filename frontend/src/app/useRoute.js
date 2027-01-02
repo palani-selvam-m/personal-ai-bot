@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 
-const PAGES = ["chat", "actions", "progress", "memory", "connections", "team", "activity"];
-const OLD = { admin: "team", access: "connections" };
+const PAGES = ["chat", "communication", "communication/working", "communication/done", "memory", "connections", "team", "activity"];
+const OLD = { admin: "team", access: "connections", actions: "communication", progress: "communication/working" };
 
 function current() {
-  const name = window.location.pathname.split("/")[1];
+  const name = window.location.pathname.replace(/^\/|\/$/g, "");
   const page = OLD[name] || name;
   return PAGES.includes(page) ? page : "chat";
 }

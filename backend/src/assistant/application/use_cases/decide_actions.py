@@ -6,6 +6,8 @@ from assistant.domain.entities.action import Action
 from assistant.domain.errors import DomainError
 from assistant.domain.policies.actions import MAX_AT_ONCE
 
+CHECKED = "You looked there yourself: it was done."
+
 
 class DecideActions:
     """Carries out what the user confirmed. No model is involved from here on."""
@@ -56,4 +58,17 @@ class DecideActions:
     async def dismiss(self, ids: list[str]) -> list[Action]:
         with self._tracer.trace("approval", "dismiss"):
             await self._store.dismiss(ids)
+        return await self._store.get(ids)
+
+    async def settle(self, ids: list[str]) -> list[Action]:
+        """It was unclear whether these were done, and the user found out that they were."""
+        with self._tracer.trace("approval", "settle"):
+            await self._store.settle(ids, CHECKED)
+        return await self._store.get(ids)
+
+    async def reopen(self, ids: list[str]) -> list[Action]:
+        """It failed or was unclear, and the user wants it again. Nothing is done here: the card
+        waits for a click of its own, so that one click can never do a thing twice."""
+        with self._tracer.trace("approval", "reopen"):
+            await self._store.reopen(ids)
         return await self._store.get(ids)

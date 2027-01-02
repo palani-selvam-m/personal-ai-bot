@@ -23,7 +23,7 @@ function remind(pending) {
   const now = before.filter((id) => pending.some((r) => key(r) === id));
   for (const item of pending) {
     if (!closesSoon(item) || new Date(item.expires_at) <= Date.now() || now.includes(key(item))) continue;
-    notify(item, "It still waits for you and closes soon.");
+    notify(item, "Expires soon. Open Communication to reply.");
     now.push(key(item));
   }
   try {
@@ -43,7 +43,7 @@ export function useRequests(enabled) {
     try {
       const found = await apiGet("/requests");
       const fresh = found.pending.filter((r) => known.current && !known.current.has(r.id));
-      fresh.forEach((r) => notify(r, "It waits for your answer in the Action Center."));
+      fresh.forEach((r) => notify(r, "Open Communication to reply."));
       known.current = new Set(found.pending.map((r) => r.id));
       remind(found.pending.filter((r) => !fresh.includes(r)));
       setData(found);

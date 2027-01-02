@@ -53,5 +53,5 @@ button.way-row:hover { background: var(--bg-subtle); }
 @media (prefers-reduced-motion: reduce) { .way-more svg { transition: none; } }
 
 .answered button { font-size: inherit; }
-.approval > .answered { padding: 0 1.1rem 1rem; }
+.answered-links { display: inline-flex; flex-wrap: wrap; gap: 0.3rem 1rem; } /* next to each other, also on a line of their own */
 .message > .answered { margin-top: 0.8rem; }

@@ -162,6 +162,29 @@ class PostgresChanges:
             )
         self._live.changed(self._user_id, "actions")
 
+    async def settle(self, ids: list[str], result: str) -> None:
+        async with self._database.connection(self._user_id) as db:
+            await db.execute(
+                "update changes set status = 'done', result = $3 "
+                "where user_id = $1 and id = any($2::uuid[]) and status = 'unknown'",
+                self._user_id,
+                [UUID(i) for i in ids],
+                self._cipher.seal(result),
+            )
+        self._live.changed(self._user_id, "actions")
+
+    async def reopen(self, ids: list[str]) -> None:
+        async with self._database.connection(self._user_id) as db:
+            await db.execute(
+                "update changes set status = 'waiting', result = $3, decided_at = null, "
+                "created_at = now() "
+                "where user_id = $1 and id = any($2::uuid[]) and status in ('unknown', 'failed')",
+                self._user_id,
+                [UUID(i) for i in ids],
+                self._cipher.seal(""),
+            )
+        self._live.changed(self._user_id, "actions")
+
     async def _tidy(self, db) -> None:
         await db.execute(
             "delete from changes where user_id = $1 and created_at < now() - $2::interval",

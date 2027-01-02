@@ -1,4 +1,5 @@
 import { useId } from "react";
+import "./timing.css";
 
 export function spokenTiming({ every, cron, timing, until }) {
   if (cron.length) return timing || cron.join(", ");
@@ -40,7 +41,7 @@ export default function Timing({ value, onChange, onCancel, disabled }) {
       <label htmlFor={`${id}how`}>Check</label>
       <select id={`${id}how`} value={value.how} onChange={set("how")}>
         <option value="every">Every … minutes</option>
-        <option value="cron">At fixed times (cron)</option>
+        <option value="cron">Custom schedule (cron)</option>
         <option value="once">Once</option>
       </select>
       {value.how === "every" && (
@@ -61,7 +62,7 @@ export default function Timing({ value, onChange, onCancel, disabled }) {
       <label htmlFor={`${id}until`}>{value.how === "once" ? "When" : "Until"}</label>
       <input id={`${id}until`} type="datetime-local" value={value.until} onChange={set("until")} />
       <small className="muted note">At least 15 minutes apart, for at most 14 days. Once a day or less can go on without an end.</small>
-      <button type="button" className="link" onClick={onCancel}>Keep as it was</button>
+      <button type="button" className="link" onClick={onCancel}>Cancel</button>
     </fieldset>
   );
 }

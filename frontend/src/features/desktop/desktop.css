@@ -51,7 +51,7 @@ html.carrying .floating-robot, html.carrying .floating-robot * { cursor: grabbin
 .app.small .turn.bot > .speaker { display: none; }
 .app.small .turn.bot > .msg-tools { grid-column: 1; }
 .app.small .composer-foot > :not(:last-child) { display: none; }
-.app.small .approval footer > :first-child { flex: 1 0 100%; }
+.app.small .task > footer > span:not(.spinner) { flex-basis: 100%; }
 .app.small .scroll { scrollbar-width: thin; }
 
 .setup.desktop-sign-in { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.9rem;

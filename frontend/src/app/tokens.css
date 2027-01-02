@@ -13,6 +13,9 @@
   --warn-bg: #fff3dc; --warn-line: #eac27a; --warn-text: #8a4b00; --warn-solid: #b45309;
   --bad-bg: #fef1f0; --bad-line: #f8c9c5; --bad-text: #b42318;
   --mail-bg: #fdeceb; --mail-text: #c5221f; --teams-bg: #efedfe; --teams-text: #4f46b8;
+  /* Checked for colour blindness in this order: never put 1 next to 3, and use red for failures only. */
+  --chart-1: #2a78d6; --chart-2: #c27a00; --chart-3: #8b5cf6; --chart-rest: #8d8078; --chart-failed: #c9302c;
+  --chart-grid: #e6ded6; --chart-hover: rgb(24 19 17 / 6%);
   --shadow: 0 1px 3px rgb(24 19 17 / 14%), 0 4px 12px rgb(24 19 17 / 9%);
   --shadow-big: 0 2px 6px rgb(24 19 17 / 12%), 0 20px 52px rgb(24 19 17 / 26%);
   --mono: "JetBrains Mono Variable", ui-monospace, Consolas, monospace;
@@ -31,5 +34,7 @@
   --warn-bg: #2d2210; --warn-line: #6b4d16; --warn-text: #fbbf4e; --warn-solid: #b45309;
   --bad-bg: #321a1a; --bad-line: #6b2b2b; --bad-text: #ff9c94;
   --mail-bg: #331a1c; --mail-text: #ff8a80; --teams-bg: #211f43; --teams-text: #aaa5ff;
+  --chart-1: #3b8fe8; --chart-2: #c98500; --chart-3: #9b7cf5; --chart-rest: #7c859c; --chart-failed: #eb6263;
+  --chart-grid: #2b3040; --chart-hover: rgb(255 255 255 / 7%);
   --shadow: 0 1px 2px rgb(0 0 0 / 40%); --shadow-big: 0 18px 48px rgb(0 0 0 / 60%);
 }

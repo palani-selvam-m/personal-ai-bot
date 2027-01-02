@@ -4,8 +4,8 @@ import { RobotFace } from "./Robot.jsx";
 
 const ICONS = { light: SunIcon, dark: MoonIcon };
 
-// The dark bar at the top of every page, also before signing in.
-export default function BrandBar({ name, company, theme, onTheme, children }) {
+// The dark bar on top of the pages before someone is signed in.
+export default function BrandBar({ name, company, theme, onTheme }) {
   return (
     <div className="brandbar">
       <span className="mark"><RobotFace alive /></span>
@@ -23,7 +23,6 @@ export default function BrandBar({ name, company, theme, onTheme, children }) {
           );
         })}
       </div>
-      {children}
     </div>
   );
 }

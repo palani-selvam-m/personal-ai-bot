@@ -5,10 +5,13 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
+import pytest
+
 from assistant.application.tracing import Tracer
 from assistant.domain.entities.job import Job, Schedule
 from assistant.domain.entities.trace import Step, Trace
 from assistant.domain.policies.access import RequestType
+from assistant.domain.policies.health import PARTS, window
 from assistant.infrastructure.persistence.requests import PostgresRequests
 from assistant.infrastructure.persistence.traces import GROUPS, PAGE, SORTS, PostgresTraces
 from tests.integration.test_persistence import ID, KEYS, jobs_of, needs_server, with_database
@@ -72,8 +75,12 @@ def test_lists_filter_and_go_on_where_the_page_before_ended():
     with_database(test)
 
 
+async def metrics_of(database, name="24h", now=None):
+    return await PostgresTraces(database).metrics(window(name, now or datetime.now(UTC)), "UTC")
+
+
 @needs_server
-def test_the_overview_counts_ai_use_for_whose_assistant_did_it():
+def test_the_metrics_count_ai_use_for_whose_assistant_did_it():
     async def test(database):
         traces = PostgresTraces(database)
         asked = trace(ai_calls=3, input_tokens=300, output_tokens=30, cost=Decimal("0.002"))
@@ -84,13 +91,17 @@ def test_the_overview_counts_ai_use_for_whose_assistant_did_it():
             call(asked, user_id=B, cost=None, model="new"),
             call(asked, kind="tool", name="get_list", status="failed", seconds=3, cost=None),
         ]
-        bad = trace(status="failed", user_id=B, seconds=9)
+        bad = trace(status="failed", user_id=B, seconds=9, error="TimeoutError")
         sign_in = trace(kind="sign_in", name="google")
         refused = trace(kind="connect", name="teams", status="failed")
-        await traces.save([(asked, steps), (bad, []), (sign_in, []), (refused, [])])
-        found = await traces.overview(7)
+        under_way = trace(kind="weekly", status="running")
+        await traces.save(
+            [(asked, steps), (bad, []), (sign_in, []), (refused, []), (under_way, [])]
+        )
+        found = await metrics_of(database)
         totals = found["totals"]
-        assert (totals["questions"], totals["failures"], totals["people"]) == (2, 1, 2)
+        assert (totals["requests"], totals["questions"], totals["failures"]) == (3, 2, 1)
+        assert (totals["running"], totals["people"]) == (1, 2)
         assert (totals["typical"], totals["cost"], totals["unpriced"]) == (2, 0.002, 1)
         people = {p["person"]: p for p in found["people"]}
         assert (people["Asha"]["failures"], people["Ravi"]["failures"]) == (0, 1)
@@ -98,19 +109,98 @@ def test_the_overview_counts_ai_use_for_whose_assistant_did_it():
         assert people["Asha"]["last_sign_in"] == NOW and people["Ravi"]["unpriced"] == 1
         assert {m["name"]: m["calls"] for m in found["models"]} == {"m": 2, "new": 1}
         assert [(t["name"], t["failures"]) for t in found["tools"]] == [("get_list", 1)]
-        assert [w["name"] for w in found["work"]] == ["question"]
-        assert (await PostgresTraces(database).overview(7)) == found
+        assert {(a["name"], a["calls"]) for a in found["apps"]} == {("erp", 1), ("ai", 3)}
+        assert [w["name"] for w in found["work"]] == ["question", "weekly"]
+        assert [(r["name"], r["count"]) for r in found["reasons"]] == [("TimeoutError", 1)]
+        assert [(g["from"], g["count"]) for g in found["lengths"] if g["count"]] == [(0, 1)]
+        assert found["running"] == {"count": 1, "since": NOW}
+        assert sum(h["count"] for h in found["hours"]) == 2
 
     with_database(test)
 
 
 @needs_server
-def test_an_empty_overview_is_all_zero():
+@pytest.mark.parametrize("name", ["1h", "24h", "7d", "30d"])
+def test_every_request_is_in_one_part_or_in_the_time_before(name):
+    now = datetime(2027, 1, 20, 15, 20, tzinfo=UTC)
+    over = window(name, now)
+
     async def test(database):
-        found = await PostgresTraces(database).overview(7)
+        traces = PostgresTraces(database)
+        first, last, before, gap, later = (
+            trace(started_at=at, seconds=n, cost=Decimal(n))
+            for n, at in enumerate([
+                over.edges[0], now, over.earlier, over.edges[0] - timedelta(seconds=1),
+                now + timedelta(seconds=1),
+            ], 1)
+        )  # fmt: skip
+        await traces.save([(t, []) for t in (first, last, before, gap, later)])
+        found = await metrics_of(database, name, now)
+        parts = found["parts"]
+        assert len(parts) == PARTS[name][0]
+        assert (parts[0]["cost"], parts[0]["typical"], parts[0]["slow"]) == (1, 1, 1)
+        assert (parts[-1]["cost"], parts[-1]["costs"]) == (2, {"question": 2})
+        assert found["totals"]["questions"] == sum(p["questions"] for p in parts) == 2
+        # The time before is compared only as far as this one has come, so the gap is left out.
+        assert (found["before"]["questions"], found["before"]["cost"]) == (1, 3)
+
+    with_database(test)
+
+
+@needs_server
+def test_lookups_are_compared_with_how_long_they_usually_take():
+    async def test(database):
+        traces = PostgresTraces(database)
+        then = trace(started_at=NOW - timedelta(days=3))
+        now = trace()
+        of = {"kind": "tool", "name": "teams_get_messages", "cost": None}
+        await traces.save([
+            (then, [call(then, **of, seconds=1)]), (now, [call(now, **of, seconds=5)]),
+        ])  # fmt: skip
+        found = await metrics_of(database)
+        assert [(t["name"], t["typical"], t["usual"]) for t in found["tools"]] == [
+            ("teams_get_messages", 5, 1)
+        ]
+        assert [(a["name"], a["typical"], a["usual"]) for a in found["apps"]] == [("teams", 5, 1)]
+
+    with_database(test)
+
+
+@needs_server
+def test_a_list_can_be_narrowed_to_what_a_chart_shows():
+    async def test(database):
+        traces = PostgresTraces(database)
+        hour = timedelta(hours=1)
+        slow = trace(seconds=90, started_at=NOW - 3 * hour)
+        cut = trace(status="interrupted", started_at=NOW - 2 * hour)
+        late = trace(status="failed", error="TimeoutError", started_at=NOW - hour)
+        good = trace()
+        tool = {"kind": "tool", "name": "get_list"}
+        steps = [call(slow, **tool)], [], [], [call(good, **tool, status="failed")]
+        await traces.save(list(zip((slow, cut, late, good), steps, strict=True)))
+
+        async def ids(**wanted):
+            return [t["id"] for t in await traces.list(7, **wanted)]
+
+        assert await ids(status="bad") == [late.id, cut.id]
+        assert await ids(error="TimeoutError") == [late.id]
+        assert await ids(error="", status="bad") == [cut.id]
+        assert await ids(since=NOW - 2 * hour, until=NOW - hour) == [cut.id]
+        assert await ids(lookup="get_list") == [good.id, slow.id]
+        assert await ids(lookup="get_list", status="bad") == [good.id]
+        assert (await ids(slowest=True))[0] == slow.id
+
+    with_database(test)
+
+
+@needs_server
+def test_without_any_activity_everything_is_zero():
+    async def test(database):
+        found = await metrics_of(database)
         assert (found["totals"]["questions"], found["totals"]["cost"], found["people"]) == (
             0, 0, [],
         )  # fmt: skip
+        assert found["totals"]["typical"] is None and len(found["parts"]) == 24
 
     with_database(test)
 

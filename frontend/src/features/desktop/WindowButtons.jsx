@@ -9,7 +9,7 @@ const BUTTONS = [
   ["close", "Close", CloseIcon],
 ];
 
-// The full window has no frame of its own, so its buttons are in the brand bar.
+// The full window has no frame of its own, so its buttons are in the line on top.
 export default function WindowButtons() {
   return (
     <div className="window-buttons">

@@ -5,9 +5,10 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel
+from pydantic import AwareDatetime, BaseModel
 
 from assistant.container import Container
+from assistant.domain.policies.health import Range
 from assistant.infrastructure.persistence.traces import PAGE
 from assistant.interfaces.http.middleware.access import require_trusted
 from assistant.interfaces.http.middleware.current_user import CurrentUser, may_see_activity
@@ -40,10 +41,10 @@ def _coded(container: Container, rows: list[dict]) -> list[dict]:
     return [{**row, "code": container.langfuse.person(row["user_id"])} for row in rows]
 
 
-@router.get("/overview")
-async def overview(request: Request, days: Annotated[int, Query(ge=1, le=90)] = 7) -> dict:
+@router.get("/dashboard")
+async def dashboard(request: Request, range: Range = "24h") -> dict:
     container = request.app.state.container
-    found = await container.traces.overview(days)
+    found = await container.dashboard.read(range)
     return {
         **found,
         "people": _coded(container, found["people"]),
@@ -66,8 +67,13 @@ async def requests(
     days: Days = 7,
     person: UUID | None = None,
     kind: Annotated[str, Query(max_length=20)] = "",
-    status: Literal["", "running", "done", "failed", "stopped", "interrupted"] = "",
+    status: Literal["", "running", "done", "failed", "stopped", "interrupted", "bad"] = "",
     before: Number = "",
+    since: AwareDatetime | None = None,
+    until: AwareDatetime | None = None,
+    error: Annotated[str | None, Query(max_length=100)] = None,
+    lookup: Annotated[str, Query(max_length=100)] = "",
+    slowest: bool = False,
 ) -> dict:
     return await _page(
         request,
@@ -76,13 +82,20 @@ async def requests(
         kind=kind,
         status=status,
         before=before,
+        since=since,
+        until=until,
+        error=error,
+        lookup=lookup,
+        slowest=slowest,
     )
 
 
 @router.get("/events")
-async def events(request: Request, days: Days = 7, before: Number = "") -> dict:
+async def events(
+    request: Request, days: Days = 7, before: Number = "", since: AwareDatetime | None = None
+) -> dict:
     """Sign-ins and connections."""
-    return await _page(request, days, events=True, before=before)
+    return await _page(request, days, events=True, before=before, since=since)
 
 
 @router.get("/requests/{trace_id}")

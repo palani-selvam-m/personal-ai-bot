@@ -157,7 +157,6 @@ export default function TeamChart({ me, go, onChange }) {
       <div className="canvas-inner wide">
         <div className="page-title">
           <div>
-            <h1>Team Reporting Hierarchy</h1>
             <p>
               Everyone above can ask about the work of the people below them. Click a person, then who
               they report to. Each change is saved at once, with your name.

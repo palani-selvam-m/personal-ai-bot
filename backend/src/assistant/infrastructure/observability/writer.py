@@ -4,6 +4,7 @@ import asyncio
 import logging
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from assistant.domain.entities.trace import Step, Trace
@@ -14,6 +15,7 @@ MAX_WAITING = 1000  # traces; after that the newest are lost rather than filling
 AT_ONCE = 50
 RETRY_AFTER = 30  # seconds
 CLOSING = 3  # seconds
+TELL_AFTER = 10  # seconds: many requests at once are one piece of news
 A_DAY = 24 * 3600
 log = logging.getLogger("assistant")
 
@@ -28,7 +30,12 @@ class _Entry:
 class TraceWriter:
     """The sink. Until it is opened, as in tests and on the command line, it drops everything."""
 
-    def __init__(self, store: PostgresTraces, langfuse: Langfuse) -> None:
+    def __init__(
+        self,
+        store: PostgresTraces,
+        langfuse: Langfuse,
+        on_saved: Callable[[], None] = lambda: None,
+    ) -> None:
         self._store = store
         self._langfuse = langfuse
         self._waiting: deque[_Entry] = deque()
@@ -38,6 +45,8 @@ class TraceWriter:
         self._to_send = asyncio.Event()
         self._tasks: list[asyncio.Task] = []
         self._cleaned = 0.0
+        self._on_saved = on_saved
+        self._telling: asyncio.TimerHandle | None = None
         self.lost = 0  # since the app started
 
     def open(self) -> None:
@@ -82,6 +91,8 @@ class TraceWriter:
             self._store.save([(e.trace, e.steps) for e in some]), "Saving traces"
         ):
             return False
+        if self._telling is None and self._loop:
+            self._telling = self._loop.call_later(TELL_AFTER, self._tell)
         for entry in some:
             self._waiting.popleft()
             if self._langfuse.configured and entry.over and entry.trace.ai_calls:
@@ -89,6 +100,10 @@ class TraceWriter:
                     self._sending.append(entry)
                     self._to_send.set()
         return True
+
+    def _tell(self) -> None:
+        self._telling = None
+        self._on_saved()
 
     async def _send_all(self) -> None:
         while True:
@@ -122,6 +137,8 @@ class TraceWriter:
         except TimeoutError:
             log.warning("%d traces were not saved", len(self._waiting))
         self._loop = None
+        if self._telling:
+            self._telling.cancel()
         for task in self._tasks:
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)

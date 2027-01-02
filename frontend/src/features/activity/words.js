@@ -77,6 +77,7 @@ const ERRORS = {
 };
 export const why = (error) => ERRORS[error] || error;
 
+export const appName = (name) => SOURCES[name] || name;
 const source = (name) => name.replace(/^\w+/, (word) => SOURCES[word] || word);
 export const plain = (name) => name.replace(/^(teams|gmail|outlook|autobot)_/, (all, from) => `${SOURCES[from]}: `).replaceAll("_", " ");
 export const traceName = (t) => NAMES[`${t.kind}:${t.name}`] || KINDS[t.kind] || eventName(t);
@@ -101,9 +102,9 @@ export function time(seconds) {
 // Unknown is not the same as free, so it is never shown as $0.
 export function money(cost, unpriced = 0) {
   if (cost == null || (!cost && unpriced)) return "no price";
-  const text = `$${cost === 0 ? "0" : cost < 1 ? cost.toFixed(cost < 0.0001 ? 6 : 4) : cost.toFixed(2)}`;
+  const text = `$${cost === 0 ? "0" : cost < 1 ? cost.toFixed(cost < 0.0001 ? 6 : 4) : cost.toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   return unpriced ? `${text} +` : text;
 }
 export const moment = (at) =>
   at ? new Date(at).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "–";
-export const clock = (at) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+export const clock = (at, zone) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: zone });

@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import Activity from "../features/activity/Activity.jsx";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { useBots } from "../features/activity/useBots.js";
 import { clock } from "../features/activity/words.js";
 import { draftRequest } from "../features/arrivals/draft.js";
@@ -13,7 +12,6 @@ import Connections from "../features/connections/Connections.jsx";
 import { sourcesOf, useConnections } from "../features/connections/useConnections.js";
 import GetRobot, { canGetRobot } from "../features/desktop/GetRobot.jsx";
 import SmallBar from "../features/desktop/SmallBar.jsx";
-import WindowButtons from "../features/desktop/WindowButtons.jsx";
 import { useJobs } from "../features/jobs/useJobs.js";
 import Memory from "../features/memory/Memory.jsx";
 import { useMemories } from "../features/memory/useMemories.js";
@@ -21,13 +19,29 @@ import { useRequests } from "../features/requests/useRequests.js";
 import TeamChart from "../features/team/TeamChart.jsx";
 import { apiGet, apiPost } from "../shared/api/client.js";
 import { useLive, useLiveConnection } from "../shared/api/live.js";
-import BrandBar from "../shared/components/BrandBar.jsx";
+import Edge from "../shared/components/Edge.jsx";
+import Loader from "../shared/components/Loader.jsx";
 import { APP_NAME } from "../shared/utils/appName.js";
 import { desktop, useDesktop } from "../shared/utils/desktop.js";
 import { useSidebar } from "../shared/utils/useShell.js";
 import Header from "./Header.jsx";
 import Rail from "./Rail.jsx";
 import { useRoute } from "./useRoute.js";
+
+// The charts are large and only administrators see them, so they are loaded when they are opened.
+const Activity = lazy(() =>
+  import("../features/activity/Activity.jsx").catch(() => ({ default: NotLoaded })), // a new version was put online
+);
+function NotLoaded() {
+  return (
+    <main className="canvas">
+      <div className="canvas-inner">
+        <p className="notice" role="alert">This page couldn't be loaded. Please reload Autobot.</p>
+        <div><button className="primary" onClick={() => window.location.reload()}>Reload</button></div>
+      </div>
+    </main>
+  );
+}
 
 const newChat = () => ({ id: crypto.randomUUID(), messages: [] });
 
@@ -147,6 +161,17 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
     }
   }
 
+  // The button that was used goes away with the sidebar, so the keyboard moves on to the other one.
+  const toggled = useRef(false);
+  function hideOrShow() {
+    toggled.current = true;
+    toggleRail();
+  }
+  useEffect(() => {
+    if (toggled.current) document.querySelector(`${open ? ".rail" : ".topbar"} .sidebar-button`)?.focus();
+    toggled.current = false;
+  }, [open]);
+
   const shared = { go: show, connections, me };
   const bell = { arrivals, go: show, onDraft: (item) => startChat(draftRequest(item)) };
   useEffect(() => {
@@ -156,11 +181,9 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
 
   return (
     <div className={`app${small ? " small" : ""}`}>
-      {small ? (
+      {small && (
         <SmallBar name={agent} waiting={waiting} {...bell} onNew={() => startChat()}
           onWaiting={() => show("communication")} />
-      ) : (
-        <BrandBar name={agent} company={me.company} {...look}>{view && <WindowButtons />}</BrandBar>
       )}
       {robotShown && <GetRobot onClose={() => setRobotShown(false)} />}
       <div className={`shell${open ? " open" : ""}`}>
@@ -170,6 +193,8 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
             name={name}
             page={page}
             go={show}
+            open={open}
+            onToggle={hideOrShow}
             counts={{ waiting, news: results + checks, memories: memories.items.length, sources }}
             history={{
               version: answers,
@@ -184,10 +209,15 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
             onSignOut={onSignOut}
           />
         )}
+        {!small && open && (
+          <Edge name="sidebar" label="Width of the sidebar" least={220} most={420} normal={280} share={0.45}
+            onHide={hideOrShow} />
+        )}
         <div className="backdrop" onClick={toggleRail} aria-hidden="true" />
         <div className="workspace">
           {!small && (
-            <Header page={page} open={open} onToggle={toggleRail} rules={rules} waiting={waiting} {...bell} />
+            <Header page={page} open={open} onToggle={hideOrShow} rules={rules} waiting={waiting} {...bell} {...look}
+              framed={view !== null} />
           )}
           {error && (
             <p className="notice error banner with-icon" role="alert">
@@ -228,7 +258,11 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
           )}
           {page === "memory" && <Memory memories={memories} onChange={onMemory} />}
           {page === "connections" && <Connections {...shared} requests={requests} arrivals={arrivals} />}
-          {page === "activity" && <Activity bots={bots} />}
+          {page.startsWith("activity") && (
+            <Suspense fallback={<Loader label="Loading" cards={3} />}>
+              <Activity view={page.split("/")[1]} go={show} bots={bots} />
+            </Suspense>
+          )}
           {page === "team" && <TeamChart me={me} go={show} onChange={onChart} />}
         </div>
       </div>

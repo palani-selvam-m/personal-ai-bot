@@ -122,7 +122,7 @@ def test_nobody_can_change_what_everyone_uses(tmp_path, method, path, body):
     sign_in(container, client, "a@example.com")
     before = container.config.erp(), container.config.google()
     response = client.request(method, f"/api/connections/{path}", json=body)
-    assert response.status_code == 400 and ".env" in response.json()["detail"]
+    assert response.status_code == 400 and "administrator" in response.json()["detail"]
     assert (container.config.erp(), container.config.google()) == before
 
 

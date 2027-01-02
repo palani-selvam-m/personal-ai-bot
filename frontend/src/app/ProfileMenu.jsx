@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ERP_START } from "../features/connections/ErpCard.jsx";
+import { ERP_START } from "../features/connections/useSignIn.jsx";
 import { UpDownIcon } from "../shared/components/Icons.jsx";
 import Initials from "../shared/components/Initials.jsx";
 import { openTab } from "../shared/utils/openTab.js";

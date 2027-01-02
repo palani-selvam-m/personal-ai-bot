@@ -1,41 +1,64 @@
-.source > header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem 0.6rem; }
-.source-logo { display: grid; place-items: center; width: 48px; height: 48px; flex: none; border-radius: 13px; margin-right: 0.35rem;
-  background: var(--mail-bg); }
-.source-logo.erp { background: var(--brand-50); }
-.source-logo.teams, .source-logo.outlook { background: var(--teams-bg); }
-.source-logo svg { width: 24px; height: 24px; }
-.source-title { flex: 1 1 13rem; min-width: 0; }
-.source-title h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.65rem; font-size: 1.05rem; }
-.source-title p { margin-top: 0.2rem; font-size: 0.83rem; color: var(--text-secondary); overflow-wrap: anywhere; }
-.source > header > p.muted, .source > header > details, .source > header > .device-login { flex: 1 0 100%; line-height: 1.5; }
-.source > p.muted { margin-top: 0.9rem; line-height: 1.5; }
-.source-bell { color: var(--text-secondary); }
-.source-bell.on { background: var(--brand-50); border-color: transparent; color: var(--brand-text); }
-.source-bell.busy .line-icon { display: none; }
-.source-told { order: 1; flex: 1 0 100%; font-size: 0.83rem; color: var(--text-secondary); }
-.source-told:empty { display: none; }
-.source-told.bad { color: var(--bad-text); }
-.rule-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem 1.4rem;
-  margin-top: 1rem; padding-top: 0.9rem; border-top: 1px solid var(--border-subtle); }
-.rule-row > div:first-child { flex: 1 1 14rem; }
-.rule-row small { display: block; margin-top: 0.15rem; font-size: 0.87rem; color: var(--text-secondary); line-height: 1.45; }
-.rule-options { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; padding: 0.25rem; border-radius: 14px;
-  background: var(--bg-subtle); }
-.rule-options button { min-height: 40px; border-color: transparent; background: none; color: var(--text-secondary); border-radius: 11px; }
-.rule-options button[aria-pressed="true"] { background: var(--bg-card); border-color: var(--border-strong); color: var(--brand-text); }
-.source details > summary { color: var(--text-secondary); font-size: 0.83rem; }
-.source details > summary .line-icon { width: 14px; height: 14px; vertical-align: -2px; }
-.source details form { display: flex; flex-direction: column; gap: 0.6rem; margin-top: 0.75rem; max-width: 460px; }
+/* The page uses the mailbox of shared/components/mailbox.css; here is only what is its own. */
+.source-logo { display: grid; place-items: center; width: 48px; height: 48px; flex: none; border-radius: 13px; background: var(--bg-subtle); }
+.source-logo svg { width: 25px; height: 25px; }
+.mail-row.connection-row { align-items: center; }
+.connection-row .source-logo { width: 38px; height: 38px; border-radius: 10px; }
+.connection-row .source-logo svg { width: 21px; height: 21px; }
+.connection-row > span { flex: 1; min-width: 0; }
+.connection-row .warn { color: var(--warn-text) !important; }
+.connection-row em { display: grid; flex: none; color: var(--text-muted); }
+.connection-row em .line-icon { width: 16px; height: 16px; }
+.mail-list .connection-note { flex: none; padding: 0.8rem 1rem; border-top: 1px solid var(--border-subtle); font-size: 0.83rem; }
+
+.connection-state { display: flex; align-items: center; gap: 0.55rem; }
+.connection-state::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--field-line); }
+.connection-state.connected { color: var(--ok-text); }
+.connection-state.connected::before { background: var(--ok-dot); }
+.connection-state.broken, .connection-state.error { color: var(--warn-text); }
+.connection-state.broken::before, .connection-state.error::before { background: var(--warn-solid); }
+
+.connection-pane article { display: flex; flex-direction: column; gap: 1.5rem; }
+.connection-pane article > header { display: flex; align-items: center; gap: 0.9rem; }
+.connection-pane article > header > div { min-width: 0; }
+.connection-pane article p:not(.notice) { color: var(--text-secondary); overflow-wrap: anywhere; }
+.connection-pane h3 { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.6rem; font-size: 1rem; font-weight: 600; }
+.connection-pane section > p { margin-top: 0.6rem; }
+.connection-pane ul { margin: 0; padding-left: 1.25rem; line-height: 1.75; }
+.connection-pane .notice.with-icon .line-icon { flex: none; width: 19px; height: 19px; }
+.connection-choice { border: 1px solid var(--border-subtle); border-radius: 12px; overflow: hidden; }
+.connection-choice button { display: flex; align-items: flex-start; justify-content: flex-start; gap: 0.8rem; width: 100%; padding: 0.7rem 0.95rem;
+  border: 0; border-radius: 0; background: none; font-weight: 400; text-align: left; white-space: normal; }
+.connection-choice button + button { border-top: 1px solid var(--border-subtle); }
+.connection-choice button:hover { background: var(--bg-subtle); }
+.connection-choice button[aria-pressed="true"] { background: var(--brand-50); }
+.connection-choice button:focus-visible { outline-offset: -3px; }
+.connection-choice button:disabled { opacity: 1; }
+.connection-choice i { flex: none; width: 18px; height: 18px; margin-top: 0.1rem; border: 1.5px solid var(--field-line); border-radius: 50%; background: var(--bg-card); }
+.connection-choice button[aria-pressed="true"] i { border: 5px solid var(--brand-600); }
+.connection-choice b { display: block; font-size: 1rem; font-weight: 600; }
+.connection-choice small { display: block; margin-top: 0.1rem; color: var(--text-secondary); font-size: 0.93rem; line-height: 1.45; }
+
+.connection-details, .source-more { display: flex; flex-direction: column; gap: 0.8rem; }
+.connection-details:empty, .source-more:empty { display: none; }
+.sign-in-settings > summary { color: var(--text-secondary); font-size: 0.93rem; }
+.sign-in-settings > summary .line-icon { width: 14px; height: 14px; vertical-align: -2px; }
+.sign-in-settings form { display: flex; flex-direction: column; gap: 0.6rem; margin-top: 0.75rem; max-width: 460px; }
 .device-login { display: flex; flex-direction: column; align-items: flex-start; gap: 0.6rem; }
 .device-login > div { display: flex; gap: 0.6rem; }
+.device-login > a { margin-bottom: 0.4rem; }
 .device-code { font-size: 1.2rem; font-weight: 700; letter-spacing: 0.1em; padding: 0.4rem 0.9rem; border-radius: 10px; }
 
+/* The step of the first sign-in. */
 .sources-step { display: flex; flex-direction: column; gap: 0.8rem; }
 .sources-step .card { padding: 1rem; box-shadow: none; }
 .setup-card .sources-step h2 { font-size: 1.05rem; margin: 0; }
+.source > header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem 0.9rem; }
+.source-title { flex: 1 1 13rem; min-width: 0; }
+.source-title h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.65rem; }
+.source-title p { margin-top: 0.2rem; font-size: 0.83rem; color: var(--text-secondary); overflow-wrap: anywhere; }
+.source-more { flex: 1 0 100%; line-height: 1.5; }
+@container (max-width: 560px) { .connection-pane .mail-switch > span:not(.spinner) { display: none; } }
 @media (max-width: 560px) {
   .source > header > button.primary { flex: 1 0 auto; }
   .source > header > button.link { margin-left: auto; }
-  .rule-options { flex: 1 0 100%; flex-wrap: nowrap; }
-  .rule-options button { flex: 1 1 auto; padding-inline: 0.3rem; font-size: 0.8rem; }
 }

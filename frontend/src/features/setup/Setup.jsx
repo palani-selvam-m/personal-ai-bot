@@ -1,8 +1,8 @@
 import Button from "../../shared/components/Button.jsx";
 import { leaveTo } from "../../shared/utils/useOnce.js";
-import Connections from "../connections/Connections.jsx";
-import { ERP_START } from "../connections/ErpCard.jsx";
+import ConnectStep from "../connections/ConnectStep.jsx";
 import { useConnections } from "../connections/useConnections.js";
+import { ERP_START } from "../connections/useSignIn.jsx";
 import BrandBar from "../../shared/components/BrandBar.jsx";
 import { CheckIcon } from "../../shared/components/Icons.jsx";
 import Initials from "../../shared/components/Initials.jsx";
@@ -44,7 +44,7 @@ function Connect({ me, onDone }) {
           this later.
         </p>
       </div>
-      <Connections me={me} connections={connections} compact />
+      <ConnectStep me={me} connections={connections} />
       <div className="setup-actions">
         <button className="primary large" onClick={onDone}>Continue to chat →</button>
       </div>

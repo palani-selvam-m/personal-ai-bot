@@ -47,7 +47,7 @@ def is_trusted(request: Request) -> bool:
 
 def require_trusted(request: Request) -> None:
     if not is_trusted(request):
-        raise HTTPException(403, "This is only available on the computer running the app.")
+        raise HTTPException(403, "This can’t be done from here. Contact your administrator.")
 
 
 class Only:

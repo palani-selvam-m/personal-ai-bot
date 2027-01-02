@@ -2,7 +2,7 @@ from assistant.config import Settings
 from assistant.domain.errors import DomainError
 from assistant.infrastructure.security.token_store import TokenStore
 
-NOT_HERE = "This is the same for everyone, so it is set in .env by the person running the app."
+NOT_HERE = "This is the same for everyone, so only your administrator can change it."
 
 
 class ConnectionConfig:

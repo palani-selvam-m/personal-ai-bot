@@ -161,6 +161,12 @@ export const PlugIcon = () => (
   </Line>
 );
 
+export const UnplugIcon = () => (
+  <Line>
+    <path d="m4 4 16 16M9 3v2M15 3v5M8 8H7v3a5 5 0 0 0 7.600 4.300M12.500 8H17v3c0 .7-.1 1.300-.400 1.900M12 16v5" />
+  </Line>
+);
+
 export const LogOutIcon = () => (
   <Line>
     <path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9" />

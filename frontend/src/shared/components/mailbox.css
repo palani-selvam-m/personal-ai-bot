@@ -1,4 +1,4 @@
-/* Communication and Memory & Rules. Like a mailbox: the places in a row on top, below them what is in one and the thing itself. */
+/* Communication, Memory & Rules and Connections. Like a mailbox: the places in a row on top, below them what is in one and the thing itself. */
 main.mail { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0.9rem; padding: 1rem 1.5rem 1.5rem; background: var(--bg-base);
   font-size: 1rem; line-height: 1.45; container-type: inline-size; }
 main.mail > header p { color: var(--text-secondary); }
@@ -53,6 +53,25 @@ main.mail > header .link { font-size: inherit; text-decoration: underline; }
 .mail-tick { display: grid; place-items: center; width: 60px; height: 60px; margin-bottom: 0.6rem; border-radius: 50%; background: var(--ok-bg); color: var(--ok-text); }
 .mail-tick .line-icon { width: 30px; height: 30px; }
 
+/* A small bar above the list and above what is open, for what is done to it. */
+.mail-bar { position: sticky; top: 0; z-index: 1; flex: none !important; display: flex; align-items: center; gap: 0.35rem; height: 54px;
+  padding: 0 0.65rem; background: inherit; border-bottom: 1px solid var(--border-subtle); }
+.mail-bar h2 { padding: 0 !important; }
+.mail-pane.with-bar { padding: 0; background: var(--bg-card); }
+.with-bar .mail-bar { padding: 0 0.8rem 0 1.7rem; background: var(--bg-card); color: var(--text-secondary); font-size: 0.93rem; }
+.with-bar .mail-bar > span { flex: 1; min-width: 0; }
+.with-bar .mail-bar button:not(.icon-button) { min-height: 36px; }
+.with-bar .mail-bar .icon-button .line-icon { width: 17px; height: 17px; }
+.mail-switch { gap: 0.6rem; margin-right: 0.9rem; padding: 0 0.6rem; border-color: transparent; background: none; color: var(--text-secondary); position: relative; }
+.mail-switch::after { content: ""; position: absolute; right: -0.65rem; height: 20px; border-right: 1px solid var(--border-subtle); }
+.mail-switch i { position: relative; width: 32px; height: 18px; border-radius: 9px; background: var(--field-line); transition: background 0.15s; }
+.mail-switch i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--bg-card); transition: left 0.15s; }
+.mail-switch[aria-checked="true"] i { background: var(--ok-text); }
+.mail-switch[aria-checked="true"] i::after { left: 16px; }
+.mail-switch .spinner { display: none; }
+.with-bar h2 { font-size: 1.25rem; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.with-bar article { max-width: 720px; padding: 1.6rem 1.7rem; }
+
 /* By the room there is, because the sidebar takes some of it when it is open. */
 @container (max-width: 860px) {
   .mail-box { grid-template-columns: minmax(0, 1fr); }
@@ -66,6 +85,9 @@ main.mail > header .link { font-size: inherit; text-decoration: underline; }
   .at-item > header p:not(.ok, .bad), .at-item .mail-box > nav, .at-item .mail-list { display: none; }
   .at-item .mail-pane { display: block; }
   .mail-pane .mail-back { display: inline-flex; min-height: 40px; margin: -0.5rem 0 0.4rem; font-size: 1rem; font-weight: 600; }
+  .with-bar .mail-bar { padding: 0 0.5rem; }
+  .mail-pane .mail-bar .mail-back { margin: 0; }
+  .with-bar article { padding: 1.2rem 1.1rem; }
 }
 @media (max-width: 760px) { main.mail { padding: 0.9rem; gap: 0.7rem; } }
 @container (max-width: 440px) { /* a long name takes two lines, so that all three places stay in sight */

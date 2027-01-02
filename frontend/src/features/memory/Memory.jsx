@@ -160,7 +160,7 @@ export default function Memory({ kind, memories, go }) {
     setMode("view");
   };
   const bar = (title, actions) => (
-    <div className="memory-bar">
+    <div className="mail-bar">
       <button type="button" className="icon-button plain mail-back" onClick={toList} aria-label="Back to the list"
         title="Back to the list"><BackIcon /></button>
       <span>{title}</span>
@@ -170,7 +170,7 @@ export default function Memory({ kind, memories, go }) {
 
   const list = (
     <div className="mail-list">
-      <div className="memory-bar">
+      <div className="mail-bar">
         {off ? (
           <>
             <button className="icon-button plain" onClick={() => showOff(false)} aria-label={`Back to ${words.many.toLowerCase()}`}
@@ -208,7 +208,7 @@ export default function Memory({ kind, memories, go }) {
   );
 
   const pane = (
-    <div className="mail-pane memory-pane" key={writing ? mode : current?.id}>
+    <div className="mail-pane with-bar memory-pane" key={writing ? mode : current?.id}>
       {writing ? (
         <MemoryForm memory={mode === "new" ? { kind, text: "" } : current} onSave={save} onCancel={toList}
           bar={(buttons) => bar(`${mode === "new" ? "New" : "Edit"} ${words.one.toLowerCase()}`, buttons)} />
@@ -216,7 +216,7 @@ export default function Memory({ kind, memories, go }) {
         <>
           {bar(words.one, (
             <>
-              <Button className="memory-switch" role="switch" aria-checked={current.active}
+              <Button className="mail-switch" role="switch" aria-checked={current.active}
                 title={current.active ? "Turn off" : "Turn on"} onClick={() => turn(current)}>
                 {current.active ? "On" : "Off"}<i />
               </Button>

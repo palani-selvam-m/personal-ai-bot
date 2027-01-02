@@ -2,9 +2,6 @@
 .memory-menu { grid-row: 1; padding-right: 11rem !important; }
 .memory-menu small { font-weight: 500; }
 .memory-new { grid-area: 1 / 1 / 2 / -1; justify-self: end; align-self: center; min-height: 36px; margin-right: 0.75rem; }
-.memory-bar { position: sticky; top: 0; z-index: 1; flex: none !important; display: flex; align-items: center; gap: 0.35rem; height: 54px;
-  padding: 0 0.65rem; background: inherit; border-bottom: 1px solid var(--border-subtle); }
-.memory-bar h2 { padding: 0 !important; }
 .memory-find { flex: 1; display: flex; align-items: center; gap: 0.55rem; min-height: 36px; padding: 0 0.7rem; border-radius: 10px;
   background: var(--bg-subtle); color: var(--text-muted); }
 .memory-find:focus-within { box-shadow: 0 0 0 2px var(--brand-500); }
@@ -20,20 +17,7 @@
 .memory-off .line-icon { transform: rotate(-90deg); }
 .memory-off:focus-visible { outline-offset: -3px; }
 
-.mail-pane.memory-pane { padding: 0; background: var(--bg-card); }
-.memory-pane .memory-bar { padding: 0 0.8rem 0 1.7rem; background: var(--bg-card); color: var(--text-secondary); font-size: 0.93rem; }
-.memory-pane .memory-bar > span { flex: 1; min-width: 0; }
-.memory-pane .memory-bar button:not(.icon-button) { min-height: 36px; }
-.memory-pane .memory-bar .icon-button .line-icon { width: 17px; height: 17px; }
-.memory-switch { gap: 0.6rem; margin-right: 0.9rem; padding: 0 0.6rem; border-color: transparent; background: none; color: var(--text-secondary); position: relative; }
-.memory-switch::after { content: ""; position: absolute; right: -0.65rem; height: 20px; border-right: 1px solid var(--border-subtle); }
-.memory-switch i { position: relative; width: 32px; height: 18px; border-radius: 9px; background: var(--field-line); transition: background 0.15s; }
-.memory-switch i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--bg-card); transition: left 0.15s; }
-.memory-switch[aria-checked="true"] i { background: var(--ok-text); }
-.memory-switch[aria-checked="true"] i::after { left: 16px; }
-.memory-switch .spinner { display: none; }
-.memory-pane article, .memory-pane .memory-fields { max-width: 720px; padding: 1.6rem 1.7rem; }
-.memory-pane h2 { font-size: 1.25rem; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.memory-pane .memory-fields { max-width: 720px; padding: 1.6rem 1.7rem; }
 .memory-pane h2.long { font-size: 1rem; font-weight: 400; letter-spacing: 0; line-height: 1.6; white-space: pre-wrap; }
 .memory-pane .steps { margin-top: 1rem; line-height: 1.6; overflow-wrap: anywhere; }
 .memory-pane ol { display: flex; flex-direction: column; gap: 0.8rem; margin: 1.2rem 0 0; padding: 0; list-style: none; }
@@ -52,9 +36,7 @@
 .memory-pane textarea { field-sizing: content; min-height: 7rem; }
 
 @container (max-width: 860px) {
-  .memory-pane .memory-bar { padding: 0 0.5rem; }
-  .mail-pane .memory-bar .mail-back { margin: 0; }
-  .memory-pane article, .memory-pane .memory-fields { padding: 1.2rem 1.1rem; }
+  .memory-pane .memory-fields { padding: 1.2rem 1.1rem; }
   .at-item .memory-new { display: none; }
 }
 @container (max-width: 560px) {

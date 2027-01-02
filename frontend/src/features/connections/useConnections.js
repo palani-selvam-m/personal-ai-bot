@@ -11,7 +11,7 @@ const named = (found) => ({
   items: found.items.map((i) => (i.broken ? { ...i, status: "broken" } : i)),
 });
 
-// The state of every source. `run` makes a change, keeps its error if any, and reads it again.
+// The state of every source. `run` makes a change, keeps its error if any, reads it again, and returns whether it worked.
 export function useConnections() {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -36,12 +36,15 @@ export function useConnections() {
   const run = useCallback(
     async (action) => {
       setError("");
+      let done = true;
       try {
         await action();
       } catch (e) {
         setError(e.message);
+        done = false;
       }
       await load();
+      return done;
     },
     [load],
   );

@@ -223,12 +223,12 @@ open tabs.
 
 The bell at the top shows new mail in your main inbox within seconds, without newsletters and promotions. The
 assistant knows about it too: ask "What did I miss?". It only tells you. **Draft a reply** opens a chat with the
-request filled in, and nothing happens until you send it. The bell next to the app under Connections switches this off.
+request filled in, and nothing happens until you send it. The Notifications switch of the app under Connections turns this off.
 
 It works for Gmail and Teams, and needs sign-in on and `DATABASE_URL`.
 
 **Teams.** One-to-one messages, and @mentions of you in groups. It starts off, and each person switches it on with
-the bell next to Teams under Connections. Microsoft has no official way for personal accounts, so the app asks Teams itself: every 30 seconds
+the Notifications switch of Teams under Connections. Microsoft has no official way for personal accounts, so the app asks Teams itself: every 30 seconds
 while you have a page or the robot open, otherwise every 3 minutes. Microsoft's terms do not clearly allow this and
 it could limit or block an account, so try it with test accounts first. Messages with only a picture or a file, and
 mentions of everyone, are not announced. A reply that a follow-up waits for is noticed in the same way.

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiGet } from "../../shared/api/client.js";
+import { listen } from "../../shared/api/live.js";
 import { signInStarted } from "../../shared/utils/openTab.js";
 
 const LABELS = { gmail: "Gmail", outlook: "Outlook", erp: "ERP", teams: "Teams" };
@@ -25,7 +26,11 @@ export function useConnections() {
     // Sign-ins finish in another tab, so check again when the user comes back to this one.
     const onReturn = () => signInStarted() && load();
     window.addEventListener("focus", onReturn);
-    return () => window.removeEventListener("focus", onReturn);
+    const stop = listen("connections", load); // such as a Teams sign-in that has ended
+    return () => {
+      window.removeEventListener("focus", onReturn);
+      stop();
+    };
   }, [load]);
 
   const run = useCallback(

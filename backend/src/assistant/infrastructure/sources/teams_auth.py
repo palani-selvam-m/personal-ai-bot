@@ -6,13 +6,17 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 
+from assistant.application.ports.arrivals import SignInEnded
 from assistant.application.tracing import Tracer
 from assistant.domain.errors import DomainError
 from assistant.infrastructure.errors import explain
-from assistant.infrastructure.sources.mcp import McpSources
+from assistant.infrastructure.sources.mcp import McpSources, UserMcpSources
 
 POLL_SECONDS = 3
 LOGIN_TIMEOUT = 900
+CHECK_AFTER = 60  # seconds after a page was opened, when that work is done
+CHECK_EVERY = 6 * 3600
+_one_at_a_time = asyncio.Lock()  # for everyone together: each check starts a process
 
 
 async def _call(session, name: str) -> dict:
@@ -37,6 +41,9 @@ class TeamsAuth:
         self._tracer = tracer or Tracer()
         self._task: asyncio.Task | None = None
         self._login = {"state": "idle", "url": "", "code": "", "detail": ""}
+        self._ended = False  # Microsoft no longer accepts the saved sign-in
+        self._next_check = 0.0
+        self._check: asyncio.Task | None = None
 
     @property
     def login(self) -> dict:
@@ -46,6 +53,36 @@ class TeamsAuth:
     def login(self, login: dict) -> None:
         self._login = login
         self._changed()
+
+    async def connected(self) -> bool:
+        """For showing it. Every page asks this when it opens, so it starts no process for it: that
+        took half a second of a whole processor each time. Whether Microsoft still accepts the
+        sign-in is looked up later, and now and then."""
+        if not isinstance(self._mcp, UserMcpSources):
+            return bool((await self.status()).get("signedIn"))  # the one on this computer
+        if not await asyncio.to_thread(lambda: self._mcp.teams_signed_in):
+            return False
+        if time.monotonic() >= self._next_check and (self._check is None or self._check.done()):
+            self._check = asyncio.create_task(self._check_later())
+        return not self._ended
+
+    async def _check_later(self) -> None:
+        await asyncio.sleep(CHECK_AFTER)
+        async with _one_at_a_time:
+            self._next_check = time.monotonic() + CHECK_EVERY
+            try:
+                await self._mcp.teams_token()
+                ended = False
+            except SignInEnded:
+                ended = True
+            except Exception as error:  # says nothing about the sign-in
+                logging.getLogger("assistant").info(
+                    "A Teams sign-in was not checked: %s", type(error).__name__
+                )
+                return
+        if ended != self._ended:
+            self._ended = ended
+            self.login = {"state": "idle", "url": "", "code": "", "detail": ""}
 
     async def status(self) -> dict:
         async with self._mcp.session("teams") as session:
@@ -74,8 +111,11 @@ class TeamsAuth:
         # The MCP finishes the sign-in in the background of its own process,
         # so the same session stays open until it reports success.
         try:
-            if await self._sign_in(started) and self._signed_in:
-                await self._signed_in()
+            if await self._sign_in(started):
+                self._ended = False
+                self._changed()  # only now is it stored, which is what the page shows
+                if self._signed_in:
+                    await self._signed_in()
         except Exception as error:
             logging.getLogger("assistant").warning(
                 "After the Teams sign-in: %s", type(error).__name__

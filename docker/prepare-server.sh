@@ -21,8 +21,10 @@ fi
 
 if ! command -v docker >/dev/null; then
     echo "== Docker"
-    sudo apt-get update -q
-    sudo apt-get install -yq docker.io docker-compose-v2 docker-buildx
+    # A new server updates itself at first, and only one of the two can go at a time.
+    wait="-o DPkg::Lock::Timeout=600"
+    until sudo apt-get $wait update -q; do sleep 5; done
+    sudo apt-get $wait install -yq docker.io docker-compose-v2 docker-buildx
 fi
 sudo usermod -aG docker "$USER"
 echo "Done. Now type: exit    and sign in again, so that you may use Docker."

@@ -29,6 +29,10 @@ Commands marked **PC** go into PowerShell on your computer, in the project folde
 - **The new address in the sign-in services**, next to the old ones:
   - Google Cloud → your OAuth client → redirect URI
     `https://autobot.duckdns.org/api/connections/gmail/callback`
+  - **The ERP**, without which nobody can sign in: it lets an app register itself only for localhost. Ask an
+    ERP administrator to add an **OAuth Client** with the redirect URI
+    `https://autobot.duckdns.org/api/connections/erp/callback`, grant type *Authorization Code* and scope `all`.
+    Put its ID and secret into `.env` as `ERP_CLIENT_ID` and `ERP_CLIENT_SECRET`.
   - Microsoft Entra, if you use Outlook: `https://autobot.duckdns.org/api/connections/outlook/callback`
 
 ## 2. Prepare the server
@@ -95,6 +99,17 @@ Everyone connects Teams, Gmail and the ERP on the page as before. What was conne
 | The browser warns about the certificate | `docker compose logs caddy`. Usually the name does not lead to this server yet: wait a few minutes, then `docker compose restart caddy` |
 | `app` is not `healthy` or starts again and again | `docker compose logs app --tail 50`. The last lines say which setting is missing |
 | "redirect_uri_mismatch" when connecting Gmail | The redirect address from part 1 is missing or has a typing mistake |
+
+### If the server is too small to build the app
+
+With 1 GB of memory, build it on your PC instead (Docker Desktop has to run). **PC:**
+
+```
+powershell -ExecutionPolicy Bypass -File docker\send-to-server.ps1 -Server PUBLIC-IP -Key C:\path\to\your.key
+```
+
+Do this in place of `docker compose build`, and later in place of `sh docker/update.sh`: it updates a running app as well.
+Merge your changes on GitHub first, since the server takes its scripts from there.
 
 ## 5. Everyday
 

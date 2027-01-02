@@ -101,7 +101,8 @@ class ErpSignIn:
         if not url:
             raise DomainError("The ERP address is missing. Set ERP_MCP_URL in .env.")
         tokens = HeldTokens(self._app)
-        oauth = ErpOAuth(tokens, self._settings.erp_redirect_uri)
+        settings = self._settings
+        oauth = ErpOAuth(tokens, settings.erp_redirect_uri, client=settings.erp_client)
         address = oauth.start(url)
         state = parse_qs(urlsplit(address).query)["state"][0]
         now = time.monotonic()

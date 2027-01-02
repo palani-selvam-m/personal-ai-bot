@@ -113,10 +113,8 @@ async def status(request: Request, user: CurrentUser) -> dict:
         items.append(_item("teams", "not_configured"))
     else:
         try:
-            tools = _describe(await user.mcp.all_tools("teams"))
-            signed_in = (await user.teams.status()).get("signedIn")
-            state = "connected" if signed_in else "disconnected"
-            items.append(_item("teams", state, tools=tools))
+            state = "connected" if await user.teams.connected() else "disconnected"
+            items.append(_item("teams", state))
         except Exception as error:
             items.append(_item("teams", "error", explain(error) if editable else ""))
 

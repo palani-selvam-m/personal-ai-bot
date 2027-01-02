@@ -78,6 +78,9 @@ class Settings(BaseSettings):
     google_pubsub_key_file: Path | None = None
 
     erp_redirect_uri: str = "http://localhost:8000/api/connections/erp/callback"
+    # Made by an ERP administrator, for an address where the ERP lets no app register itself.
+    erp_client_id: str = ""
+    erp_client_secret: str = ""
     erp_mcp_url: str = ""
     erp_mcp_token: str = ""
     erp_mcp_command: str = ""
@@ -129,6 +132,10 @@ class Settings(BaseSettings):
                 "erp_redirect_uri": f"{connections}/erp/callback",
             }
         )
+
+    @property
+    def erp_client(self) -> tuple[str, str]:
+        return self.erp_client_id, self.erp_client_secret
 
     def teams_script(self) -> str:
         if self.teams_mcp_path:

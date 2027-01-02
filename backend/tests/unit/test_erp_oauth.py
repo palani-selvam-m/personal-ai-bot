@@ -65,6 +65,19 @@ def test_sign_in_uses_pkce_and_stores_tokens_encrypted(tmp_path):
     assert erp.registrations == 1
 
 
+def test_a_client_made_by_an_administrator_is_used_instead_of_registering(tmp_path):
+    erp, store = FakeErp(expires_in=30), TokenStore(tmp_path)
+    store.save("erp_client", {"url": URL, "redirect_uri": REDIRECT, "client_id": "old"})
+    oauth = ErpOAuth(store, REDIRECT, httpx.MockTransport(erp), client=("given", "secret"))
+    query = parse_qs(urlsplit(oauth.start(URL)).query)
+    oauth.finish(query["state"][0], "the-code")
+    assert query["client_id"] == ["given"]
+    assert oauth.access_token(URL) == "access-2"  # renewed with the same one
+    sent = [(r["client_id"], r["client_secret"]) for r in erp.token_requests]
+    assert sent == [("given", "secret")] * 2
+    assert erp.registrations == 0
+
+
 def test_expiring_token_is_refreshed(tmp_path):
     erp = FakeErp(expires_in=30)
     oauth, _ = sign_in(tmp_path, erp)

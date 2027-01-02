@@ -17,8 +17,13 @@ LOCAL = {"localhost", "127.0.0.1"}
 
 class ErpOAuth:
     def __init__(
-        self, store: TokenStore, redirect_uri: str, transport: httpx.BaseTransport | None = None
+        self,
+        store: TokenStore,
+        redirect_uri: str,
+        transport: httpx.BaseTransport | None = None,
+        client: tuple[str, str] = ("", ""),  # ID and secret, if an ERP administrator made one
     ) -> None:
+        self._given = client
         self._store = store
         self._redirect_uri = redirect_uri
         self._transport = transport
@@ -137,6 +142,15 @@ class ErpOAuth:
             raise DomainError(f"The ERP points sign-in to an unexpected address: {endpoint}")
 
     def _client(self, url: str, server: dict) -> dict:
+        if self._given[0]:
+            client = {
+                "url": url,
+                "redirect_uri": self._redirect_uri,
+                "client_id": self._given[0],
+                "client_secret": self._given[1],
+            }
+            self._store.save("erp_client", client)
+            return client
         saved = self._store.load("erp_client")
         if saved and saved["url"] == url and saved["redirect_uri"] == self._redirect_uri:
             return saved

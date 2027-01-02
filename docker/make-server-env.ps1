@@ -47,6 +47,14 @@ $bytes = New-Object byte[] 24
 Set-Setting "POSTGRES_PASSWORD" (($bytes | ForEach-Object { $_.ToString("x2") }) -join "")
 Set-Setting "BACKUP_UPLOAD_URL" (Get-Setting "BACKUP_UPLOAD_URL")
 
+# Docker takes $ for the name of another setting, unless the value is in single quotes.
+for ($i = 0; $i -lt $lines.Count; $i++) {
+    if ($lines[$i] -match "^\s*([A-Za-z_]+)\s*=\s*(.*[$].*)$") {
+        $value = $Matches[2].Trim().Trim('"', "'")
+        if ($value.Contains("'")) { throw "$($Matches[1]) has both a dollar sign and a quote in it. Choose another password." }
+        $lines[$i] = "$($Matches[1])='$value'"
+    }
+}
 [IO.File]::WriteAllText("$Folder\.env.server", (($lines -join "`n") + "`n"), (New-Object Text.UTF8Encoding $false))
 "Made $Folder\.env.server"
 $notes | ForEach-Object { "- $_" }

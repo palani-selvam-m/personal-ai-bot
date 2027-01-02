@@ -61,11 +61,11 @@ export default function Entries({ path, version, events = false }) {
   return (
     <section className="card entries">
       {error && <p className="notice error" role="alert">{error}</p>}
-      {!data && !error && <Loader label="Reading the entries" />}
-      {data?.items.length === 0 && <p className="muted">Nothing in this time.</p>}
+      {!data && !error && <Loader label="Loading" />}
+      {data?.items.length === 0 && <p className="muted">No activity in this period</p>}
       {other && <ul className="linked">{row(other)}</ul>}
       {data && <ul>{data.items.map(row)}</ul>}
-      {data?.more && <Button onClick={next}>Show earlier ones</Button>}
+      {data?.more && <Button onClick={next}>Load more</Button>}
     </section>
   );
 }

@@ -17,3 +17,7 @@ export default function Goal({ text, wanted }) {
     );
   });
 }
+
+// Whose agents answered a part of it, each once.
+export const answeredBy = (wanted) =>
+  [...new Set([...(wanted || "").matchAll(MARK)].map((mark) => mark[1]))].join(" and ");

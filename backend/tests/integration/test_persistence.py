@@ -344,6 +344,26 @@ def test_an_action_can_be_claimed_only_once_and_only_by_its_owner():
         assert kept == [("done", "Now Completed."), ("dismissed", "")]
         assert [a.id for a in await actions.recent()] == ids[::-1]
 
+        looked, redone = await actions.add([suggestion("T-3"), suggestion("T-4")])
+        ids = [looked.id, redone.id]
+        await actions.claim(ids)
+        await actions.settle(ids, "Too early")
+        for action_id in ids:
+            await actions.finish(action_id, Outcome("unknown", "Unclear."))
+        (failed,) = await actions.add([suggestion("T-5")])
+        await actions.claim([failed.id])
+        await actions.finish(failed.id, Outcome("failed", "Refused."))
+        await actions.settle([failed.id], "It was done.")
+        assert (await actions.get([failed.id]))[0].status == "failed"
+        await actions.reopen([failed.id])
+        assert (await actions.get([failed.id]))[0].status == "waiting"
+        await theirs.settle(ids, "Not mine")
+        await theirs.reopen(ids)
+        await actions.settle([looked.id], "It was done.")
+        await actions.reopen(ids)
+        kept = [(a.status, a.result, a.decided_at is None) for a in await actions.get(ids)]
+        assert kept == [("done", "It was done.", False), ("waiting", "", True)]
+
     with_database(test)
 
 
@@ -712,6 +732,17 @@ def test_a_change_waits_for_its_owner_and_is_claimed_once():
         await store.finish(kept.id, Outcome("done", "Sent."))
         (done,) = await store.get([kept.id])
         assert (done.text, done.status, done.result) == ("Hello", "done", "Sent.")
+
+        looked, redone = await store.add([draft, draft])
+        ids = [looked.id, redone.id]
+        await store.claim(ids)
+        for change_id in ids:
+            await store.finish(change_id, Outcome("unknown", "Unclear."))
+        await other.reopen(ids)
+        await store.settle([looked.id], "It was done.")
+        await store.reopen(ids)
+        after = [(c.status, c.result, c.text) for c in await store.get(ids)]
+        assert after == [("done", "It was done.", "Hi"), ("waiting", "", "Hi")]
 
         async with database.system_connection() as db:
             await db.execute("update changes set created_at = now() - interval '25 hours'")

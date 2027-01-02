@@ -1,0 +1,78 @@
+/* One thing that waits for the user, goes on or is over. In the chat it has a frame of its own. */
+.task { display: flex; flex-direction: column; gap: 1.1rem; min-width: 0; padding: 1.2rem; border: 1px solid var(--border-strong);
+  border-radius: 18px; background: var(--bg-card); font-size: 1rem; line-height: 1.5; overflow-wrap: anywhere; }
+.task > header { display: flex; align-items: flex-start; gap: 0.9rem; }
+.task > header > div { flex: 1; min-width: 0; }
+.task h3 { font-size: 1.2rem; line-height: 1.35; }
+.task > header p { color: var(--text-secondary); }
+.task > .notice { font-size: 1rem; white-space: pre-line; }
+.task > .loader { padding: 0.8rem 1rem; border-radius: 12px; background: var(--bg-elevated); }
+.face { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; overflow: hidden; }
+.face .initials { width: 100%; height: 100%; border-radius: 50%; }
+.face.drawn { background: var(--brand-50); color: var(--brand-text); }
+.face.drawn .line-icon { width: 20px; height: 20px; }
+.tag { flex: none; max-width: 100%; padding: 0.1rem 0.5rem; border-radius: 6px; background: var(--bg-subtle); color: var(--text-secondary);
+  font-size: 0.85rem; font-weight: 600; }
+.tag.ok { background: var(--ok-bg); color: var(--ok-text); }
+.tag.warn { background: var(--warn-bg); color: var(--warn-text); }
+.tag.bad { background: var(--bad-bg); color: var(--bad-text); }
+
+.task-quote { margin: 0; font-size: 1.13rem; white-space: pre-line; }
+.task-hint { color: var(--text-secondary); font-size: 0.93rem; }
+.task-say { padding: 0.85rem 1rem; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--bg-elevated); }
+.task-say > strong, .task-list > strong { display: block; margin-bottom: 0.3rem; font-size: 0.93rem; font-weight: 600; color: var(--text-secondary); }
+.task-say > div { white-space: pre-line; }
+.task-say .message { white-space: normal; }
+.task-facts { margin: 0; display: flex; flex-direction: column; gap: 0.4rem; }
+.task-facts > div { display: flex; gap: 0.9rem; }
+.task-facts dt { flex: none; width: 9.5rem; color: var(--text-secondary); }
+.task-facts dd { flex: 1; min-width: 0; margin: 0; white-space: pre-line; }
+.task .labelled { gap: 0.4rem; font-size: 0.93rem; color: var(--text-secondary); }
+.task textarea { padding: 0.75rem 0.9rem; font-size: 1.05rem; }
+
+.task-list ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-subtle); border-radius: 12px;
+  max-height: 30rem; overflow-y: auto; }
+.task-list li + li { border-top: 1px solid var(--border-subtle); }
+.task-line { display: flex; align-items: flex-start; gap: 0.8rem; min-height: 44px; padding: 0.65rem 0.9rem; }
+label.task-line { cursor: pointer; }
+label.task-line:hover { background: var(--bg-elevated); }
+.task-line input { width: 20px; height: 20px; margin-top: 0.12rem; }
+.task-line > span { flex: 1; min-width: 0; }
+.task-line b { font-weight: 600; }
+.task-line b + span, .task-line .warn { display: block; color: var(--text-secondary); font-size: 0.93rem; white-space: pre-line; }
+.task-line .warn { color: var(--warn-text); font-weight: 600; }
+.task-list li > textarea { display: block; width: calc(100% - 1.8rem); margin: 0 0.9rem 0.8rem; }
+
+.task > footer { display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem; }
+.task > footer > span:not(.spinner) { flex: 1 1 14rem; color: var(--text-secondary); font-size: 0.93rem; }
+.task > footer button { min-height: 44px; padding: 0 1.25rem; font-size: 1.03rem; }
+.task > footer button.danger:not(.primary) { color: var(--bad-text); }
+
+.task-more { border-top: 1px solid var(--border-subtle); }
+.task-more > summary { display: flex; align-items: center; gap: 0.35rem; width: fit-content; min-height: 44px; list-style: none;
+  color: var(--brand-text); font-weight: 600; }
+.task-more > summary::-webkit-details-marker { display: none; }
+.task-more > summary svg { width: 17px; height: 17px; transition: transform 0.15s; }
+.task-more[open] > summary svg { transform: rotate(180deg); }
+.task-more > div { display: flex; flex-direction: column; gap: 1.2rem; padding: 0.4rem 0 0.3rem; }
+.task-more button, .task-more .button { min-height: 42px; font-size: 0.98rem; }
+.task-more button.link { min-height: 0; }
+.task-choice { min-width: 0; margin: 0; padding: 0; border: 0; }
+.task-choice legend { padding: 0 0 0.5rem; font-weight: 600; }
+.task-choice > div { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.task-choice label { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 42px; padding: 0 0.95rem; border: 1px solid var(--border-strong);
+  border-radius: 12px; cursor: pointer; }
+.task-choice label.chosen { border-color: var(--brand-600); background: var(--brand-50); }
+.task-choice label:has(:disabled) { opacity: 0.5; cursor: default; }
+.task-choice > input { display: block; max-width: 20rem; margin-top: 0.6rem; }
+.task-choice > small { display: block; margin-top: 0.45rem; }
+.task-extra { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; }
+.task-extra > span { flex: 1 1 12rem; color: var(--text-secondary); font-size: 0.93rem; }
+
+@media (max-width: 560px) {
+  .task { padding: 1rem; }
+  .task > footer button { flex: 1 1 auto; }
+  .task > footer > span:not(.spinner) { flex-basis: 100%; }
+  .task-facts > div { flex-direction: column; gap: 0; }
+  .task-facts dt { width: auto; font-size: 0.9rem; }
+}

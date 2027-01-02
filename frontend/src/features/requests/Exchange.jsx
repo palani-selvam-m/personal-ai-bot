@@ -2,20 +2,21 @@ import { useEffect, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { apiGet } from "../../shared/api/client.js";
-import Initials from "../../shared/components/Initials.jsx";
 import Loader from "../../shared/components/Loader.jsx";
-import Modal from "../../shared/components/Modal.jsx";
-import { RobotFace } from "../../shared/components/Robot.jsx";
+import PageLink from "../../shared/components/PageLink.jsx";
+import TaskCard, { Extra, Facts, Quote, Say } from "../../shared/components/TaskCard.jsx";
+import { upper, when } from "../../shared/utils/when.js";
 import { MARKDOWN } from "../chat/Message.jsx";
-import { DECISIONS, NAMES } from "./names.js";
+import { decisionOf, NAMES, outcomeOf } from "./names.js";
 import Timeline from "./Timeline.jsx";
 
-// What a colleague's assistant asked about the user, what was decided, and exactly what was said.
-export default function Exchange({ line, onClose }) {
+// What a colleague asked about the user, what was decided, and exactly what was said.
+export default function Exchange({ line, go }) {
   const [texts, setTexts] = useState(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
+    if (!line.id) return undefined; // from before the texts were kept
     let shown = true;
     apiGet(`/requests/log/${line.id}`)
       .then((found) => shown && setTexts(found))
@@ -23,48 +24,39 @@ export default function Exchange({ line, onClose }) {
     return () => { shown = false; };
   }, [line.id]);
 
-  const from = [line.requester, line.role].filter(Boolean).join(" • ");
   const sources = line.requests.filter((r) => r !== "question").map((r) => NAMES[r] || r);
   const steps = texts?.steps ?? []; // older ones have none
+  const from = [upper(when(line.at)), line.role, line.through && `Through ${line.through}`].filter(Boolean).join(". ");
   return (
-    <Modal title="Conversation between assistants" wide={steps.length > 0} onClose={onClose}>
-      <p className="muted">{new Date(line.at).toLocaleString()}</p>
-      {error && <p className="notice error" role="alert">{error}</p>}
-      {!texts && !error && <Loader label="Opening the conversation" />}
+    <TaskCard name={line.requester} {...outcomeOf(line)} from={from} error={error}
+      note={line.id ? "Only you can read this here. It is deleted after 30 days." : "What was said was not kept."}
+      more={line.outcome === "allowed" && (
+        <Extra info="Opens Connections.">
+          <PageLink to="connections" go={go} className="button">Manage sharing settings</PageLink>
+        </Extra>
+      )}>
+      {line.id && !texts && !error && <Loader label="Loading" />}
       {texts && (
         <>
-          {!steps.length && <section className="told">
-            <Initials name={line.requester} look="soft" />
-            <div>
-              <small className="muted">{from}, through {line.through || "their assistant"}</small>
-              {texts.question && <blockquote>{texts.question}</blockquote>}
-            </div>
-          </section>}
+          {!steps.length && texts.question && <Quote>{texts.question}</Quote>}
           <Timeline steps={steps} question={texts.question} notes={{
             asked: line.through && `${line.requester} asked it first.`,
             mine: line.outcome === "allowed" && "You always share this, so you were not asked.",
           }} />
-          {!steps.length && <section className="decision">
-            <strong>{DECISIONS[line.outcome] ?? line.outcome}</strong>
-            {sources.length > 0 && <span className="muted">Could look in: {sources.join(", ")}</span>}
-            {texts.note && <span className="muted">{texts.note}</span>}
-          </section>}
           {!steps.length && texts.answer && (
-            <section className="told">
-              <span className="speaker" aria-hidden="true"><RobotFace /></span>
-              <div>
-                <small className="muted">
-                  {line.outcome === "answered" ? "You replied" : "Your assistant replied"}
-                </small>
-                <div className="message assistant">
-                  <Markdown remarkPlugins={[remarkGfm]} components={MARKDOWN}>{texts.answer}</Markdown>
-                </div>
+            <Say label={line.outcome === "answered" ? "You answered" : "Autobot answered"}>
+              <div className="message assistant">
+                <Markdown remarkPlugins={[remarkGfm]} components={MARKDOWN}>{texts.answer}</Markdown>
               </div>
-            </section>
+            </Say>
           )}
-          <small className="muted">Only you can read this here. It is deleted after 30 days.</small>
         </>
       )}
-    </Modal>
+      <Facts rows={[
+        ["What happened", !steps.length && decisionOf(line)],
+        ["Could search", !steps.length && sources.join(", ")],
+        ["Why", !steps.length && texts?.note],
+      ]} />
+    </TaskCard>
   );
 }

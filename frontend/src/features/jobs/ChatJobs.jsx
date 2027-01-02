@@ -29,7 +29,7 @@ export default function ChatJobs({ items = [], ids, jobs }) {
 
   return (
     <>
-      {!loaded && !error && <Loader label="Reading the follow-ups" />}
+      {!loaded && !error && <Loader label="Loading" />}
       {own.map((job) => (
         <JobCard key={job.id} job={job} onChange={refresh} />
       ))}

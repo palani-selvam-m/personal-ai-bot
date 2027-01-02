@@ -1,6 +1,6 @@
 // From the steps of a question to a tree of people: who asked whom, and what each of them said.
 
-const MISSED = { declined: "Declined to answer", expired: "No answer in time", withdrawn: "The question was taken back",
+const MISSED = { declined: "Declined to answer", expired: "No answer in time", withdrawn: "The question was withdrawn",
   held: "Nothing was shared yet. They can still put the question to you.", failed: "No answer" };
 
 // The server ends an answer with where it is from or who sent it. The page shows who already.
@@ -65,5 +65,5 @@ export function waitingFor(one) {
   if (one.below.length)
     return one.forwarded ? "No report was kept. Open it to read the replies." : "Waiting for the others";
   if (one.put) return one.mine ? "Waiting for your answer" : `Waiting for ${one.name} to answer`;
-  return one.mine ? "Your assistant is looking" : "Assistant is looking";
+  return one.mine ? "Autobot is searching" : "Assistant is searching";
 }

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import ActionCenter from "../features/actionCenter/ActionCenter.jsx";
 import Activity from "../features/activity/Activity.jsx";
 import { useBots } from "../features/activity/useBots.js";
 import { clock } from "../features/activity/words.js";
@@ -8,13 +7,14 @@ import { useArrivals } from "../features/arrivals/useArrivals.js";
 import { useActions } from "../features/actions/useActions.js";
 import Chat from "../features/chat/Chat.jsx";
 import { hasRun, isActive, onRunEnd, useRunList } from "../features/chat/runs.js";
+import Communication from "../features/communication/Communication.jsx";
+import { foldersOf } from "../features/communication/folders.js";
 import Connections from "../features/connections/Connections.jsx";
 import { sourcesOf, useConnections } from "../features/connections/useConnections.js";
 import GetRobot, { canGetRobot } from "../features/desktop/GetRobot.jsx";
 import SmallBar from "../features/desktop/SmallBar.jsx";
 import WindowButtons from "../features/desktop/WindowButtons.jsx";
 import { useJobs } from "../features/jobs/useJobs.js";
-import Progress from "../features/progress/Progress.jsx";
 import Memory from "../features/memory/Memory.jsx";
 import { useMemories } from "../features/memory/useMemories.js";
 import { useRequests } from "../features/requests/useRequests.js";
@@ -110,9 +110,9 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
   const waitingActions = [...actions.items, ...changes.items].filter((a) => a.status === "waiting");
   const waitingJobs = jobs.items.filter((j) => j.status === "waiting");
   // What needs a click from the user. Follow-ups that are running do not.
-  const waiting = waitingActions.length + waitingJobs.length + (requests.data?.pending.length ?? 0);
+  const folders = foldersOf({ actions: actions.items, changes: changes.items, jobs: jobs.items, requests: requests.data });
+  const { waiting, results, checks } = folders.counts;
   const runningJobs = jobs.items.filter((j) => j.status === "running");
-  const results = jobs.items.filter((j) => j.unseen).length;
   const beingWritten = runs.filter(isActive);
   const working = new Set([...runningJobs, ...beingWritten].map((j) => j.conversation_id));
   // Chats with something to decide or to read.
@@ -158,7 +158,7 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
     <div className={`app${small ? " small" : ""}`}>
       {small ? (
         <SmallBar name={agent} waiting={waiting} {...bell} onNew={() => startChat()}
-          onWaiting={() => show("actions")} />
+          onWaiting={() => show("communication")} />
       ) : (
         <BrandBar name={agent} company={me.company} {...look}>{view && <WindowButtons />}</BrandBar>
       )}
@@ -170,7 +170,7 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
             name={name}
             page={page}
             go={show}
-            counts={{ waiting, running: runningJobs.length, results, memories: memories.items.length, sources }}
+            counts={{ waiting, news: results + checks, memories: memories.items.length, sources }}
             history={{
               version: answers,
               current: chat.id,
@@ -196,9 +196,9 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
           )}
           {bots?.paused && (
             <p className="notice banner" role="status">
-              Assistants do not answer each other at the moment
-              {bots.until && !bots.by_hand && `, until about ${clock(bots.until)}`}. Questions to colleagues go to
-              the person instead. Your own chat works as usual.
+              Automatic replies between assistants are paused
+              {bots.until && !bots.by_hand && `, until about ${clock(bots.until)}`}. Questions go directly to your
+              colleagues. Your own chat works as usual.
             </p>
           )}
           {/* The chat stays mounted, so an answer goes on while another page is open. */}
@@ -221,12 +221,10 @@ export default function Shell({ me, look, error, onCloseError, onSignOut, onChar
               go={show}
             />
           </div>
-          {page === "actions" && (
-            <ActionCenter {...shared} actions={actions} changes={changes} version={decided} onAction={onAction}
+          {page.startsWith("communication") && (
+            <Communication folder={page.split("/")[1] ?? "waiting"} folders={folders} go={show}
+              actions={actions} changes={changes} version={decided} onAction={onAction}
               jobs={jobs} requests={requests} onOpenChat={openChat} />
-          )}
-          {page === "progress" && (
-            <Progress go={show} jobs={jobs} requests={requests} onOpenChat={openChat} />
           )}
           {page === "memory" && <Memory memories={memories} onChange={onMemory} />}
           {page === "connections" && <Connections {...shared} requests={requests} arrivals={arrivals} />}

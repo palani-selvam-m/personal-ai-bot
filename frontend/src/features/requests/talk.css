@@ -1,0 +1,11 @@
+/* What the user and their bot say about a question. */
+.task-talk { display: flex; flex-direction: column; gap: 0.7rem; }
+.task-talk strong, .task-talk small { display: block; }
+.task-talk strong { font-weight: 600; }
+.task-talk small { color: var(--text-secondary); font-size: 0.93rem; }
+.task-talk .said { max-width: 85%; padding: 0.6rem 0.85rem; border-radius: 12px; white-space: pre-wrap; }
+.task-talk .said.assistant { align-self: flex-start; background: var(--bg-subtle); }
+.task-talk .said.owner { align-self: flex-end; background: var(--brand-50); }
+.task-talk form { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.task-talk form input { flex: 1 1 12rem; width: auto; min-width: 0; padding: 0.75rem 0.9rem; }
+.task-talk form button { flex: none; }

@@ -148,7 +148,7 @@ class OwnData:
             ),
             OwnTool(
                 "autobot_waiting_for_me",
-                "What needs the user's click in the Action Center: approvals, follow-ups that "
+                "What needs the user's click under Communication: approvals, follow-ups that "
                 "are not started yet, and colleagues' questions and messages to them.",
                 self.waiting_for_me,
                 {},

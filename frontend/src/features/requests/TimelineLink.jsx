@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { apiGet } from "../../shared/api/client.js";
 import { ErpLogo, GmailLogo, TeamsLogo } from "../../shared/components/Icons.jsx";
 import Modal from "../../shared/components/Modal.jsx";
+import { Links } from "../../shared/components/TaskCard.jsx";
 import { NAMES } from "./names.js";
 import Timeline from "./Timeline.jsx";
 
@@ -21,7 +22,8 @@ function origins(steps) {
 
 // Under an answer that came from others, like the sources under any other: who gave it, through
 // whom, and the whole way on demand. `job` where it is at hand, otherwise only its `id`.
-export default function TimelineLink({ job: given, id }) {
+// `chat`: the link to the chat it came from, which stands next to it, or alone if there is no way to show.
+export default function TimelineLink({ job: given, id, chat }) {
   const [read, setRead] = useState(null);
   const [open, setOpen] = useState(false);
 
@@ -34,7 +36,7 @@ export default function TimelineLink({ job: given, id }) {
   }, [id]);
 
   const job = given ?? read;
-  if (!job?.steps?.length) return null;
+  if (!job?.steps?.length) return <Links>{chat}</Links>;
   const from = origins(job.steps);
   const names = from.map(([name]) => name);
   const through = [...new Set(job.steps.filter((s) => s.kind === "passed" && !s.mine).map((s) => s.name))]
@@ -51,7 +53,10 @@ export default function TimelineLink({ job: given, id }) {
         self && <span key={name} className="chip">{name}: own reply</span>,
       ])}
       {through.length > 0 && <span>through {through.join(", ")}</span>}
-      <button type="button" className="link brand" onClick={() => setOpen(true)}>How did this come about? →</button>
+      <span className="answered-links">
+        <button type="button" className="link brand" onClick={() => setOpen(true)}>How was this answered? →</button>
+        {chat}
+      </span>
     </div>
       {open && (
         <Modal title="How this was answered" wide onClose={() => setOpen(false)}>

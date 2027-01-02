@@ -127,6 +127,12 @@ async def change_end(job_id: UUID, body: ChosenEnd, user: CurrentUser) -> dict:
     return as_dict(await user.manage_jobs.change(str(job_id), GiveUp(**dict(body))))
 
 
+@router.post("/{job_id}/again")
+async def again(job_id: UUID, user: CurrentUser) -> dict:
+    """Prepares the same for those who did not answer. It then waits for one more click."""
+    return as_dict(await user.manage_jobs.again(str(job_id)))
+
+
 @router.post("/{job_id}/dismiss")
 async def dismiss(job_id: UUID, user: CurrentUser) -> dict:
     return as_dict(await user.manage_jobs.dismiss(str(job_id)))

@@ -19,7 +19,7 @@ function Table({ title, about, rows, columns, bar }) {
         <h2>{title}</h2>
         {about && <p className="muted">{about}</p>}
       </div>
-      {rows.length === 0 && <p className="muted">Nothing in this time.</p>}
+      {rows.length === 0 && <p className="muted">No activity in this period</p>}
       {rows.length > 0 && (
         <div className="sideways">
           <table className="figures">

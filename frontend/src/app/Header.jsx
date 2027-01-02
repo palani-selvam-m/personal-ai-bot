@@ -21,9 +21,9 @@ export default function Header({ page, go, open, onToggle, rules, waiting, arriv
         <MemoryIcon /> {rules} Active {rules === 1 ? "Rule" : "Rules"}
       </PageLink>
       {/* The sidebar leads there too, so this only says that something waits. */}
-      {waiting > 0 && page !== "actions" && (
-        <PageLink to="actions" go={go} className="pill waiting">
-          Action Center <span className="count">{waiting}</span>
+      {waiting > 0 && !page.startsWith("communication") && (
+        <PageLink to="communication" go={go} className="pill waiting">
+          Needs your action <span className="count">{waiting}</span>
         </PageLink>
       )}
       <Bell arrivals={arrivals} go={go} onDraft={onDraft} />

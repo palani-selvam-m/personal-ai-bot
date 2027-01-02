@@ -70,7 +70,7 @@ def test_it_is_not_hosted_unsafely(make, values, why):
 def test_without_sign_in_there_is_only_the_page(make):
     nobody = make()
     assert nobody.get("/api/auth/me").json()["step"] == "sign_in"
-    for path in ("/", "/actions", "/team"):
+    for path in ("/", "/communication/done", "/team"):
         page = nobody.get(path)
         assert "the page" in page.text
         assert "frame-ancestors 'none'" in page.headers["content-security-policy"]

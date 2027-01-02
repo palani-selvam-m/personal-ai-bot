@@ -200,7 +200,7 @@ export default function Timeline({ steps, question = "", notes = {}, start = fal
       )}
       {!overview && one.below.length > 0 && (
         <button type="button" className="way-more" aria-expanded={shown} onClick={() => setOpen(!shown)}>
-          <strong>{reply ? "How did this reply come about?" : "Who was asked"}</strong>
+          <strong>{reply ? "How was this answered?" : "Who was asked"}</strong>
           <Counted one={one} />
           <ChevronIcon />
         </button>

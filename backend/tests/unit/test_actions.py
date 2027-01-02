@@ -120,6 +120,15 @@ class FakeStore:
             if a.status == "waiting"
         }
 
+    def _after(self, ids, *was, **values):
+        self.kept |= {i: replace(self.kept[i], **values) for i in ids if self.kept[i].status in was}
+
+    async def settle(self, ids, result):
+        self._after(ids, "unknown", status="done", result=result)
+
+    async def reopen(self, ids):
+        self._after(ids, "unknown", "failed", status="waiting", result="")
+
 
 def task(name, **changes):
     values = {
@@ -300,6 +309,8 @@ def test_nobody_else_can_be_offered_or_confirm_anything(tmp_path, headers):
     ids = {"ids": [action["id"]]}
     assert api.post("/api/actions/confirm", json=ids, headers=headers).status_code == 403
     assert api.post("/api/actions/dismiss", json=ids, headers=headers).status_code == 403
+    for path in ("settle", "reopen"):
+        assert api.post(f"/api/actions/{path}", json=ids, headers=headers).status_code == 403
     assert api.get("/api/actions", headers=headers).status_code == 403
     api.post("/api/ask", json=BODY, headers=headers)
     assert api.agent.can_act is False

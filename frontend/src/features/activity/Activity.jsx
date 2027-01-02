@@ -83,7 +83,7 @@ export default function Activity({ bots }) {
           )}
         </div>
         {error && <p className="notice error" role="alert">{error}</p>}
-        {tab === "overview" && !overview && !error && <Loader label="Adding it up" cards={3} />}
+        {tab === "overview" && !overview && !error && <Loader label="Loading" cards={3} />}
         {tab === "overview" && overview && (
           <Overview data={overview} onPerson={(p) => { setPerson(p.user_id); setTab("requests"); }} />
         )}

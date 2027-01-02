@@ -2,8 +2,9 @@ import { useState } from "react";
 import { apiDelete, apiPost, apiPut } from "../../shared/api/client.js";
 import Button from "../../shared/components/Button.jsx";
 import MemoryForm from "./MemoryForm.jsx";
+import "./learned.css";
 
-const LABELS = { saved: "Remembered", replaced: "Updated", forgotten: "Forgotten" };
+const LABELS = { saved: "Remembered", replaced: "Updated", forgotten: "Deleted" };
 
 function undo({ action, memory, previous }) {
   if (action === "saved") return apiDelete(`/memories/${memory.id}`);

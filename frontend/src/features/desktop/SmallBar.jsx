@@ -15,7 +15,7 @@ export default function SmallBar({ name, waiting = 0, arrivals, go, onDraft, onN
       <strong>{name}</strong>
       <span className="spacer" />
       {waiting > 0 && (
-        <button className="pill waiting" onClick={onWaiting} title="Open the Action Center">
+        <button className="pill waiting" onClick={onWaiting} title="Open Communication">
           <span className="count">{waiting}</span> waiting
         </button>
       )}

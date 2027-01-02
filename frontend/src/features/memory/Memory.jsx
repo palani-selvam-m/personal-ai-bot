@@ -48,7 +48,7 @@ function Card({ memory, onSwitch, onEdit, onForget }) {
       <footer>
         <small className="muted">{added(memory)}</small>
         <button className="link" onClick={onEdit}>Edit</button>
-        <Button className="link" onClick={onForget}>Forget</Button>
+        <Button className="link" onClick={onForget}>Delete</Button>
       </footer>
     </article>
   );
@@ -82,7 +82,7 @@ export default function Memory({ memories, onChange }) {
 
   async function forget(memory) {
     const text = memory.title || memory.text;
-    if (await confirm({ title: `Forget this ${memory.kind}?`, text, action: "Forget", danger: true }))
+    if (await confirm({ title: `Delete this ${memory.kind}?`, text, action: "Delete", danger: true }))
       await change(() => apiDelete(`/memories/${memory.id}`));
   }
 
@@ -92,7 +92,7 @@ export default function Memory({ memories, onChange }) {
         <div className="page-title">
           <div>
             <h1>Memory, Rules &amp; Playbooks</h1>
-            <p>Teach your assistant your team's conventions. Rules apply automatically across every conversation.</p>
+            <p>Teach Autobot your team's conventions. Rules apply automatically across every conversation.</p>
           </div>
           {configured && (
             <button className="primary large"
@@ -104,23 +104,23 @@ export default function Memory({ memories, onChange }) {
         {[failed, error].filter(Boolean).map((text) => (
           <p key={text} className="notice error" role="alert">{text}</p>
         ))}
-        {!loaded && !error && <Loader label="Opening your memory" cards={3} />}
+        {!loaded && !error && <Loader label="Loading" cards={3} />}
         {loaded && !configured && (
-          <p className="notice">Off. Set DATABASE_URL in .env to let the assistant remember.</p>
+          <p className="notice">Off. Set DATABASE_URL in .env to let Autobot remember.</p>
         )}
         {configured && (
           <>
             <Tabs label="Show" value={show} onChange={setShow} items={[
               ["all", `All (${items.length})`],
-              ["rule", `Rules, always apply (${count("rule")})`],
-              ["fact", `Facts, when they fit (${count("fact")})`],
+              ["rule", `Rules (${count("rule")})`],
+              ["fact", `Facts (${count("fact")})`],
               ["playbook", `Playbooks (${count("playbook")})`],
             ]} />
             {found.length === 0 && (
               <div className="card nothing">
                 <strong>Nothing here yet.</strong>
                 <p className="muted">
-                  Tell the assistant in the chat, for example “Pending Review doesn’t count as
+                  Tell Autobot in the chat, for example “Pending Review doesn’t count as
                   overdue”, or add it here.
                 </p>
               </div>

@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
+import Announce from "./Announce.jsx";
 import ErpCard from "./ErpCard.jsx";
 import GmailCard from "./GmailCard.jsx";
 import MailCard from "./MailCard.jsx";
-import Rules, { Announce } from "./Rules.jsx";
+import Rules from "./Rules.jsx";
 import TeamsCard from "./TeamsCard.jsx";
 import { apiGet } from "../../shared/api/client.js";
 import {
@@ -22,20 +23,20 @@ import "./connections.css";
 const SOURCES = {
   teams: { name: "Microsoft Teams", about: "Your chats and groups", Logo: TeamsLogo, Card: TeamsCard },
   erp: { name: "ERP", about: "Your projects and tasks", Logo: ErpLogo, Card: ErpCard },
-  gmail: { name: "Gmail", about: "Your mail", Logo: GmailLogo, Card: GmailCard },
-  outlook: { name: "Outlook", about: "Your office mail", Logo: OutlookLogo, Card: MailCard },
+  gmail: { name: "Gmail", about: "Your email", Logo: GmailLogo, Card: GmailCard },
+  outlook: { name: "Outlook", about: "Your office email", Logo: OutlookLogo, Card: MailCard },
 };
 
 const BADGES = {
   connected: { label: "Connected", Icon: CheckIcon },
   disconnected: { label: "Not connected", Icon: PlugIcon },
-  not_configured: { label: "Set up needed", Icon: GearIcon },
-  broken: { label: "Not working", Icon: AlertIcon },
+  not_configured: { label: "Setup required", Icon: GearIcon },
+  broken: { label: "Reconnect required", Icon: AlertIcon },
   error: { label: "Error", Icon: AlertIcon },
 };
 
 function subtitle({ status, name, detail }, label, about, me) {
-  if (status === "broken") return "The sign-in has stopped working, so your bot cannot read this. Connect it again.";
+  if (status === "broken") return "Your sign-in has expired. Reconnect to continue.";
   if (status === "error") return detail || "It could not be reached.";
   if (status === "not_configured" && name !== "erp" && name !== "teams" && me.enabled)
     return `${label} sign-in is not set up yet. Ask the person running the app.`;
@@ -83,12 +84,12 @@ export default function Connections({ me, connections, requests, arrivals, compa
   const list = (
     <>
       {problem && <p className="notice error" role="alert">{problem}</p>}
-      {loading && <Loader label="Checking your apps" cards={3} />}
+      {loading && <Loader label="Loading" cards={3} />}
       {data && !data.editable && (
         <p className="notice">Change connections on the computer running the app.</p>
       )}
       {rules && !rules.configured && (
-        <p className="notice">Your bot can only look things up, because the database is not set up.</p>
+        <p className="notice">Autobot can only look things up, because the database is not set up.</p>
       )}
       {!loading && items.map((item) => {
         const { about, Logo, ...source } = SOURCES[item.name];
@@ -107,6 +108,10 @@ export default function Connections({ me, connections, requests, arrivals, compa
                 </h2>
                 <p>{subtitle(item, name, about, me)}</p>
               </div>
+              {arrivals?.data?.channels[item.name] && usable(item.name) && (
+                <Announce app={item.name} name={name} {...arrivals.data.channels[item.name]} save={save}
+                  refresh={arrivals.refresh} />
+              )}
               {data.editable && (
                 <Card
                   me={me}
@@ -133,10 +138,6 @@ export default function Connections({ me, connections, requests, arrivals, compa
                 refresh={requests?.refresh}
               />
             )}
-            {arrivals?.data?.channels[item.name] && usable(item.name) && (
-              <Announce app={item.name} {...arrivals.data.channels[item.name]} save={save}
-                refresh={arrivals.refresh} />
-            )}
           </section>
         );
       })}
@@ -150,7 +151,7 @@ export default function Connections({ me, connections, requests, arrivals, compa
         <div className="page-title">
           <div>
             <h1>Connections</h1>
-            <p>Connect your apps and decide what your bot may do with each one. Only you can change this.</p>
+            <p>Connect your apps and choose what Autobot can do with each. Only you can change these settings.</p>
           </div>
         </div>
         {list}
@@ -159,17 +160,17 @@ export default function Connections({ me, connections, requests, arrivals, compa
             {sharing && (
               <>
                 {rules.asking.length > 0
-                  ? `${people(rules.asking)} can ask your bot questions, but never have it send or change something for you.`
-                  : "Nobody is above you on the team chart, so nobody can ask your bot yet."}{" "}
-                Your private chats with your bot are never shared.{" "}
+                  ? `${people(rules.asking)} can ask your Autobot questions, but never have it send or change something for you.`
+                  : "Nobody is above you on the team chart, so nobody can ask your Autobot yet."}{" "}
+                Your private chats with Autobot are never shared.{" "}
               </>
             )}
-            When your bot follows a playbook, every change waits for your click.
+            When Autobot follows a playbook, every change needs your approval.
           </p>
         )}
         {me.enabled && (
           <p className="muted">
-            Sign-ins, connections and use of the assistant (times, tokens and cost) are recorded.
+            Sign-ins, connections and use of Autobot (times, tokens and cost) are recorded.
             Everyone who may open Monitoring &amp; Metrics can see them, but never what you ask or get back.
           </p>
         )}

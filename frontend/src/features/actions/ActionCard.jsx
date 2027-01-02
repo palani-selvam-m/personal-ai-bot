@@ -1,107 +1,66 @@
 import Button from "../../shared/components/Button.jsx";
+import { TaskIcon } from "../../shared/components/Icons.jsx";
 import Loader from "../../shared/components/Loader.jsx";
+import TaskCard, { Facts, Lines, Links } from "../../shared/components/TaskCard.jsx";
 import { useDecisions } from "./useDecisions.js";
-import "./approval.css";
+import { askTitle, buttonOf, changeOf, overall, overTitle, TAGS } from "./words.js";
 
-export const RESULTS = {
-  running: "Working on it",
-  done: "Done",
-  failed: "Not done",
-  unknown: "Please check",
-  dismissed: "Dismissed",
-  expired: "Expired",
-};
-
-export function ActionLine({ action, children }) {
-  return (
-    <>
-      <span className="line">
-        <code>{action.record}</code>
-        <strong>{action.title}</strong>
-        {action.status !== "waiting" && (
-          <span className={`badge ${action.status}`}>{RESULTS[action.status]}</span>
-        )}
-      </span>
-      <span className="line">
-        <span className="states">
-          {action.from_state} → <b className={action.decision}>{action.to_state}</b>
-        </span>
-        <span className="muted">
-          {action.doctype} • {action.person || "Unknown person"}
-        </span>
-      </span>
-      {children}
-    </>
-  );
-}
+const look = (a) => a.needs_attention && a.status === "waiting" && "Review this carefully.";
 
 // Changes the assistant suggests. Nothing happens to a record until the button is pressed.
 // `items` are the suggestions, or for a reopened chat only their `ids`.
-export default function ActionCard({ items, ids, version, onChange, extra }) {
-  const { all: actions, waiting, selected, isChosen, toggle, decide, busy, loaded, error } = useDecisions({
-    path: "/actions", items, ids, version, onChange,
+export default function ActionCard({ items, ids, version, onChange, onDecided, from, chat }) {
+  const { all, waiting, selected: ticked, isChosen, toggle, decide, busy, loaded, error } = useDecisions({
+    path: "/actions", items, ids, version, onChange, onDecided,
     startsOn: (a) => !a.needs_attention,
     advice: "Check the ERP before you try again.",
   });
+  const one = all.length === 1 && all[0]; // needs no tick: its buttons say what happens
+  const selected = one ? waiting : ticked;
+  const by = new Map(all.map((a) => [a.id, a]));
 
   return (
-    <section className="approval" aria-label="Suggested changes">
-      <header>
-        <strong className="caps">{waiting.length ? "ERP state change approval" : "Suggested changes"}</strong>
-        {waiting.length > 0 && (
-          <span className="badge attention">Cannot be undone automatically</span>
-        )}
-        {extra && <><span className="spacer" />{extra}</>}
-      </header>
-      {!loaded && !error && <Loader label="Reading the suggestions" />}
-      <ul>
-        {actions.map((a) => (
-          <li key={a.id}>
-            <label>
-              {a.status === "waiting" && (
-                <input
-                  type="checkbox"
-                  checked={isChosen(a)}
-                  disabled={busy !== ""}
-                  onChange={() => toggle(a)}
-                />
-              )}
-              <span className="action">
-                <ActionLine action={a}>
-                  {a.needs_attention && a.status === "waiting" && (
-                    <span className="badge attention">Needs your attention</span>
-                  )}
-                  <span className="muted">Assistant's reason: {a.reason}</span>
-                  {a.result && <span className={`result ${a.status}`}>{a.result}</span>}
-                </ActionLine>
-              </span>
-            </label>
-          </li>
-        ))}
-      </ul>
-      {error && <p className="notice error">{error}</p>}
-      {waiting.length > 0 && (
-        <footer>
-          <span className="muted">
-            {selected.length} of {waiting.length} selected. Nothing changes in the ERP before you confirm.
-          </span>
-          <Button disabled={busy} busy={busy === "dismiss"} onClick={() => decide("dismiss", waiting)}>
-            Dismiss
+    <TaskCard icon={TaskIcon} from={from} error={error}
+      title={waiting.length ? askTitle(waiting) : all.length ? overTitle(all) : "Changes in the ERP"}
+      tag={!waiting.length && TAGS[overall(all)]}
+      note={waiting.length > 0 && "This can’t be undone automatically."}
+      buttons={waiting.length > 0 && (
+        <>
+          <Button className="primary" busy={busy === "confirm"} disabled={busy !== "" || !selected.length}
+            onClick={() => decide("confirm", selected)}>
+            {buttonOf(selected, waiting)}
           </Button>
-          <Button
-            className="primary"
-            busy={busy === "confirm"}
-            disabled={busy || !selected.length}
-            onClick={() => decide("confirm", selected)}
-          >
-            {busy === "confirm"
-              ? "Working…"
-              : selected.length
-                ? `Confirm ${selected.length} ERP ${selected.length === 1 ? "change" : "changes"}`
-                : "Tick what to confirm"}
+          <Button disabled={busy !== ""} busy={busy === "dismiss"} onClick={() => decide("dismiss", waiting)}>
+            Cancel
           </Button>
-        </footer>
+        </>
+      )}>
+      {!loaded && !error && <Loader label="Loading" />}
+      {one && look(one) && <p className="notice">{look(one)}</p>}
+      {one && (
+        <Facts rows={[
+          ["What changes", changeOf(one)],
+          ["Person", one.person],
+          ["Number", one.record],
+          ["Why", one.reason],
+          ["Result", one.result],
+        ]} />
       )}
-    </section>
+      {all.length > 1 && (
+        <Lines label={waiting.length ? "Only selected items will be updated" : "In the ERP"} disabled={busy !== ""}
+          isOn={(id) => isChosen(by.get(id))} toggle={(id) => toggle(by.get(id))}
+          items={all.map((a) => ({
+            key: a.id,
+            name: a.title,
+            toggles: a.status === "waiting",
+            info: [
+              `${[a.person, a.record].filter(Boolean).join(", ")}. ${changeOf(a)}`,
+              a.status === "waiting" ? a.reason && `Why: ${a.reason}` : `${TAGS[a.status].text}. ${a.result}`,
+            ].filter(Boolean).join("\n"),
+            warn: look(a),
+          }))} />
+      )}
+      <Links>{chat}</Links>
+    </TaskCard>
   );
 }

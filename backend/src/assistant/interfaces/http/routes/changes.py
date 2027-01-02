@@ -53,3 +53,15 @@ async def confirm(body: Confirmed, user: CurrentUser) -> list[dict]:
 @router.post("/dismiss")
 async def dismiss(body: Chosen, user: CurrentUser) -> list[dict]:
     return [as_dict(c) for c in await user.decide_changes.dismiss([str(i) for i in body.ids])]
+
+
+@router.post("/settle")
+async def settle(body: Chosen, user: CurrentUser) -> list[dict]:
+    """It was unclear whether it was done, and the user saw that it was."""
+    return [as_dict(c) for c in await user.decide_changes.settle([str(i) for i in body.ids])]
+
+
+@router.post("/reopen")
+async def reopen(body: Chosen, user: CurrentUser) -> list[dict]:
+    """It failed or was unclear, and the user wants it again. It then waits for one more click."""
+    return [as_dict(c) for c in await user.decide_changes.reopen([str(i) for i in body.ids])]

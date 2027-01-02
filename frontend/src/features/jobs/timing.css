@@ -1,0 +1,7 @@
+/* When something is looked at again and again. */
+.timing { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 0.6rem; align-items: center; margin: 0; padding: 0; border: 0; }
+.timing > label { color: var(--text-secondary); }
+.timing input, .timing select { width: 100%; max-width: 20rem; min-width: 0; }
+.timing small { display: block; }
+.timing .note { grid-column: 1 / -1; }
+.timing .link { justify-self: start; }

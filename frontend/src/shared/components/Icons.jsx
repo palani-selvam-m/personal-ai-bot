@@ -219,6 +219,12 @@ export const BellIcon = () => (
   </Line>
 );
 
+export const BellOffIcon = () => (
+  <Line>
+    <path d="M8.2 6.4A6 6 0 0 1 18 11v4M6 10v6l-1.5 2H17M10 21h4M4 4l16 16" />
+  </Line>
+);
+
 export const ReplyIcon = () => (
   <Line>
     <path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6" />
@@ -334,5 +340,32 @@ export const SunIcon = () => (
 export const MoonIcon = () => (
   <Line>
     <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" />
+  </Line>
+);
+
+export const EyeIcon = () => (
+  <Line>
+    <path d="M2.5 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12Z" />
+    <circle cx="12" cy="12" r="2.800" />
+  </Line>
+);
+
+export const TaskIcon = () => (
+  <Line>
+    <rect x="4" y="4" width="16" height="16" rx="3.500" />
+    <path d="m8.500 12.200 2.500 2.500 4.800-5.200" />
+  </Line>
+);
+
+export const BotIcon = () => (
+  <Line>
+    <rect x="4" y="8.500" width="16" height="11" rx="3.500" />
+    <path d="M12 8.500v-4M9 13v2M15 13v2" />
+  </Line>
+);
+
+export const BackIcon = () => (
+  <Line>
+    <path d="m14.500 5-7 7 7 7" />
   </Line>
 );

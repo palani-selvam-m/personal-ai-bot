@@ -37,7 +37,7 @@ export default function Rated({ rating, trace, example, onExample }) {
         {closeButton(() => setThanked(true))}
         <p>
           Thank you. This {bad ? "may become a test" : "is kept as a good example"}.{" "}
-          <Button className="link" onClick={() => run(() => apiDelete(path), false)}>Take it back</Button>
+          <Button className="link" onClick={() => run(() => apiDelete(path), false)}>Undo</Button>
         </p>
         {error && <p className="notice error" role="alert">{error}</p>}
       </div>
@@ -53,14 +53,14 @@ export default function Rated({ rating, trace, example, onExample }) {
       )}
       <p className="muted">
         If you agree, the developer of this app can read this question and answer{bad && ", and your note"}, to
-        test the assistant with it. It is kept for up to a year, or until you take it back or delete this chat.
+        test Autobot with it. It is kept for up to a year, or until you undo this or delete this chat.
       </p>
       {error && <p className="notice error" role="alert">{error}</p>}
       <div className="buttons">
         <Button className="primary" onClick={() => run(() => apiPut(path, { note }), true)}>
           {bad ? "Send for improvement" : "Keep as example"}
         </Button>
-        <button type="button" onClick={() => setOpen(false)}>No, only the rating</button>
+        <button type="button" onClick={() => setOpen(false)}>Submit rating only</button>
       </div>
     </div>
   );

@@ -1,147 +1,290 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { apiDelete, apiPost, apiPut } from "../../shared/api/client.js";
 import Button from "../../shared/components/Button.jsx";
-import { confirm } from "../../shared/components/Confirm.jsx";
+import Edge from "../../shared/components/Edge.jsx";
+import {
+  BackIcon,
+  BulbIcon,
+  ChevronIcon,
+  EditIcon,
+  PlusIcon,
+  SearchIcon,
+  ShieldIcon,
+  StepsIcon,
+  TrashIcon,
+} from "../../shared/components/Icons.jsx";
 import Loader from "../../shared/components/Loader.jsx";
-import Modal from "../../shared/components/Modal.jsx";
-import Tabs from "../../shared/components/Tabs.jsx";
-import MemoryForm, { KINDS } from "./MemoryForm.jsx";
+import PageLink from "../../shared/components/PageLink.jsx";
+import MemoryForm from "./MemoryForm.jsx";
+import { KINDS, OFF_INTRO, addedOf, dayOf, stepsOf } from "./words.js";
+import "../../shared/components/mailbox.css";
 import "./memory.css";
 
-const LONG = 260; // characters; a longer text is cut until it is opened
+const MENU = [
+  ["rule", "memory", ShieldIcon],
+  ["fact", "memory/facts", BulbIcon],
+  ["playbook", "memory/playbooks", StepsIcon],
+];
+export const kindOf = (page) => MENU.find(([, path]) => path === page)?.[0] ?? "rule";
 
-function added(memory) {
-  const how = { chat: "Added via Chat", page: "Added manually" }[memory.origin] ?? "Added";
-  if (!memory.created_at) return how;
-  const at = new Date(memory.created_at);
-  const year = at.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
-  return `${how} • ${at.toLocaleDateString(undefined, { month: "short", day: "numeric", year })}`;
-}
+const LONG = 140; // characters; a longer text reads better as a text than as a heading
 
-function Card({ memory, onSwitch, onEdit, onForget }) {
-  const [whole, setWhole] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const long = memory.text.length > LONG || memory.text.split("\n").length > 6;
-
-  async function toggle() {
-    setBusy(true);
-    await onSwitch();
-    setBusy(false);
-  }
-
+function Text({ memory }) {
+  if (memory.kind !== "playbook")
+    return <h2 className={memory.text.length > LONG || memory.text.includes("\n") ? "long" : ""}>{memory.text}</h2>;
+  const steps = stepsOf(memory.text);
   return (
-    <article className={`card memory${memory.active ? "" : " off"}`}>
-      <header>
-        <span className={`kind ${memory.kind}`}>{KINDS[memory.kind].label}</span>
-        <label>
-          <input type="checkbox" checked={memory.active} disabled={busy} onChange={toggle} /> Active
-        </label>
-      </header>
-      {memory.title && <h2>{memory.title}</h2>}
-      {memory.use_when && <p className="muted">Use when: {memory.use_when}</p>}
-      <p className={`steps${long && !whole ? " cut" : ""}`}>{memory.text}</p>
-      {long && (
-        <button className="link brand" onClick={() => setWhole(!whole)} aria-expanded={whole}>
-          {whole ? "Show less" : "Show all"}
-        </button>
-      )}
-      <footer>
-        <small className="muted">{added(memory)}</small>
-        <button className="link" onClick={onEdit}>Edit</button>
-        <Button className="link" onClick={onForget}>Delete</Button>
-      </footer>
-    </article>
+    <>
+      <h2>{memory.title}</h2>
+      {steps ? (
+        <ol>
+          {steps.map((step, i) => <li key={i}><span aria-hidden="true">{step.number}</span>{step.words}</li>)}
+        </ol>
+      ) : <p className="steps">{memory.text}</p>}
+    </>
   );
 }
 
-export default function Memory({ memories, onChange }) {
+// What Autobot was taught, like a mailbox: the three kinds on top, a list, and the one that is open.
+// `kind` is the one of them from the address.
+export default function Memory({ kind, memories, go }) {
   const { loaded, configured, items, error, refresh } = memories;
-  const [show, setShow] = useState("all");
-  const [editing, setEditing] = useState(null); // a memory; a new one has no id
-  const [failed, setFailed] = useState("");
-  const found = items.filter((m) => show === "all" || m.kind === show);
-  const count = (kind) => items.filter((m) => m.kind === kind).length;
+  const [chosen, setChosen] = useState({}); // kind -> id of what is open in it
+  const [mode, setMode] = useState("view"); // view, edit or new
+  const [off, setOff] = useState(false); // whether the list shows what is turned off
+  const [detail, setDetail] = useState(false); // whether a phone shows what is open instead of the list
+  const [find, setFind] = useState("");
+  const [last, setLast] = useState(null); // what the latest click led to
 
-  async function save(form) {
-    if (form.id) await apiPut(`/memories/${form.id}`, form);
-    else await apiPost("/memories", form);
-    setEditing(null);
-    onChange();
+  const words = KINDS[kind];
+  const mine = items.filter((m) => m.kind === kind).sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? ""));
+  const turnedOff = mine.filter((m) => !m.active);
+  const word = find.trim().toLowerCase();
+  const shown = off
+    ? turnedOff
+    : mine.filter((m) => m.active && [m.title, m.use_when, m.text].some((text) => text?.toLowerCase().includes(word)));
+  const current = shown.find((m) => m.id === chosen[kind]) ?? shown[0];
+  const writing = mode === "new" || (mode === "edit" && current);
+  const isOpen = mode === "new" || (detail && current !== undefined);
+
+  const choose = (id, of = kind) => setChosen((before) => ({ ...before, [of]: id }));
+  // What is open stays open when something new arrives above it.
+  useEffect(() => {
+    if (current && !word && current.id !== chosen[kind]) choose(current.id);
+  });
+  useEffect(() => {
+    setMode("view");
+    setOff(false);
+    setDetail(false);
+    setFind("");
+    setLast(null);
+  }, [kind]);
+
+  function look(id) {
+    choose(id);
+    setMode("view");
+    setDetail(true);
+    setLast(null);
+  }
+  function showOff(next) {
+    setOff(next);
+    setMode("view");
+    setFind("");
+    setLast(null);
+  }
+  function add() {
+    setMode("new");
+    setOff(false);
+    setLast(null);
   }
 
-  // Waits for the list, so that the box shows what was saved.
-  async function change(action) {
-    setFailed("");
+  // Says what happened above the list, with a way back. What `action` returns is done once the list is new.
+  async function run(action, text, undo) {
     try {
-      await action();
+      const after = await action();
+      await refresh();
+      after?.();
+      setLast({ text, undo });
     } catch (e) {
-      setFailed(e.message);
+      setLast({ text: e.message, bad: true });
+      await refresh();
     }
+  }
+  // It leaves the list, so the next one in it opens.
+  function leave(memory) {
+    const at = shown.indexOf(memory);
+    choose((shown[at + 1] ?? shown[at - 1])?.id);
+    setDetail(false);
+  }
+  const back = (memory, id = memory.id) => {
+    choose(id, memory.kind);
+    setOff(!memory.active);
+  };
+  const turn = (memory) =>
+    run(
+      async () => {
+        await apiPut(`/memories/${memory.id}/active`, { active: !memory.active });
+        leave(memory);
+      },
+      `${words.one} turned ${memory.active ? "off" : "on"}`,
+      () => run(async () => {
+        await apiPut(`/memories/${memory.id}/active`, { active: memory.active });
+        return () => back(memory);
+      }, "Undone"),
+    );
+  const remove = (memory) =>
+    run(
+      async () => {
+        await apiDelete(`/memories/${memory.id}`);
+        leave(memory);
+      },
+      `${words.one} deleted`,
+      () => run(async () => {
+        const { id } = await apiPost("/memories", memory);
+        if (!memory.active) await apiPut(`/memories/${id}/active`, { active: false });
+        return () => back(memory, id);
+      }, "Undone"),
+    );
+  async function save(form) {
+    const saved = form.id ? await apiPut(`/memories/${form.id}`, form) : await apiPost("/memories", form);
     await refresh();
+    choose(saved.id);
+    setFind("");
+    setMode("view");
+    setDetail(true);
+    setLast({ text: form.id ? "Saved" : `${words.one} added` });
   }
 
-  async function forget(memory) {
-    const text = memory.title || memory.text;
-    if (await confirm({ title: `Delete this ${memory.kind}?`, text, action: "Delete", danger: true }))
-      await change(() => apiDelete(`/memories/${memory.id}`));
-  }
+  const toList = () => {
+    setDetail(false);
+    setMode("view");
+  };
+  const bar = (title, actions) => (
+    <div className="memory-bar">
+      <button type="button" className="icon-button plain mail-back" onClick={toList} aria-label="Back to the list"
+        title="Back to the list"><BackIcon /></button>
+      <span>{title}</span>
+      {actions}
+    </div>
+  );
 
-  return (
-    <main className="canvas">
-      <div className="canvas-inner">
-        <div className="page-title">
-          <div>
-            <p>Teach Autobot your team's conventions. Rules apply automatically across every conversation.</p>
-          </div>
-          {configured && (
-            <button className="primary large"
-              onClick={() => setEditing({ kind: show === "all" ? "rule" : show, text: "" })}>
-              + New Memory Item
-            </button>
-          )}
-        </div>
-        {[failed, error].filter(Boolean).map((text) => (
-          <p key={text} className="notice error" role="alert">{text}</p>
-        ))}
-        {!loaded && !error && <Loader label="Loading" cards={3} />}
-        {loaded && !configured && (
-          <p className="notice">Off. Set DATABASE_URL in .env to let Autobot remember.</p>
-        )}
-        {configured && (
+  const list = (
+    <div className="mail-list">
+      <div className="memory-bar">
+        {off ? (
           <>
-            <Tabs label="Show" value={show} onChange={setShow} items={[
-              ["all", `All (${items.length})`],
-              ["rule", `Rules (${count("rule")})`],
-              ["fact", `Facts (${count("fact")})`],
-              ["playbook", `Playbooks (${count("playbook")})`],
-            ]} />
-            {found.length === 0 && (
-              <div className="card nothing">
-                <strong>Nothing here yet.</strong>
-                <p className="muted">
-                  Tell Autobot in the chat, for example “Pending Review doesn’t count as
-                  overdue”, or add it here.
-                </p>
-              </div>
-            )}
-            <div className="memories">
-              {found.map((m) => (
-                <Card
-                  key={m.id}
-                  memory={m}
-                  onSwitch={() => change(() => apiPut(`/memories/${m.id}/active`, { active: !m.active }))}
-                  onEdit={() => setEditing(m)}
-                  onForget={() => forget(m)}
-                />
-              ))}
-            </div>
+            <button className="icon-button plain" onClick={() => showOff(false)} aria-label={`Back to ${words.many.toLowerCase()}`}
+              title={`Back to ${words.many.toLowerCase()}`}><BackIcon /></button>
+            <h2>Turned off</h2>
           </>
+        ) : (
+          <label className="memory-find">
+            <SearchIcon />
+            <input type="search" aria-label={`Search ${words.many.toLowerCase()}`}
+              placeholder={`Search ${words.many.toLowerCase()}`} value={find} onChange={(e) => setFind(e.target.value)} />
+          </label>
         )}
       </div>
-      {editing && (
-        <Modal title={editing.id ? "Edit" : "New memory item"} onClose={() => setEditing(null)}>
-          <MemoryForm memory={editing} onSave={save} onCancel={() => setEditing(null)} />
-        </Modal>
+      <div className="memory-rows">
+        {shown.map((m) => (
+          <button key={m.id} className="mail-row" aria-current={(m === current && mode !== "new") || undefined} onClick={() => look(m.id)}>
+            <span>
+              <b>{m.title || m.text}</b>
+              {m.use_when && <span>{m.use_when}</span>}
+            </span>
+            <small>{dayOf(m)}</small>
+          </button>
+        ))}
+        {!shown.length && (
+          <p>{word ? "No results found" : off ? "Nothing is turned off" : `No ${words.many.toLowerCase()} turned on`}</p>
+        )}
+      </div>
+      {!off && turnedOff.length > 0 && (
+        <button className="memory-off" onClick={() => showOff(true)}>
+          <span>Turned off</span> {turnedOff.length} <ChevronIcon />
+        </button>
+      )}
+    </div>
+  );
+
+  const pane = (
+    <div className="mail-pane memory-pane" key={writing ? mode : current?.id}>
+      {writing ? (
+        <MemoryForm memory={mode === "new" ? { kind, text: "" } : current} onSave={save} onCancel={toList}
+          bar={(buttons) => bar(`${mode === "new" ? "New" : "Edit"} ${words.one.toLowerCase()}`, buttons)} />
+      ) : current && (
+        <>
+          {bar(words.one, (
+            <>
+              <Button className="memory-switch" role="switch" aria-checked={current.active}
+                title={current.active ? "Turn off" : "Turn on"} onClick={() => turn(current)}>
+                {current.active ? "On" : "Off"}<i />
+              </Button>
+              <button className="icon-button plain" onClick={() => { setMode("edit"); setLast(null); }} aria-label="Edit" title="Edit">
+                <EditIcon />
+              </button>
+              <Button className="icon-button plain" onClick={() => remove(current)} aria-label="Delete" title="Delete">
+                <TrashIcon />
+              </Button>
+            </>
+          ))}
+          <article>
+            <Text memory={current} />
+            <dl>
+              <div><dt>Used</dt><dd>{!current.active ? "Not while it’s off" : current.use_when ? `When: ${current.use_when}` : words.used}</dd></div>
+              {addedOf(current) && <div><dt>Added</dt><dd>{addedOf(current)}</dd></div>}
+            </dl>
+          </article>
+        </>
+      )}
+    </div>
+  );
+
+  return (
+    <main className={`mail${isOpen ? " at-item" : ""}`}>
+      <header>
+        <p role="status" className={last?.bad ? "bad" : last ? "ok" : ""}>
+          {last ? <>{!last.bad && "✓ "}{last.text}</> : off ? OFF_INTRO : words.intro}
+          {last?.undo && <> <Button className="link" onClick={last.undo}>Undo</Button></>}
+        </p>
+      </header>
+      {error && (
+        <div className="notice error mail-offline" role="alert">
+          <span>{error}</span>
+          <Button onClick={refresh}>Try again</Button>
+        </div>
+      )}
+      {loaded && !configured && <p className="notice">Off. Set DATABASE_URL in .env to let Autobot remember.</p>}
+      {(configured || !loaded) && (
+        <div className="mail-box">
+          <nav aria-label="Memory and rules" className="memory-menu">
+            {MENU.map(([key, path, Icon]) => (
+              <PageLink key={key} to={path} go={go} aria-current={key === kind ? "page" : undefined}>
+                <Icon /><span>{KINDS[key].many}</span>
+                <small>{items.filter((m) => m.kind === key && m.active).length || ""}</small>
+              </PageLink>
+            ))}
+          </nav>
+          {configured && (
+            <button className="primary memory-new" onClick={add} aria-label={`New ${words.one.toLowerCase()}`}>
+              <PlusIcon /> <span>New {words.one.toLowerCase()}</span>
+            </button>
+          )}
+          {!loaded ? (
+            !error && <div className="mail-none"><Loader label="Loading" /></div>
+          ) : !mine.length && mode !== "new" ? (
+            <div className="mail-none">
+              <h2>No {words.many.toLowerCase()} yet</h2>
+              <p>Add one here, or tell Autobot in the chat, for example “Remember: {words.example.split("\n")[0].replace(/^1\. /, "")}”.</p>
+            </div>
+          ) : (
+            <>
+              {list}
+              <Edge name="mail-list" label="Width of the list" least={220} most={560} normal={340} share={0.55} />
+              {pane}
+            </>
+          )}
+        </div>
       )}
     </main>
   );

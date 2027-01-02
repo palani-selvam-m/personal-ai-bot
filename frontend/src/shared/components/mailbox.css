@@ -1,4 +1,4 @@
-/* Like a mailbox: the places in a row on top, below them what is in one and the thing itself. */
+/* Communication and Memory & Rules. Like a mailbox: the places in a row on top, below them what is in one and the thing itself. */
 main.mail { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0.9rem; padding: 1rem 1.5rem 1.5rem; background: var(--bg-base);
   font-size: 1rem; line-height: 1.45; container-type: inline-size; }
 main.mail > header p { color: var(--text-secondary); }

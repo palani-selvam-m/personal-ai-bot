@@ -267,7 +267,7 @@ new mail stops until the person connects again. Browser notifications need an op
 
 Then teach the assistant in the chat: "Pending Review doesn't count as overdue", or explain a whole
 procedure step by step. It shows what it saved, with Undo and Edit. On **Memory & Rules** you can
-add, change or forget each item, or switch it off for a while. The pencil next to a chat
+add, change or delete rules, facts and playbooks, or turn one off for a while. The pencil next to a chat
 gives it a title of your own. Chats are deleted 30 days after
 their last message. Teaching, the Memory & Rules page and saved chats work
 only on the computer running the app. Free Supabase projects pause after about a week without use.

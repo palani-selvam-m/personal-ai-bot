@@ -54,7 +54,7 @@ export default function ProfileMenu({ me, name, go, onRobot, onSignOut }) {
             {email && <small>{email}</small>}
           </div>
           <button onClick={choose(() => go("connections"))}>Manage connections</button>
-          <button onClick={choose(() => go("memory"))}>Memory &amp; Custom Rules</button>
+          <button onClick={choose(() => go("memory"))}>Memory &amp; Rules</button>
           {employeeId && (
             <button onClick={choose(() => openTab(ERP_START))}>Reconnect ERP</button>
           )}

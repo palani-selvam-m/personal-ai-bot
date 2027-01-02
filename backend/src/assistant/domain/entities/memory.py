@@ -57,5 +57,5 @@ def checked(memory: Memory) -> Memory:
         raise DomainError("A playbook needs a title and when to use it.")
     limits = ((memory.text, MAX_TEXT), (memory.title, MAX_TITLE), (memory.use_when, MAX_USE_WHEN))
     if any(len(value) > limit for value, limit in limits):
-        raise DomainError(f"That is too long to remember (at most {MAX_TEXT} characters).")
+        raise DomainError(f"This is too long to save. The limit is {MAX_TEXT} characters.")
     return memory

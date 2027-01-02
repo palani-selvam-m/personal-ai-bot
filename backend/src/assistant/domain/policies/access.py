@@ -75,7 +75,7 @@ SOURCES: dict[RequestType, tuple[str, ...]] = {
 LABELS: dict[RequestType, str] = {
     RequestType.TASK_STATUS: "ERP",
     RequestType.MESSAGES_SUMMARY: "Teams",
-    RequestType.MAIL_SUMMARY: "mail",
+    RequestType.MAIL_SUMMARY: "email",
 }
 
 # Who may skip the people in between, with a click of their own. Never upwards.

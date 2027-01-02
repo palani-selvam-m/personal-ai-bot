@@ -111,7 +111,7 @@ class PostgresMemories:
                 vector,
             )
         if not row:
-            raise DomainError("That memory no longer exists.")
+            raise DomainError("This memory no longer exists.")
         self._live.changed(self._user_id, "memories")
         return self._memory(row)
 
@@ -124,7 +124,7 @@ class PostgresMemories:
                 active,
             )
         if not found:
-            raise DomainError("That memory no longer exists.")
+            raise DomainError("This memory no longer exists.")
         self._live.changed(self._user_id, "memories")
 
     async def delete(self, memory_id: str) -> None:

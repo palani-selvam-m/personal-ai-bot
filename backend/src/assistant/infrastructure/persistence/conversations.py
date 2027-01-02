@@ -73,7 +73,7 @@ class PostgresConversations:
                 UUID(conversation_id),
             )
         if not rows:
-            raise DomainError("That chat no longer exists.")
+            raise DomainError("This chat no longer exists.")
         return [
             SavedMessage(
                 role=row["role"],
@@ -152,7 +152,7 @@ class PostgresConversations:
                 self._cipher.seal(title),
             )
         if not found:
-            raise DomainError("That chat no longer exists.")
+            raise DomainError("This chat no longer exists.")
         self._live.changed(self._user_id, "chats")
 
     async def delete(self, conversation_id: str) -> None:

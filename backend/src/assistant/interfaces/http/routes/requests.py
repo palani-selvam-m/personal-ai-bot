@@ -172,7 +172,7 @@ async def exchange(exchange_id: UUID, request: Request, user: CurrentUser) -> di
     store = request.app.state.container.request_store
     found = await store.exchange(user.identity.id, str(exchange_id))
     if found is None:
-        raise HTTPException(404, "This conversation is no longer kept.")
+        raise HTTPException(404, "This conversation has been deleted.")
     return {
         "question": found.question,
         "answer": found.answer,

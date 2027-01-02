@@ -83,7 +83,7 @@ def test_errors_say_what_to_do_and_no_details():
 
 @pytest.mark.parametrize("error", [GoogleRateLimitError("x"), ChatGoogleGenerativeAIError("x")])
 def test_a_refusal_by_gemini_reaches_the_user_as_a_sentence(ask, error):  # noqa: F811
-    with pytest.raises(DomainError, match="Gemini"):
+    with pytest.raises(DomainError, match="AI "):
         ask(error)
 
 

@@ -16,13 +16,13 @@ from typing import Literal
 from assistant.application.ports.live import LivePort
 from assistant.application.ports.queue import QueuePort
 from assistant.application.ports.runs import RunStorePort
-from assistant.application.use_cases.run_answers import RunAnswers
+from assistant.application.use_cases.run_answers import AT_ONCE, RunAnswers
 from assistant.domain.entities.answer import AnswerEvent
 from assistant.domain.entities.run import Queued, Run
 from assistant.domain.errors import DomainError
 
 MOST = 10  # waiting in one chat
-GONE = "That message is no longer waiting. It may be being answered already."
+GONE = "This message is no longer in the queue. It may already be in progress."
 Why = Literal["", "stopped", "failed", "question", "editing", "busy", "restart"]
 Key = tuple[str, str]  # user and chat
 log = logging.getLogger("assistant")
@@ -79,7 +79,7 @@ class QueueQuestions:
                 return False
             waiting = await asker.queue.waiting(run.conversation_id)
             if len(waiting) >= MOST and run.id not in {q.id for q in waiting}:
-                raise DomainError(f"At most {MOST} messages can wait in a chat.")
+                raise DomainError(f"You can queue up to {MOST} messages per chat.")
             await asker.queue.add(Queued(run.id, run.conversation_id, run.question, mentions))
             return True
 
@@ -151,7 +151,9 @@ class QueueQuestions:
         why = await self._next(asker, chat)
         self._stand_still((asker.user_id, chat), why)
         if why == "busy":
-            raise DomainError("Too many answers are being written at once. Wait for one.")
+            raise DomainError(
+                f"You can have up to {AT_ONCE} answers in progress. Wait for one to finish."
+            )
 
     async def _begin(self, asker: Asker, run: Run, events) -> None:
         await self._answers.start(

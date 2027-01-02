@@ -159,7 +159,7 @@ def _failed(home: str, provider: str, failure: Exception) -> RedirectResponse:
         "%s sign-in failed: %s", provider, type(failure).__name__
     )
     known = isinstance(failure, DomainError)
-    said = str(failure)[:300] if known else f"The {provider} sign-in failed. Try again."
+    said = str(failure)[:300] if known else f"Couldn't sign in to {provider}. Please try again."
     return RedirectResponse(f"{home}/?{urlencode({'error': said})}")
 
 
@@ -185,7 +185,7 @@ async def outlook_callback(
     try:
         if error or not code:
             said = error or "no code returned"
-            raise NotCompleted(f"Microsoft sign-in was not completed: {said}")
+            raise NotCompleted(f"Couldn't sign in to Microsoft. Please try again. ({said})")
         user = await _signed_in(request)
         who = user.identity.id
         if user.outlook is None:
@@ -212,7 +212,8 @@ async def gmail_callback(
     home, who = request.app.state.container.settings.frontend_origin, ""
     try:
         if error or not code:
-            raise NotCompleted(f"Google sign-in was not completed: {error or 'no code returned'}")
+            said = error or "no code returned"
+            raise NotCompleted(f"Couldn't sign in to Google. Please try again. ({said})")
         user = await _signed_in(request)
         who = user.identity.id
         await asyncio.to_thread(user.gmail.finish, state, code)
@@ -258,7 +259,7 @@ async def erp_start(request: Request) -> RedirectResponse:
     try:
         url, state = await asyncio.to_thread(container.erp_sign_in.start)
     except httpx.HTTPError:
-        return _back(container, error="The ERP cannot be reached at the moment. Try later.")
+        return _back(container, error="Couldn't reach the ERP. Please try again later.")
     except DomainError as error:
         return _back(container, error=str(error))
     response = RedirectResponse(url)
@@ -271,7 +272,7 @@ async def erp_callback(
     request: Request, state: str = "", code: str = "", error: str = ""
 ) -> RedirectResponse:
     container = request.app.state.container
-    refused = f"ERP sign-in was not completed: {error or 'no code returned'}"
+    refused = f"Couldn't sign in to the ERP. Please try again. ({error or 'no code returned'})"
     if not container.settings.onboarding_enabled:
         user = await container.single_user()
         if error or not code:
@@ -292,7 +293,7 @@ async def erp_callback(
         logging.getLogger("assistant").warning("ERP sign-in failed: %s", type(failure).__name__)
         _record(request, "connect" if user else "sign_in", "erp", user.id if user else "", failure)
         ours = isinstance(failure, DomainError)
-        said = str(failure)[:300] if ours else "The ERP could not be asked. Try again."
+        said = str(failure)[:300] if ours else "Couldn't reach the ERP. Please try again later."
         response = _back(container, error=said)
         response.delete_cookie(STATE_COOKIE)
         return response

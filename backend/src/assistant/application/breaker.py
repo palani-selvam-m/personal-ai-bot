@@ -15,7 +15,7 @@ from typing import Protocol
 FAILURES = 5  # in a row, whoever's bots they were
 WITHIN = timedelta(minutes=15)  # older ones no longer count
 PAUSE = timedelta(minutes=10)  # then one is tried, and a failure stops it again
-STOPPED = "Assistants do not answer each other at the moment, so the question goes to the person."
+STOPPED = "Automatic replies between assistants are paused, so the question goes to the person."
 log = logging.getLogger("assistant")
 
 

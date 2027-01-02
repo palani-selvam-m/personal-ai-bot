@@ -58,16 +58,16 @@ def test_wishes_are_told_once_each_until_tonight():
         await world.run(at(4, 12, 30))
         assert [moment for moment, *_ in world.asked] == [at(4, 10), at(4, 11), at(4, 12)]
         assert (world.job.result, world.job.unseen) == ("Meena: HBD", True)
-        assert world.job.progress == "Mon 4 Jan 12:00: found something"
+        assert world.job.progress == "Mon 4 Jan 12:00: New results"
         await world.run(at(4, 14, 30))
-        assert world.job.progress == "Mon 4 Jan 14:00: nothing new"
+        assert world.job.progress == "Mon 4 Jan 14:00: No updates"
         await world.run()
         assert world.asked[-1][0] == TONIGHT  # one last look at the very end
         assert len(world.asked) == 15
         first, second, last = world.said
         assert "Meena: HBD" in first
         assert "Ravi" in second and "Meena" not in second
-        assert "last check" in last and "Meena" in last and "Ravi" in last
+        assert "Final check" in last and "Meena" in last and "Ravi" in last
         assert world.job.status == "done"
 
         _, question, conversation, can_act = world.asked[1]
@@ -84,7 +84,7 @@ def test_nothing_found_is_said_only_at_the_end():
         await world.start(WISHES)
         await world.run()
         (text,) = world.said
-        assert "Nothing was found." in text
+        assert "No results found." in text
 
     asyncio.run(test())
 
@@ -121,7 +121,7 @@ def test_something_can_be_done_once_later():
         await world.start(Poll("Any reply?", until=at(5, 9)))
         await world.run()
         assert [moment for moment, *_ in world.asked] == [at(5, 9)]
-        assert world.job.result == "I looked, and there was nothing."
+        assert world.job.result == "Final check complete. No results found."
 
     asyncio.run(test())
 
@@ -132,7 +132,7 @@ def test_not_being_able_to_look_is_never_nothing_found():
         await world.start(WISHES)
         world.failed = ["teams"]
         await world.run(at(4, 11, 30))
-        assert world.job.progress == "Mon 4 Jan 11:00: could not check. Could not reach teams."
+        assert world.job.progress == "Mon 4 Jan 11:00: Check failed. Could not reach teams."
         assert (world.said, world.job.looked_at) == ([], None)
         await world.run(at(4, 13, 30))
         (told,) = world.said  # after the third, and not after each
@@ -240,7 +240,7 @@ def test_what_is_no_cron(text):
         (Poll("x", every=14, until=TONIGHT), "15 minutes"),
         (Poll("x", every=60), "when it ends"),
         (Poll("x", every=60, until=at(20)), "14 days"),
-        (Poll("x", every=60, until=at(4, 9)), "passed"),
+        (Poll("x", every=60, until=at(4, 9)), "in the future"),
         (Poll("x"), "when to check"),
         (Poll("x", every=60, cron=["0 9 * * *"], until=TONIGHT), "either"),
         (Poll("x", cron=["0 9 * * *", "10 9 * * *"], until=at(6)), "15 minutes"),

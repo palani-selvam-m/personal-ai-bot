@@ -75,7 +75,7 @@ class Postgres:
                 "Run: python -m assistant.interfaces.cli.migrate"
             ) from error
         except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError) as error:
-            raise DomainError(f"The database could not be used: {_reason(error)}") from error
+            raise DomainError(_unusable(error)) from error
 
     async def _open(self) -> asyncpg.Pool:
         async with self._lock:
@@ -95,9 +95,7 @@ class Postgres:
                     **_encryption(self._url),
                 )
             except (asyncpg.PostgresError, OSError, TimeoutError, ValueError) as error:
-                failure = DomainError(
-                    f"The database could not be reached: {_reason(error)}"
-                )
+                failure = DomainError(_unusable(error))
                 self._failed = time.monotonic(), failure
                 raise failure from error
             self._failed = None
@@ -136,6 +134,10 @@ def _encryption(url: str) -> dict:
     if "sslmode=" in url or urlsplit(url).hostname in LOCAL:
         return {}
     return {"ssl": "require"}
+
+
+def _unusable(error: Exception) -> str:
+    return f"Couldn't connect to the database. Please try again. ({_reason(error)})"
 
 
 def _reason(error: Exception) -> str:

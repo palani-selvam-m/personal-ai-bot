@@ -187,13 +187,13 @@ def test_i_cannot_see_it_is_no_answer_and_ends_with_the_person_who_knows(firm):
         assert "eli@x.com" not in repr(await firm.look(ELI))
         assert len(firm.bots.asked) == 2  # what is always shared is not searched a second time
         (opening,) = request.talk
-        assert "Reconnect your Gmail.\n\nStill open:\n- who sent" in opening.text
+        assert "Reconnect your Gmail.\n\nStill unanswered:\n- who sent" in opening.text
         await firm.answers(ELI, "Microsoft sent it.")
         result = await firm.look(ELI)
         assert result.done and "Microsoft sent it." in result.text
         assert "kumaresan" not in result.text and "No answer" not in result.text
         kept = repr([e for (who, _), e in firm.store.exchanges.items() if who == ID[ELI]])
-        assert "Mail could not be read." in kept and "Reconnect" not in kept
+        assert "Email could not be read." in kept and "Reconnect" not in kept
 
     asyncio.run(test())
 
@@ -209,7 +209,7 @@ def test_the_owner_sees_what_was_found_even_if_it_answers_nothing(firm):
         (request,) = await firm.store.waiting(ID[ELI])
         assert request.draft == "" and request.topics == [RequestType.QUESTION]
         (opening,) = request.talk
-        assert opening.text.startswith("I looked in your ERP and Teams and mail. I found nothing")
+        assert opening.text.startswith("I searched your ERP and Teams and email and found no")
         assert "What I saw:\neli@x.com says: fine." in opening.text
         assert "eli@x.com" not in result.text  # that stays with the owner
         assert [a[0] for a in firm.bots.asked] == [KUMARESAN, ELI]  # not searched twice
@@ -230,7 +230,7 @@ def test_an_assistant_that_failed_says_so_and_does_not_try_again_by_itself(firm)
         firm.bots.fails = {ELI: [ConnectionError("away")]}
         await firm.passed(ELI)
         (request,) = await firm.store.waiting(ID[ELI])
-        assert "I could not finish looking. Press “Generate new answer”" in request.talk[0].text
+        assert "The search didn't finish. Select “Generate new answer”" in request.talk[0].text
         assert len(firm.bots.asked) == 2
 
     asyncio.run(test())
@@ -304,7 +304,7 @@ def test_an_uncertain_answer_waits_for_the_user_of_the_last_bot(firm):
         assert told(result.steps)[-2:] == ["Eli looked task_status unsure", "Eli put Eli"]
         (request,) = await firm.store.waiting(ID[ELI])
         assert request.question == QUESTION and request.wanted == ""
-        assert "Still open:\n- the date (not certain)" in request.talk[0].text
+        assert "Still unanswered:\n- the date (not certain)" in request.talk[0].text
         # Teams and mail are on "Ask me", so what they hold is added to what was found.
         assert request.draft == "eli@x.com says: fine.\n\neli@x.com says: fine."
         assert firm.bots.asked[-1][3] == {"teams", "gmail"}
@@ -484,7 +484,7 @@ def test_the_page_cannot_skip_the_lead_of_a_team(firm, tmp_path):
     asyncio.run(test())
 
 
-SHUT = "This could not be checked, because Teams is not shared:\n- the chat"
+SHUT = "Not checked because Teams isn't shared:\n- the chat"
 
 
 @pytest.mark.parametrize("facts", [True, False])
@@ -511,7 +511,7 @@ def test_what_is_never_shared_goes_back_with_the_rest_of_the_card(firm):
         firm.bots.only_closed = {ELI: ["the chat"]}
         await firm.passed(ELI)
         (request,) = await firm.store.waiting(ID[ELI])
-        assert "Still open:\n- the mail" in request.talk[0].text
+        assert "Still unanswered:\n- the mail" in request.talk[0].text
         assert request.draft == f"eli@x.com says: fine.\n\n{SHUT}"
         await firm.container.orchestrator.redraft(ID[ELI], request.id)
         await firm.settle()
@@ -768,7 +768,7 @@ def test_directly_still_waits_for_the_persons_own_choice(firm):
 
 @pytest.mark.parametrize(("asker", "target"), [(KUMARESAN, ELI), (PALANI, ELI), (ELI, KARTHIK)])
 def test_who_may_not_skip_anyone_is_refused(firm, asker, target):
-    with pytest.raises(DomainError, match="cannot ask them directly"):
+    with pytest.raises(DomainError, match="no longer ask them directly"):
         asyncio.run(firm.look(target, asker=asker, direct=True))
     assert firm.bots.asked == [] and firm.legs.rows == {}
 
@@ -874,7 +874,7 @@ def test_the_result_comes_to_the_chat_and_says_who_can_see_it(firm):
         after, job = await step()
         assert (after, job.status) == (None, "done")
         assert job.result.endswith(
-            "Asked through Kumaresan S, who can see the question and the answer."
+            "Asked through Kumaresan S. They can also see this."
         )
         assert "kumaresan@x.com says" in chats.said[0] and firm.legs.rows == {}
         assert [(s.kind, s.detail) for s in chats.sources] == [("timeline", job.id)]
@@ -1030,7 +1030,7 @@ def test_everyone_sees_the_same_way_from_their_own_place(firm):
         assert result.steps[2].text == "- was the account made"
         # Named and logged is only what was opened, not all that is shared.
         assert result.steps[4].text == result.text
-        assert result.text == "eli@x.com says: fine.\n(From Eli Thomas's mail.)"
+        assert result.text == "eli@x.com says: fine.\n(From Eli Thomas's email.)"
         assert [r for _, who, _, r, _ in firm.store.log if who == ID[ELI]] == [MAIL]
 
     asyncio.run(test())

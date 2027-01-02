@@ -34,12 +34,14 @@ def _why(error: HttpError) -> str:
     reason = str(error.reason).lower()
     if "mail service not enabled" in reason:
         return (
-            "This Google account has no Gmail mailbox, so there is no mail to read. "
-            "Connect an account that has one."
+            "This Google account doesn't have Gmail. Connect a different account."
         )
     if "has not been used in project" in reason or "disabled" in reason:
-        return "The Gmail API is not switched on for this app. Ask the person running it."
-    return f"Google did not allow reading this mailbox ({error.status_code}). Ask your IT."
+        return "The Gmail API is not switched on for this app. Contact your administrator."
+    return (
+        f"Google did not allow reading this mailbox ({error.status_code}). "
+        "Contact your administrator."
+    )
 
 
 class Gmail:
@@ -86,13 +88,13 @@ class Gmail:
     def finish(self, state: str, code: str) -> None:
         flow = self._pending.pop(state, None)
         if flow is None:
-            raise DomainError("Unknown or expired sign-in attempt. Start again.")
+            raise DomainError("This sign-in link has expired. Please start again.")
         token = flow.fetch_token(code=code)
         given = token.get("scope", [])
         given = given.split() if isinstance(given, str) else given
         scopes = [scope for scope in (CHANGE, READ) if scope in given]
         if not scopes:
-            raise DomainError("Permission to use this mailbox was not given. Try again, allow it.")
+            raise DomainError("Mailbox permission is required. Sign in again and select Allow.")
         address = self._address(flow.credentials).lower()
         self._save(flow.credentials, scopes)
         self._credentials = None  # they may allow less than the new sign-in
@@ -158,7 +160,9 @@ class Gmail:
                     # The other one was given to another Google client. It would work again if
                     # that client came back, so it is kept.
                     self._tokens.save("gmail_broken", {"since": datetime.now(UTC).isoformat()})
-                    raise DomainError("The Gmail sign-in ended. Connect again.") from error
+                    raise DomainError(
+                        "Your Gmail session has expired. Please reconnect."
+                    ) from error
                 self._save(credentials, scopes)
             self._credentials = credentials
             return credentials

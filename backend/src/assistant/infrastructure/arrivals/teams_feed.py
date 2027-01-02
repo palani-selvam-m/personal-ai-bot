@@ -12,7 +12,7 @@ from assistant.domain.errors import DomainError
 from assistant.domain.policies.arrivals import AT_ONCE, PREVIEW
 
 EARLY = 120  # seconds before a token ends, it is no longer used
-LIMITED = "Teams limits how often it may be asked just now. This is tried again by itself."
+LIMITED = "Teams is limiting requests right now. Autobot will try again automatically."
 
 
 class Process(Protocol):
@@ -115,8 +115,8 @@ def _link(chat: str, message: str) -> str:
 def _gap(latest: int, known: list[Arrival]) -> Arrival:
     at = known[0].at if known else datetime.fromtimestamp(latest / 1000).astimezone()
     return Arrival(
-        "teams", f"gap-{latest}", "", "gap", "", "Some messages may be missing here",
-        "Too much was new at once. Look into Teams yourself.", "", at,
+        "teams", f"gap-{latest}", "", "gap", "", "Some messages may be missing",
+        "Too many arrived at once, so please check Teams directly.", "", at,
     )  # fmt: skip
 
 

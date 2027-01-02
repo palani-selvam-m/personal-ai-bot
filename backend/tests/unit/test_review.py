@@ -82,6 +82,6 @@ def test_the_limit_of_ai_calls_stops_and_says_who_is_missing(firm):  # noqa: F81
         firm.chain._ai_calls = 4  # enough for one person
         result = await Teams(firm, ELI, DEV, asker=KUMARESAN).passed()
         assert result.done and result.answered and len(firm.bots.asked) == 1
-        assert "not asked: the limit of AI calls" in result.text
+        assert "not asked: the limit for one question" in result.text
 
     asyncio.run(test())

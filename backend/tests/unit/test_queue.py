@@ -319,7 +319,7 @@ def test_there_is_a_limit():
         await app.ask("one")
         for i in range(MOST):
             await app.ask(f"q{i}")
-        with pytest.raises(DomainError, match="At most"):
+        with pytest.raises(DomainError, match="You can queue up to"):
             await app.ask("too many")
         assert await app.ask("q0")  # it is there already
 
@@ -355,7 +355,7 @@ def test_it_stands_still_if_it_cannot_go_on():
         app.allowed = True
         for i in range(3):
             await app.ask(f"elsewhere {i}", f"chat {i}")
-        with pytest.raises(DomainError, match="Too many"):
+        with pytest.raises(DomainError, match="You can have up to"):
             await app.questions.go_on(app.asker, CHAT)
         assert await app.waiting() == (["two"], "busy")
         await app.finish("elsewhere 0")

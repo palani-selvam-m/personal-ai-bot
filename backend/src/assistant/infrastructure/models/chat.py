@@ -98,10 +98,14 @@ async def embed(settings: Settings, text: str, size: int | None = None) -> list[
 
 def problem(error: Exception) -> str:
     if isinstance(error, APIError):
-        return f"OpenAI could not answer: {error.message}"
+        return _unavailable(error.message)
     if isinstance(error, GoogleRateLimitError):
         return (
-            "The free Gemini limit is reached. Try again in a minute. If it still fails, "
-            "today's requests are used up."
+            "AI usage limit reached. Try again in a minute. If it still fails, "
+            "the daily limit has been reached."
         )
-    return f"Gemini could not answer ({type(error).__name__})."
+    return _unavailable(type(error).__name__)
+
+
+def _unavailable(reason: str) -> str:
+    return f"The AI service is unavailable. Please try again. ({reason})"

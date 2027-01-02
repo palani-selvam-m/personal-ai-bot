@@ -152,7 +152,7 @@ def test_a_change_of_the_chart_counts_from_the_next_question(company):
     company.ask(KUMARESAN, QUESTION, "Eli")
     assert company.bots.who == [ELI]
     company.org.put(ELI, "employee", PALANI)
-    assert "nobody called Eli" in company.ask(KUMARESAN, QUESTION, "Eli").said[0].text
+    assert "No one named Eli" in company.ask(KUMARESAN, QUESTION, "Eli").said[0].text
     reply = asyncio.run(company.network.ask(ID[KUMARESAN], company.store.bot(ELI), QUESTION))
     assert reply.state == "refused" and len(company.bots.asked) == 1
     assert "says: fine" in company.ask(PALANI, QUESTION, "Eli").said[0].text
@@ -167,7 +167,7 @@ def test_the_team_of_someone_who_left_can_still_be_asked_from_above(company):
     company.org.leaves(KUMARESAN)
     company.ask(KARTHIK, QUESTION, "Eli")
     assert company.bots.who == [ELI]
-    assert "nobody called Kumaresan" in company.ask(KARTHIK, QUESTION, "Kumaresan").said[0].text
+    assert "No one named Kumaresan" in company.ask(KARTHIK, QUESTION, "Kumaresan").said[0].text
     reply = asyncio.run(company.network.ask(ID[KUMARESAN], company.store.bot(ELI), QUESTION))
     assert reply.state == "refused"
 
@@ -237,10 +237,10 @@ def test_a_leads_own_team_is_asked_at_once_each_for_themselves(company):
 
 def test_a_team_outside_the_chart_or_too_large_is_not_asked(company, monkeypatch):
     (said,) = company.ask(PALANI, QUESTION, "Karthik", team=True).said
-    assert "nobody called Karthik" in said.text
+    assert "No one named Karthik" in said.text
     monkeypatch.setattr("assistant.application.use_cases.find_people.MAX_PEOPLE", 5)
     asked = company.ask(KARTHIK, QUESTION, team=True)
-    assert asked.jobs == [] and "at most 5" in asked.said[0].text and company.bots.asked == []
+    assert asked.jobs == [] and "up to 5" in asked.said[0].text and company.bots.asked == []
 
 
 def test_only_what_is_always_shared_is_used_and_the_rest_waits_on_a_card(company):
@@ -273,7 +273,7 @@ def test_the_card_puts_the_whole_question_to_the_owner_with_what_was_found(compa
     asyncio.run(test())
     (request,) = company.store.requests.values()
     assert (request.wanted, request.draft) == ("", "eli@x.com says: fine.")
-    assert "Still open:\n- the banner" in request.talk[0].text
+    assert "Still unanswered:\n- the banner" in request.talk[0].text
 
 
 def test_what_the_asker_knows_already_is_not_asked(company):
@@ -299,10 +299,10 @@ def test_the_scorer_gets_no_names_or_addresses(company):
 @pytest.mark.parametrize(
     ("user", "name", "said"),
     [
-        (PALANI, "Eli", "I found nobody called Eli"),  # not in Palani's team
-        (ELI, "Karthik", "I found nobody called Karthik"),  # nobody asks upwards
-        (KARTHIK, "Thomas", "Several people fit Thomas: Eli Thomas (Designer), Dev Thomas"),
-        (KARTHIK, "", "I could not tell whose assistant to ask"),
+        (PALANI, "Eli", "No one named Eli"),  # not in Palani's team
+        (ELI, "Karthik", "No one named Karthik"),  # nobody asks upwards
+        (KARTHIK, "Thomas", "Multiple people match Thomas: Eli Thomas (Designer), Dev Thomas"),
+        (KARTHIK, "", "Who should I ask?"),
     ],
 )
 def test_when_it_is_not_clear_who_is_meant_the_user_is_asked(company, user, name, said):
@@ -326,13 +326,13 @@ def test_if_the_sharing_choices_cannot_be_read_nobody_gets_in(company):
 
     company.store.sharing = broken
     asked = company.ask(KUMARESAN, QUESTION, "Eli")
-    assert "not shared" in asked.said[0].text and company.bots.asked == []
+    assert "hasn't been shared" in asked.said[0].text and company.bots.asked == []
 
 
 def test_nothing_is_asked_when_nothing_is_shared(company):
     company.store.choices[ID[ELI]] = dict.fromkeys((ERP, TEAMS, MAIL), Sharing.OFF)
     asked = company.ask(KUMARESAN, QUESTION, "Eli")
-    assert "not shared" in asked.said[0].text
+    assert "hasn't been shared" in asked.said[0].text
     assert (company.bots.asked, asked.jobs) == ([], [])
 
 
@@ -348,7 +348,7 @@ def test_if_only_what_is_never_shared_could_tell_nobody_is_asked(company, useful
         assert len(asked.jobs) == 1
         return
     assert asked.jobs == [] and company.bots.asked == []
-    assert "because Teams is not shared" in asked.said[0].text
+    assert "because Teams isn't shared" in asked.said[0].text
     assert company.store.log[-1][-1] == "denied"
 
 
@@ -361,14 +361,14 @@ def test_what_is_switched_off_is_named_as_the_reason(company):
 
 def test_without_jev_people_must_be_named(tmp_path):
     company = Company(tmp_path, PretendJev(configured=False))
-    assert "Tell me the name" in company.ask(KUMARESAN).said[0].text
+    assert "Who should I ask?" in company.ask(KUMARESAN).said[0].text
     company.ask(KUMARESAN, QUESTION, "eli")
     assert company.bots.who == [ELI]
 
 
 def test_when_jev_is_away_it_says_so(tmp_path):
     asked = Company(tmp_path, PretendJev(fails=True)).ask(KARTHIK)
-    assert "Tell me the name" in asked.said[0].text
+    assert "Who should I ask?" in asked.said[0].text
     assert asked.warnings == ["Jev could not choose: away"]
 
 
@@ -391,7 +391,7 @@ def test_one_bot_failing_leaves_the_others(company, monkeypatch):
     company.bots.fails = {ELI: [slow], DEV: [None]}
     asked = company.ask(KUMARESAN, QUESTION, "Eli", "Dev")
     texts = {s.who: s.text for s in asked.said}
-    assert "gave no answer" in texts["Eli Thomas"]
+    assert "No response" in texts["Eli Thomas"]
     assert "dev@x.com says" in texts["Dev Thomas"]
     assert asked.warnings == ["Eli Thomas: The assistant took too long."]
 
@@ -402,7 +402,7 @@ def test_someone_who_has_not_joined_or_connected_anything(tmp_path):
     asked = company.ask(KUMARESAN, QUESTION, "Eli", "Dev")
     assert "nothing was shared yet" in asked.said[0].text
     assert [job.title for job in asked.jobs] == ["Ask Eli Thomas"]  # they can still say it
-    assert "does not use the assistant yet" in asked.said[1].text
+    assert "isn't using Autobot yet" in asked.said[1].text
     assert asked.warnings == ["Eli Thomas: ERP is not connected."]
 
 
@@ -572,7 +572,7 @@ def test_without_a_draft_the_owner_can_still_answer(company):
         await drafted(company)
         (request,) = company.store.requests.values()
         assert (request.status, request.draft) == ("pending", "")
-        assert "write the answer yourself" in request.note
+        assert "write your own" in request.note
 
     asyncio.run(test())
 
@@ -600,7 +600,7 @@ def test_only_the_owner_can_have_the_draft_written_again(company):
         await waiting_question(company)
         await drafted(company)
         (request,) = company.store.requests.values()
-        assert "away or at its limit" in request.note and request.draft == ""
+        assert "couldn't draft an answer" in request.note and request.draft == ""
         address = f"/api/requests/{request.id}/draft"
         redraft = company.container.orchestrator.redraft
         for wrong in (KUMARESAN, DEV):
@@ -641,8 +641,8 @@ def test_the_owner_and_their_assistant_work_the_answer_out(company):
         await waiting_question(company)
         await drafted(company)
         opening = pending(company).talk[0].text
-        assert opening.startswith("I looked in your Teams. The answer below is what I found.")
-        assert "Still open:\n- the client portal" in opening
+        assert opening.startswith("I searched your Teams. The answer below is what I found.")
+        assert "Still unanswered:\n- the client portal" in opening
         company.store.choices[ID[ELI]] = {MAIL: Sharing.OFF}
         request = await said(company, "Late by a week.", "The banner is fine.")
         assert request.draft == "The banner is fine. Late by a week."
@@ -673,7 +673,7 @@ def test_only_the_owner_can_talk_and_only_ten_times(company):
             await talk(ID[ELI], number, "  ", "")
         for n in range(MAX_TALK):
             await said(company, f"fact {n}")
-        with pytest.raises(DomainError, match="last message"):
+        with pytest.raises(DomainError, match="message limit"):
             await said(company, "one more")
         assert len(company.bots.told) == MAX_TALK
         return f"/api/requests/{number}/talk"
@@ -745,12 +745,12 @@ def test_looking_again_searches_everywhere_the_owner_allows(company):
         await waiting_question(company)
         await drafted(company)
         assert pending(company).draft == ""  # never "I cannot see it"
-        assert "I found nothing" in pending(company).talk[0].text
+        assert "found no answer" in pending(company).talk[0].text
         company.bots.failed = {ELI: ["teams"]}
         await company.container.orchestrator.redraft(ID[ELI], pending(company).id)
         await drafted(company)
         said = pending(company).talk[-1].text
-        assert said.startswith("I looked in your ERP and mail.")  # not where it could not
+        assert said.startswith("I searched your ERP and email")  # not where it could not
         assert "Teams could not be read." in said
         company.bots.gaps, company.bots.empty = {}, set()
         await company.container.orchestrator.redraft(ID[ELI], pending(company).id)

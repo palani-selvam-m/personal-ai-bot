@@ -92,7 +92,7 @@ def test_an_answer_that_cannot_be_saved_is_still_given(tmp_path):
     api = client(tmp_path, FakeAgent(), conversations=FakeConversations(fails=True))
     answer = api.post("/api/ask", json={"question": "status?", "conversation_id": CHAT}).json()
     assert answer["text"] == "echo: status?"
-    assert answer["warnings"] == ["This chat was not saved. No connection."]
+    assert answer["warnings"] == ["This chat couldn't be saved. No connection."]
 
 
 def test_memories_can_be_managed_on_this_computer_only(tmp_path):

@@ -20,8 +20,8 @@ class Cron:
         parts = text.lower().split()
         if len(parts) != len(FIELDS):
             raise DomainError(
-                f"{text!r} is not a time to repeat at. It needs five parts: minute, hour, day, "
-                "month and weekday, such as 0 9 * * 1-5."
+                f"“{text}” isn't a valid schedule. Use five parts: minute, hour, day, month and "
+                "weekday, such as 0 9 * * 1-5."
             )
         read = [_read(part, *field) for part, field in zip(parts, FIELDS, strict=True)]
         self._minutes, self._hours, self._days, self._months, weekdays = read

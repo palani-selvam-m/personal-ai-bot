@@ -17,8 +17,8 @@ def require_own_notes(notes: Iterable[Note], user_id: str) -> None:
     """As `require_own` for memories. It should never find anything."""
     if any(not user_id or note.user_id != user_id for note in notes):
         raise ForeignKnowledge(
-            "The answer was stopped, because something that is not yours turned up. "
-            "Nothing was sent to the AI. Tell the person who runs this app."
+            "This answer was stopped because it included data that isn't yours. "
+            "Nothing was sent to the AI. Contact your administrator."
         )
 
 

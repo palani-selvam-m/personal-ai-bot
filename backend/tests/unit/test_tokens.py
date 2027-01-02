@@ -49,7 +49,7 @@ def test_a_sign_in_of_another_google_client_is_shown_as_broken_until_it_works(
 
     monkeypatch.setattr(Credentials, "refresh", refuse)
     gmail = make(tmp_path, -5)
-    with pytest.raises(DomainError, match="Connect again"):
+    with pytest.raises(DomainError, match="Please reconnect"):
         gmail.service()
     assert gmail.connected and gmail.broken
     monkeypatch.setattr(Credentials, "refresh", lambda *_: None)

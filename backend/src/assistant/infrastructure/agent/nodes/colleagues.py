@@ -26,7 +26,7 @@ class ColleaguesNode:
         send = get_stream_writer()
         questions = state.get("people") or []
         if later := state.get("ask_later"):
-            send(Progress("Checking what is still missing"))
+            send(Progress("Checking for missing details"))
             questions = [await self._missing(item, state["findings"]) for item in later]
         if tell := state.get("tell"):
             told = await self._prepare(tell)

@@ -6,7 +6,7 @@ from assistant.domain.entities.action import Action
 from assistant.domain.errors import DomainError
 from assistant.domain.policies.actions import MAX_AT_ONCE
 
-CHECKED = "You looked there yourself: it was done."
+CHECKED = "Marked as done by you."
 
 
 class DecideActions:
@@ -27,7 +27,7 @@ class DecideActions:
     async def confirm(self, ids: list[str]) -> list[Action]:
         """Returns all of them as they are now, including those that could not be claimed."""
         if len(ids) > self.most:
-            raise DomainError(f"At most {self.most} can be confirmed at once.")
+            raise DomainError(f"You can approve up to {self.most} items at once.")
         with self._tracer.trace("approval", "confirm"):
             return await self._confirm(ids)
 

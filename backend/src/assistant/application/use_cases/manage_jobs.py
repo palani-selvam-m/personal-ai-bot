@@ -101,7 +101,9 @@ class ManageJobs:
         job = replace(job, details=_from_the_click(job.details, give_up, now))
         check(job.details, now)
         if len(await self._store.running()) >= MAX_RUNNING:
-            raise DomainError(f"{MAX_RUNNING} follow-ups are already running. Cancel one first.")
+            raise DomainError(
+                f"You have {MAX_RUNNING} follow-ups running. Stop one to start another."
+            )
         with self._tracer.trace("approval", "start follow-up", cause=job.trace):
             if await self._store.claim(job):
                 try:
@@ -109,7 +111,7 @@ class ManageJobs:
                 except Exception as error:
                     await self._store.release(job_id)
                     raise DomainError(
-                        f"It could not be started. Nothing was done. {error}"
+                        f"Couldn't start this. Nothing was sent or changed. {error}"
                     ) from error
         return await self._get(job_id)
 
@@ -118,12 +120,12 @@ class ManageJobs:
         next look takes it there, and that is brought forward."""
         job, now = await self._get(job_id), self._now()
         if job.status != "running":
-            raise DomainError("It is not running any more.")
+            raise DomainError("This task is no longer running.")
         end = give_up.at(now)
         check_change(job.details, end, job.decided_at or now, now)
         details = ending(job.details, end, 0 if give_up.until else give_up.hours)
         if not await self._store.change(job_id, details):
-            raise DomainError("It is not running any more.")
+            raise DomainError("This task is no longer running.")
         self._tracer.event("approval", "change follow-up", cause=job.trace)
         await self._scheduler.wake(job)
         return await self._get(job_id)
@@ -162,7 +164,7 @@ class ManageJobs:
     async def _get(self, job_id: str) -> Job:
         found = await self._store.get([job_id])
         if not found:
-            raise DomainError("That follow-up no longer exists.")
+            raise DomainError("This follow-up no longer exists.")
         return found[0]
 
 
@@ -175,7 +177,7 @@ def _from_the_click(details: Details, give_up: GiveUp | None, now: datetime) -> 
     """A card can lie there for a day, so a length of time only begins when it is confirmed."""
     if give_up:
         if end_of(details) is None:
-            raise DomainError("The end of this one cannot be chosen.")
+            raise DomainError("The end time can't be changed for this task.")
         end = give_up.at(now)
         check_wait(end, now)
         return ending(details, end, 0 if give_up.until else give_up.hours)
@@ -189,5 +191,5 @@ def _told(notice: Notice, telling: Telling | None, direct: bool) -> Notice:
         people = [p for p in notice.people if p.user_id in telling.people]
         notice = replace(notice, people=people, message=telling.message.strip())
     if len(notice.people) > MAX_AT_ONCE and not (telling and telling.sure):
-        raise DomainError(f"This goes to {len(notice.people)} people. Confirm that once more.")
+        raise DomainError(f"This will be sent to {len(notice.people)} people. Please confirm.")
     return replace(notice, direct=direct)

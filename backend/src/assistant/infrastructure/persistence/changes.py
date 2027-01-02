@@ -19,7 +19,9 @@ COLUMNS = (
     "id, connector, tool, kind, content, text, before, status, result, created_at, decided_at"
 )
 SEALED = ("args", "title", "place", "details", "checked")
-STOPPED = "The app stopped before it knew the result. Look there before you try again."
+STOPPED = (
+    "The app was interrupted before the result was confirmed. Check before trying again."
+)
 
 
 class PostgresRules:

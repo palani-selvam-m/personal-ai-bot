@@ -28,7 +28,7 @@ TRY_AGAIN = timedelta(minutes=5)
 RENEW = timedelta(days=1)  # Google and Microsoft forget us after 7 days
 ENDED = timedelta(days=1)  # signing in again begins at once
 NOT_READY = timedelta(hours=1)  # someone who may not use the app at the moment
-PROBLEM = "New messages could not be checked just now. This is tried again by itself."
+PROBLEM = "Couldn't check for new messages. Autobot will try again automatically."
 log = logging.getLogger("assistant")
 
 
@@ -92,8 +92,8 @@ class NoticeArrivals:
             now = datetime.now(UTC)
             gap = Arrival(
                 channel, f"gap-{now:%Y%m%d%H%M}", "", "gap", "",
-                "Some messages may be missing here",
-                "The app could not follow this account for a while. Look into it yourself.",
+                "Some messages may be missing",
+                "Syncing was interrupted, so please check the app directly.",
                 "", now,
             )  # fmt: skip
             news = News([gap], begun.cursor)

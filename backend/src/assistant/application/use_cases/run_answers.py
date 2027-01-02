@@ -44,9 +44,11 @@ class RunAnswers:
             return
         running = [r for r in mine.values() if r.status == "running"]
         if run.conversation_id and any(r.conversation_id == run.conversation_id for r in running):
-            raise DomainError("An answer is still being written in this chat.")
+            raise DomainError("Autobot is still answering in this chat.")
         if not self.room(user_id):
-            raise DomainError(f"At most {AT_ONCE} answers can be written at once. Wait for one.")
+            raise DomainError(
+                f"You can have up to {AT_ONCE} answers in progress. Wait for one to finish."
+            )
         mine[run.id] = run
         self._live.run(user_id, run.as_it_stands())
         key = user_id, run.id
@@ -69,13 +71,14 @@ class RunAnswers:
                 async for part in parts:
                     self._take(user_id, run, part)
             if run.status == "running":
-                raise RuntimeError("The agent ended without an answer.")
+                raise RuntimeError("Autobot couldn't generate an answer. Please try again.")
         except asyncio.CancelledError:
             if self._closing:
                 raise  # its row stays, and says after the start that it was cut off
             self._end(user_id, run, "stopped")
         except TimeoutError:
-            self._end(user_id, run, "failed", "This took too long, so I stopped. Try again.")
+            said = "This took too long and was stopped. Please try again."
+            self._end(user_id, run, "failed", said)
         except DomainError as error:
             self._end(user_id, run, "failed", str(error))
         except Exception as error:

@@ -66,7 +66,7 @@ class TeamsChats:
             self._tools, SEND, conversationId=chat_id, text=text, mentionRecipient=False
         )
         if not isinstance(reply, dict) or not reply.get("sent"):
-            raise DomainError("Teams did not say that it was sent.")
+            raise DomainError("No confirmation was received.")
 
     async def messages(self, chat_id: str, since: datetime) -> list[ChatMessage]:
         found = await call(

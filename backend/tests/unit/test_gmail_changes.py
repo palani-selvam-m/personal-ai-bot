@@ -126,7 +126,7 @@ def test_a_mail_waits_and_then_exactly_that_is_sent_once(box):
     reply, held = use(box, "gmail_send", to=[f"Mia <{MIA}>", NEW], subject="Hi", text="Grüße")
     assert "Not done yet" in reply and box.done == []
     assert held[0].place == f"To {MIA}, {NEW}" and held[0].text == "Grüße"
-    assert held[0].details == [["Subject", "Hi"], ["No earlier mail with", NEW]]
+    assert held[0].details == [["Subject", "Hi"], ["No earlier email with", NEW]]
     (done,) = confirm(box, held, "Bye")
     assert (done.status, done.result) == ("done", f"Sent to {MIA}, {NEW}.")
     (_, what), sent = box.done

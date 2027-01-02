@@ -679,7 +679,7 @@ class SuperviseNode:
             }
 
         get_stream_writer()(
-            Progress("Checking what is still missing" if findings else "Working out where to look")
+            Progress("Checking for missing details" if findings else "Finding the right sources")
         )
         prompt = PROMPT.format(
             user=described(state["role"]),

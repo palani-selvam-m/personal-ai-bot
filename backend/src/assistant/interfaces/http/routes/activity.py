@@ -16,7 +16,7 @@ from assistant.interfaces.http.middleware.current_user import CurrentUser, may_s
 def require_administrator(request: Request, user: CurrentUser) -> None:
     container = request.app.state.container
     if not may_see_activity(container.settings, user.identity):
-        raise HTTPException(403, "Only the people in ADMIN_EMAILS can see the activity.")
+        raise HTTPException(403, "You don't have permission to view this page.")
     if not container.traces.configured:
         raise HTTPException(404, "The activity needs a database.")
 
@@ -90,7 +90,7 @@ async def one(request: Request, trace_id: str) -> dict:
     container = request.app.state.container
     found = await container.traces.one(trace_id)
     if found is None:
-        raise HTTPException(404, "That entry no longer exists.")
+        raise HTTPException(404, "This entry no longer exists.")
     link = await container.langfuse.link(trace_id) if found["ai_calls"] else ""
     return {**found, "langfuse": link}
 

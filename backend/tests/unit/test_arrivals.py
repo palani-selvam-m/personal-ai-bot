@@ -225,7 +225,7 @@ def test_a_problem_is_noted_and_what_came_meanwhile_is_found_later():
         await office.notice.keep_up(Due("a", "gmail"))
         feed.fails, feed.mails = RuntimeError("secret detail"), 2
         await office.notice.heard("gmail", "a@x.com")
-        assert "tried again" in store.found["gmail"].problem
+        assert "try again automatically" in store.found["gmail"].problem
         assert "secret" not in store.found["gmail"].problem
         feed.fails = None
         await office.notice.keep_up(Due("a", "gmail"))

@@ -178,7 +178,7 @@ class LangGraphAgent:
             async for event in events:
                 if isinstance(event, Answer):
                     return event
-        raise RuntimeError("The agent ended without an answer.")
+        raise RuntimeError("Autobot couldn't generate an answer. Please try again.")
 
     async def stream(
         self,
@@ -198,7 +198,7 @@ class LangGraphAgent:
         if self._outlook and self._outlook.connected:
             connected.append("outlook")
         if not connected:
-            raise DomainError("No data source is connected yet.")
+            raise DomainError("No apps connected yet.")
         if self._own:
             connected.append(AUTOBOT)
         unseen = await self._own.unseen_messages() if self._own else 0
@@ -255,7 +255,10 @@ class LangGraphAgent:
         try:
             rules = rules_from(await self._rules.chosen())
         except DomainError as error:
-            warning = f"Your choices under Connections could not be read, so I only read. {error}"
+            warning = (
+                "Couldn't load your permissions, so Autobot can only view information for now. "
+                f"{error}"
+            )
             return {"can_act": False, "warnings": [warning] if own_chat else []}
         can_act = can_act and rules["erp"]["final"] != Sharing.OFF
         # A scheduled run only reads, and may prepare approvals.

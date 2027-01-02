@@ -75,9 +75,11 @@ class MicrosoftClient:
         with self.http() as http:
             response = http.post(self._url("token"), data=data)
         if response.status_code == 400 and '"invalid_grant"' in response.text.replace(" ", ""):
-            raise SignInEnded("The Microsoft sign-in ended. Connect again.")
+            raise SignInEnded("Your Outlook session has expired. Please reconnect.")
         if response.status_code != 200:
-            raise DomainError(f"Microsoft sign-in failed ({response.status_code}). Connect again.")
+            raise DomainError(
+                f"Couldn't sign in to Microsoft. Please try again. ({response.status_code})"
+            )
         return response.json()
 
     def exchange(self, code: str, verifier: str) -> dict:
@@ -142,10 +144,10 @@ class Outlook:
     def finish(self, state: str, code: str) -> None:
         verifier = self._pending.pop(state, None)
         if verifier is None:
-            raise DomainError("Unknown or expired sign-in attempt. Start again.")
+            raise DomainError("This sign-in link has expired. Please start again.")
         body = self._client.exchange(code, verifier)
         if "mail.read" not in body.get("scope", "").lower() or not body.get("refresh_token"):
-            raise DomainError("Permission to read mail was not given. Try again and allow it.")
+            raise DomainError("Mailbox permission is required. Sign in again and select Allow.")
         self._save(body, self._client.address(body["access_token"]))
 
     def disconnect(self) -> None:

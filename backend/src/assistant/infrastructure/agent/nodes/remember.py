@@ -26,5 +26,5 @@ class RememberNode:
                     change = replace(change, memory=await self._memory.add(memory))
                 learned.append(change)
             except Exception as error:
-                warnings.append(f"Your memory was not changed. {error}")
+                warnings.append(f"Your memory wasn't updated. {error}")
         return {"learned": learned, "warnings": warnings}

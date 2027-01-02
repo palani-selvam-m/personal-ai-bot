@@ -249,7 +249,7 @@ def test_openai_errors_are_readable(ask):
 
 def test_a_lone_specialist_streams_the_answer(ask):
     events = events_of(ask.agent(plan("task")))
-    assert events[:2] == [Progress("Working out where to look"), Progress("Checking ERP")]
+    assert events[:2] == [Progress("Finding the right sources"), Progress("Checking ERP")]
     assert sum(isinstance(e, TextDelta) for e in events) > 1
     assert isinstance(events[-1], Answer)
     assert shown_text(events) == events[-1].text == "Read get_current_user+get_list."
@@ -427,7 +427,7 @@ def test_knowledge_of_someone_else_stops_the_answer_before_any_model(ask, caplog
             foreign = Memory(kind, "Their secret.", "Secret", "secrets", "9", "someone-else")
             return [*await self.all(), foreign]
 
-    with pytest.raises(DomainError, match="not yours"):
+    with pytest.raises(DomainError, match="isn't yours"):
         ask(plan("task"), memory=Leaky((RULE,)))
     assert (ask.supervisor.sent, ask.writer.sent) == ([], None)
     assert "another identity" in caplog.text and "secret" not in caplog.text.lower()
@@ -457,14 +457,14 @@ def test_the_answer_survives_a_memory_that_fails(ask):
     answer = ask(plan("task"), memory=Broken())
     assert answer.text.startswith("Read ")
     (warning,) = answer.warnings
-    assert "not used for this answer. The database is down." in warning
+    assert "wasn't used for this answer. The database is down." in warning
 
     class Full(FakeMemory):
         async def add(self, memory):
             raise DomainError("No space.")
 
     answer = ask(teach("save", FACT), memory=Full())
-    assert (answer.learned, answer.warnings) == ([], ["Your memory was not changed. No space."])
+    assert (answer.learned, answer.warnings) == ([], ["Your memory wasn't updated. No space."])
     assert "Nothing was saved" in ask.writer.sent[0]["content"]
 
 

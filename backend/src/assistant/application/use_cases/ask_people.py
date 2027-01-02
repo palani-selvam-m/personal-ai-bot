@@ -155,7 +155,7 @@ class AskPeople:
                     t.user_id for job in further for t in job.details.people
                 }
                 if len(asked) > MAX_PEOPLE:
-                    problem = f"I can ask at most {MAX_PEOPLE} people for one message."
+                    problem = f"You can ask up to {MAX_PEOPLE} people at once."
                     return Asked([Said(NOBODY, "", problem, False)], [], warnings)
                 if len(asked) > MAX_AT_ONCE:  # each costs an answer, so this needs a click
                     for item in asking:
@@ -164,14 +164,17 @@ class AskPeople:
                             continue
                         further.append(self._way(item, targets))
                         names = _listed(t.person for t in targets)
-                        text = f"Nothing was asked yet. These are many: {names}. Press the button."
+                        text = (
+                            f"Not sent yet. This will go to several people: {names}. "
+                            "Approve it on the card."
+                        )
                         said.append(Said(NOBODY, item.text, text, False))
                     todo = []
                 if todo:
                     tell(f"Asking {_listed(dict.fromkeys(m.name for m, _ in todo))}")
                 replies = await asyncio.gather(*(self._ask(m, q) for m, q in todo))
         except TimeoutError:
-            return Asked(said, [], [*warnings, "Asking the others took too long."])
+            return Asked(said, [], [*warnings, "The request to your colleagues timed out."])
         jobs = further
         for (member, question), (reply, reached) in zip(todo, replies, strict=True):
             said.append(Said(member.name, question.text, _spoken(member, reply), reached))
@@ -185,7 +188,7 @@ class AskPeople:
         try:
             profile = (await self._store.profiles([member.user_id])).get(member.user_id)
             if profile is None:
-                return Reply("failed", f"{member.name} does not use the assistant yet."), False
+                return Reply("failed", f"{member.name} isn't using Autobot yet."), False
             reply = await self._network.ask(
                 self._user.id, profile.bot_id, item.question, wanted=item.wanted
             )
@@ -275,7 +278,7 @@ class AskPeople:
                 others.append(Recipient(name, about=contact.about, why_not=why))
         listed = list(people.values())
         if len(listed) > MAX_PEOPLE:
-            raise DomainError(f"At most {MAX_PEOPLE} people can be told at once.")
+            raise DomainError(f"You can select up to {MAX_PEOPLE} people.")
         lines = [f"- {p.person}: on the card, nothing sent yet{_about(p.about)}" for p in listed]
         lines += [f"- {p.person}: cannot be told, {p.why_not}{_about(p.about)}" for p in others]
         lines += [f"- {c.name}: {OWN}, so not on the card{_about(c.about)}" for c in own]
@@ -352,7 +355,7 @@ class AskPeople:
     async def _bot(self, asked: Colleague) -> str:
         profile = (await self._store.profiles([asked.user_id])).get(asked.user_id)
         if profile is None:
-            raise DomainError(f"{asked.person} does not use the assistant yet.")
+            raise DomainError(f"{asked.person} isn't using Autobot yet.")
         return profile.bot_id
 
 
@@ -364,7 +367,7 @@ def _spoken(member: Place, reply: Reply) -> str:
     elif reply.text:
         parts.append(f"No answer about {member.name}. {reply.text}")
     elif reply.state == "failed":
-        parts.append(f"{member.name}'s assistant gave no answer.")
+        parts.append(f"No response from {member.name}'s assistant.")
     if reply.can_ask and reply.text:
         parts.append(
             f"Still waiting for {member.name}:\n{_open(reply)}\n\nThey were not asked yet: that "
@@ -376,7 +379,7 @@ def _spoken(member: Place, reply: Reply) -> str:
             f"shared yet, and {member.name} was not asked: that needs the button on the card "
             f"“Ask {member.name}” below."
         )
-    return "\n\n".join(parts) or f"{member.name}'s assistant has nothing it could look at."
+    return "\n\n".join(parts) or f"{member.name}'s assistant has no connected apps to search."
 
 
 def _open(reply: Reply) -> str:

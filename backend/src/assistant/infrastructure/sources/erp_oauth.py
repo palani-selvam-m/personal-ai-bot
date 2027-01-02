@@ -58,7 +58,7 @@ class ErpOAuth:
     def finish(self, state: str, code: str) -> None:
         pending = self._pending.pop(state, None)
         if pending is None:
-            raise DomainError("Unknown or expired sign-in attempt. Start again.")
+            raise DomainError("This sign-in link has expired. Please start again.")
         client = self._store.load("erp_client")
         self._request_token(
             pending["url"],
@@ -89,7 +89,7 @@ class ErpOAuth:
             if saved["expires_at"] - 60 > time.time():
                 return saved["access_token"]
             if not saved["refresh_token"]:
-                raise DomainError("The ERP sign-in expired. Connect again.")
+                raise DomainError("Your ERP session has expired. Please reconnect.")
             return self._request_token(
                 url,
                 saved["server"],
@@ -187,9 +187,11 @@ class ErpOAuth:
         body = _json(response)
         if data["grant_type"] == "refresh_token" and body.get("error") == "invalid_grant":
             self._store.delete("erp_token")  # so that the screen offers Connect again
-            raise DomainError("The ERP sign-in ended. Connect again.")
+            raise DomainError("Your ERP session has expired. Please reconnect.")
         if response.status_code != 200 or not body.get("access_token"):
-            raise DomainError(f"ERP sign-in failed ({response.status_code}). Connect again.")
+            raise DomainError(
+                f"Couldn't sign in to the ERP. Please try again. ({response.status_code})"
+            )
         self._store.save(
             "erp_token",
             {

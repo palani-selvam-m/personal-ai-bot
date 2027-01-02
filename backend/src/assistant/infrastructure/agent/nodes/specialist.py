@@ -174,11 +174,10 @@ class SpecialistNode:
                 raise
             except GraphRecursionError:
                 warnings.append(
-                    f"The {specialist.name} specialist took too many steps. "
-                    "Ask a narrower question."
+                    "This request needed too many steps. Try a more specific question."
                 )
             except Exception as error:
-                warnings.append(f"The {specialist.name} specialist could not finish: {error}")
+                warnings.append(f"Part of this request couldn't be completed: {error}")
             return {"warnings": warnings, "failed": sources}
 
     async def _run(

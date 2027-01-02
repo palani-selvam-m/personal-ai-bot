@@ -10,6 +10,7 @@ import Question from "../requests/Question.jsx";
 import Button from "../../shared/components/Button.jsx";
 import { BackIcon, BotIcon, CheckIcon, ClockIcon } from "../../shared/components/Icons.jsx";
 import Loader from "../../shared/components/Loader.jsx";
+import Edge from "../../shared/components/Edge.jsx";
 import PageLink from "../../shared/components/PageLink.jsx";
 import TaskCard, { Face, Quote, Tag } from "../../shared/components/TaskCard.jsx";
 import { when } from "../../shared/utils/when.js";
@@ -187,7 +188,6 @@ export default function Communication({ folder, folders, go, actions, changes, v
   return (
     <main className={`mail${isOpen ? " at-item" : ""}`}>
       <header>
-        <h1>Communication</h1>
         <p role="status" className={last?.bad ? "bad" : last?.good ? "ok" : ""}>
           {last ? <>{last.good && "✓ "}{last.text}</> : loading ? "Loading…" : all.length ? introOf(folder, counts) : ""}
           {last?.look && <> <button className="link" onClick={() => { setLast(null); open("done", last.look); }}>View details</button></>}
@@ -239,6 +239,7 @@ export default function Communication({ folder, folders, go, actions, changes, v
               </div>
               {folder === "waiting" && requests.data?.configured && <Alerts />}
             </div>
+            <Edge name="mail-list" label="Width of the list" least={220} most={560} normal={340} share={0.55} />
             <div className="mail-pane" key={current?.key}>
               <button className="link brand mail-back" onClick={() => setDetail("")}><BackIcon /> All</button>
               {current && pane(current)}

@@ -1,12 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Button from "../../shared/components/Button.jsx";
 import Loader from "../../shared/components/Loader.jsx";
 import { apiGet } from "../../shared/api/client.js";
+import { useLive } from "../../shared/api/live.js";
 import Trace from "./Trace.jsx";
 import { BADGE, STATUS, count, moment, money, time, traceName, why } from "./words.js";
 
 // A list that goes on page by page. `path` has everything that is asked for.
-export default function Entries({ path, version, events = false }) {
+export default function Entries({ path, events = false }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [open, setOpen] = useState("");
@@ -19,9 +20,21 @@ export default function Entries({ path, version, events = false }) {
     setOther(null);
     apiGet(path).then((d) => shown && setData(d), (e) => shown && setError(e.message));
     return () => { shown = false; };
-  }, [path, version]);
+  }, [path]);
+
+  // What is new comes on top, unless someone has gone further down the list.
+  const latest = useRef(path);
+  latest.current = path;
+  const further = useRef(false);
+  useEffect(() => { further.current = false; }, [path]);
+  useLive("activity", async () => {
+    if (further.current) return;
+    const d = await apiGet(path);
+    if (latest.current === path && !further.current) setData(d);
+  });
 
   async function next() {
+    further.current = true;
     try {
       const last = data.items[data.items.length - 1].id;
       const page = await apiGet(`${path}&before=${last}`);

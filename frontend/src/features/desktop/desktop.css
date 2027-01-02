@@ -23,9 +23,9 @@ html.carrying .floating-robot, html.carrying .floating-robot * { cursor: grabbin
 .floating.offline .floating-robot > svg { filter: grayscale(0.75); }
 @keyframes floating-look { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
 
-/* The brand bar moves the window; the buttons in it do not. */
-.in-desktop .brandbar { -webkit-app-region: drag; user-select: none; }
-.in-desktop .brandbar button { -webkit-app-region: no-drag; }
+/* The top of the window moves it; what can be clicked there does not. */
+.in-desktop :is(.brandbar, .topbar, .rail-brand) { -webkit-app-region: drag; user-select: none; }
+.in-desktop .shell > .edge, .in-desktop :is(.brandbar, .topbar, .rail-brand) :is(button, a, .arrivals) { -webkit-app-region: no-drag; }
 .brandbar .tool-btn { color: #d8d5d3; }
 .brandbar .tool-btn:hover { background: rgb(255 255 255 / 14%); color: #fff; }
 .brandbar.small { height: 44px; padding: 0 0.5rem 0 0.75rem; gap: 0.3rem; }
@@ -36,7 +36,7 @@ html.carrying .floating-robot, html.carrying .floating-robot * { cursor: grabbin
 .brandbar.small .bell > .icon-button .count { top: -2px; right: -3px; }
 .brandbar.small .arrivals { position: fixed; top: 50px; right: 0.75rem; color: var(--text-primary); -webkit-app-region: no-drag; }
 .brandbar.small .arrivals strong { margin-left: 0; }
-.window-buttons { display: flex; gap: 2px; margin: 0 -0.6rem 0 0.4rem; }
+.window-buttons { display: flex; flex: none; gap: 2px; margin: 0 -0.6rem 0 0.2rem; padding-left: 0.6rem; border-left: 1px solid var(--border-subtle); }
 
 /* The small chat: the same chat with less around it. */
 .app.small .shell { grid-template-columns: minmax(0, 1fr); }

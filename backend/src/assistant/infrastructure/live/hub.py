@@ -83,6 +83,11 @@ class LiveHub:
         with self._lock:
             return user_id in self._open
 
+    def online(self) -> int:
+        """How many people have a page open."""
+        with self._lock:
+            return len(self._open)
+
     def changed(self, user_id: str, topic: Topic) -> None:
         self._each(user_id, lambda connection: connection.add_topic(topic))
 

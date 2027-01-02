@@ -150,7 +150,6 @@ export default function Connections({ me, connections, requests, arrivals, compa
       <div className="canvas-inner">
         <div className="page-title">
           <div>
-            <h1>Connections</h1>
             <p>Connect your apps and choose what Autobot can do with each. Only you can change these settings.</p>
           </div>
         </div>

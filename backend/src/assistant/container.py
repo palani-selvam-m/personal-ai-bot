@@ -56,6 +56,7 @@ from assistant.infrastructure.arrivals.teams_watch import TeamsProcess, TeamsWat
 from assistant.infrastructure.live.hub import LiveHub
 from assistant.infrastructure.models.chat import embed
 from assistant.infrastructure.models.jev import JevRouter
+from assistant.infrastructure.observability.dashboard import Dashboard
 from assistant.infrastructure.observability.langfuse import Langfuse
 from assistant.infrastructure.observability.writer import TraceWriter
 from assistant.infrastructure.org.erp_identity import ErpSignIn
@@ -178,6 +179,7 @@ class Container(Assistant):
     examples: Examples  # rated answers whose users let the developer use them
     # What everyone's use of the app looks like, for administrators.
     traces: PostgresTraces
+    dashboard: Dashboard
     trace_writer: TraceWriter
     langfuse: Langfuse
     tracer: tracing.Tracer
@@ -536,7 +538,8 @@ def build_container(settings: Settings | None = None) -> Container:
     scheduler = Scheduler(settings, registry, everyones)
     traces = PostgresTraces(postgres)
     langfuse = Langfuse(settings, store.key)
-    trace_writer = TraceWriter(traces, langfuse)
+    dashboard = Dashboard(traces, live, settings.timezone)
+    trace_writer = TraceWriter(traces, langfuse, dashboard.changed)
     tracer = tracing.Tracer(trace_writer)
     assistant = build_assistant(
         settings, postgres, scheduler, jev, keys, SINGLE_USER.id, gmail, mcp, tracer=tracer,
@@ -610,6 +613,7 @@ def build_container(settings: Settings | None = None) -> Container:
             breaker,
         ),
         traces=traces,
+        dashboard=dashboard,
         trace_writer=trace_writer,
         langfuse=langfuse,
         tracer=tracer,

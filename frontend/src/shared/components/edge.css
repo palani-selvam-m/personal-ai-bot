@@ -1,0 +1,11 @@
+/* Lies on the border at the end of the first column. */
+.edge { grid-column: 1; justify-self: end; position: relative; z-index: 5; width: 13px; margin-right: -6px; cursor: col-resize;
+  touch-action: none; }
+.edge:focus-visible { outline: none; } /* the line itself lights up */
+.edge::before { content: ""; position: absolute; top: 50%; left: 4px; width: 5px; height: 36px; margin-top: -18px; border-radius: 3px;
+  background: var(--field-line); transition: background 0.15s; }
+.edge::after { content: ""; position: absolute; inset: 0 5px; border-radius: 2px; transition: background 0.15s; }
+.edge:hover::before, .edge:hover::after, .edge:focus-visible::before, .edge:focus-visible::after,
+.resizing .edge:focus::before, .resizing .edge:focus::after { background: var(--brand-500); }
+html.resizing, html.resizing * { cursor: col-resize; user-select: none; }
+html.resizing .shell { transition: none; }

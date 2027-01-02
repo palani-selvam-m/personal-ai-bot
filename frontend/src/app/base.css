@@ -41,6 +41,8 @@ button.large { padding: 0.75rem 1.1rem; font-size: 0.95rem; }
 button .line-icon, .button .line-icon { width: 16px; height: 16px; }
 button svg:not(.line-icon), .button svg:not(.line-icon) { width: 17px; height: 17px; }
 .icon-button { width: 36px; height: 36px; padding: 0; flex: none; }
+.icon-button.plain, .topbar .bell > .icon-button { border-color: transparent; background: none; }
+.icon-button.plain:hover, .topbar .bell > .icon-button:hover { background: var(--bg-subtle); }
 .icon-button .line-icon { width: 18px; height: 18px; }
 .tool-btn { width: 30px; height: 30px; padding: 0; flex: none; border-color: transparent; border-radius: 8px;
   background: none; color: var(--text-muted); }
@@ -115,13 +117,14 @@ summary { cursor: pointer; }
 .modal > div { padding: 1.25rem; overflow-y: auto; display: flex; flex-direction: column; gap: 0.9rem; }
 .end { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 0.6rem; }
 
-/* A page: title on the left, one button on the right, then its cards. */
-.canvas { flex: 1; min-height: 0; overflow-y: auto; padding: 1.75rem 1.5rem 3rem; }
+/* A page: what it is for on the left, its button on the right, then its cards. Its name is in the line on top. */
+.canvas { position: relative; flex: 1; min-height: 0; overflow-y: auto; padding: 1.75rem 1.5rem 3rem; }
 .canvas, .page-chat, .setup { background: radial-gradient(var(--dot-color) 1.25px, transparent 1.25px) 0 0 / 20px 20px var(--bg-base); }
 .canvas-inner { max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 1.1rem; }
 .canvas-inner.wide { max-width: 1040px; }
 .page-title { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 0.4rem; }
-.page-title p { color: var(--text-secondary); margin-top: 0.3rem; font-size: 0.95rem; }
+.page-title h2 { margin-bottom: 0.3rem; font-size: 1.35rem; }
+.page-title p { color: var(--text-secondary); font-size: 0.95rem; }
 .page-title > button, .page-title > a { flex: none; }
 
 @media (max-width: 760px) {

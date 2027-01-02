@@ -1,94 +1,78 @@
-import { useEffect, useState } from "react";
-import Button from "../../shared/components/Button.jsx";
-import { RetryIcon } from "../../shared/components/Icons.jsx";
+import { useState } from "react";
+import { BackIcon } from "../../shared/components/Icons.jsx";
 import Loader from "../../shared/components/Loader.jsx";
+import PageLink from "../../shared/components/PageLink.jsx";
 import Tabs from "../../shared/components/Tabs.jsx";
-import { apiGet } from "../../shared/api/client.js";
 import BotsCard from "./BotsCard.jsx";
+import Dashboard from "./Dashboard.jsx";
+import { DETAILS, Detail } from "./Details.jsx";
 import Entries from "./Entries.jsx";
-import Overview from "./Overview.jsx";
-import { KINDS, STATUS } from "./words.js";
+import { RANGES } from "./figures.js";
+import { useDashboard } from "./useDashboard.js";
+import { clock, count } from "./words.js";
 import "./activity.css";
 
+const SIGN_INS = "sign-ins";
+
 // What the app did, for how long and at what cost. The server decides who may open it.
-export default function Activity({ bots }) {
-  const [tab, setTab] = useState("overview");
-  const [days, setDays] = useState(7);
-  const [overview, setOverview] = useState(null);
-  const [error, setError] = useState("");
+// `view`: the details that are open, from the address, or nothing for the dashboard.
+export default function Activity({ view, go, bots }) {
+  const [wanted, setWanted] = useState("24h");
+  const { data, range, changing, error } = useDashboard(wanted);
+  const [part, setPart] = useState(null); // the hour or day that was clicked
   const [person, setPerson] = useState("");
-  const [kind, setKind] = useState("");
-  const [status, setStatus] = useState("");
-  const [version, setVersion] = useState(0);
 
-  const load = () =>
-    apiGet(`/activity/overview?days=${days}`).then(
-      (d) => { setOverview(d); setError(""); },
-      (e) => setError(e.message),
-    );
-  useEffect(() => {
-    let shown = true;
-    setOverview(null);
-    apiGet(`/activity/overview?days=${days}`).then(
-      (d) => { if (shown) { setOverview(d); setError(""); } },
-      (e) => shown && setError(e.message),
-    );
-    return () => { shown = false; };
-  }, [days]);
+  function open(next) {
+    // From the dashboard a card shows everything; only a click on a bar or a name narrows it.
+    setPart(null);
+    setPerson("");
+    go(next);
+  }
+  const openPart = (name, row) => { open(`activity/${name}`); setPart(row); };
+  const openPerson = (p) => { open("activity/requests"); setPerson(p.user_id); };
+  const choose = (next) => { setPart(null); setWanted(next); };
 
-  const people = overview?.people ?? [];
-  const wanted = `days=${days}&kind=${kind}&status=${status}${person ? `&person=${person}` : ""}`;
+  const words = RANGES[wanted];
   return (
-    <main className="canvas">
-      <div className="canvas-inner wide">
+    <main className="canvas" key={view}>
+      <div className="canvas-inner dash">
+        {view && <PageLink to="activity" go={open} className="link back"><BackIcon /> Back to the dashboard</PageLink>}
         <div className="page-title">
           <div>
-            <h1>Monitoring &amp; Metrics</h1>
-            <p>What the app did, how long it took and what it cost. Never what was asked or answered.</p>
+            {view && <h2>{DETAILS[view]?.[0] ?? "Sign-ins & connections"}</h2>}
+            <p>{view === "hours" ? "The last 7 days" : words.last}{!view && `, compared with ${words.before}`}</p>
           </div>
-          <Button onClick={async () => { setVersion((n) => n + 1); await load(); }}><RetryIcon /> Refresh</Button>
-        </div>
-        <BotsCard state={bots} />
-        <Tabs label="Show" value={tab} onChange={setTab}
-          items={[["overview", "Overview"], ["requests", "Requests"], ["events", "Sign-ins & connections"]]} />
-        <div className="filters">
-          <label>Time
-            <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
-              <option value={1}>Last 24 hours</option>
-              <option value={7}>Last 7 days</option>
-              <option value={30}>Last 30 days</option>
-            </select>
-          </label>
-          {tab === "requests" && (
-            <>
-              <label>Person
-                <select value={person} onChange={(e) => setPerson(e.target.value)}>
-                  <option value="">Everyone</option>
-                  {people.map((p) => <option key={p.user_id} value={p.user_id}>{p.person || "Local user"}</option>)}
-                </select>
-              </label>
-              <label>Kind
-                <select value={kind} onChange={(e) => setKind(e.target.value)}>
-                  <option value="">All</option>
-                  {Object.entries(KINDS).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-                </select>
-              </label>
-              <label>Result
-                <select value={status} onChange={(e) => setStatus(e.target.value)}>
-                  <option value="">All</option>
-                  {Object.entries(STATUS).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-                </select>
-              </label>
-            </>
-          )}
+          <div className="dash-tools">
+            {data && !error && <span className="live" title={`Updated at ${clock(data.at)}. New requests show up by themselves.`}>Live</span>}
+            {view !== "hours" && (
+              <Tabs label="Time range" value={wanted} onChange={choose} items={Object.entries(RANGES).map(([key, r]) => [key, r.name])} />
+            )}
+          </div>
         </div>
         {error && <p className="notice error" role="alert">{error}</p>}
-        {tab === "overview" && !overview && !error && <Loader label="Loading" cards={3} />}
-        {tab === "overview" && overview && (
-          <Overview data={overview} onPerson={(p) => { setPerson(p.user_id); setTab("requests"); }} />
+        {!data && !error && <Loader label="Loading" cards={3} />}
+        {data?.lost > 0 && (
+          <p className="notice">{count(data.lost)} entries were lost since the app started, because the database could not be used.</p>
         )}
-        {tab === "requests" && <Entries key="requests" path={`/activity/requests?${wanted}`} version={version} />}
-        {tab === "events" && <Entries key="events" events path={`/activity/events?days=${days}`} version={version} />}
+        {bots?.paused && !view && <BotsCard state={bots} />}
+        {data && (
+          <div className="dash-body" aria-busy={changing}>
+            {!view && <Dashboard {...{ data, range }} go={open} onPart={openPart} onPerson={openPerson} />}
+            {DETAILS[view] && (
+              <Detail name={view} {...{ data, range, part, person }} onPart={setPart} onPerson={setPerson} onOpenPerson={openPerson} />
+            )}
+            {view === SIGN_INS && <Entries events path={`/activity/events?since=${encodeURIComponent(data.since)}`} />}
+          </div>
+        )}
+        {!view && data && (
+          <>
+            {!bots?.paused && <BotsCard state={bots} />}
+            <p className="dash-end muted">
+              It never shows what was asked or answered.{" "}
+              <PageLink to={`activity/${SIGN_INS}`} go={open} className="link">See sign-ins &amp; connections</PageLink>
+            </p>
+          </>
+        )}
       </div>
     </main>
   );

@@ -91,7 +91,6 @@ export default function Memory({ memories, onChange }) {
       <div className="canvas-inner">
         <div className="page-title">
           <div>
-            <h1>Memory, Rules &amp; Playbooks</h1>
             <p>Teach Autobot your team's conventions. Rules apply automatically across every conversation.</p>
           </div>
           {configured && (

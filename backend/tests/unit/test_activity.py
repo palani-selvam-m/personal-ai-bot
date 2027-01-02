@@ -536,6 +536,30 @@ def test_only_listed_people_see_the_activity(tmp_path, vault, admins, user, stat
         assert len(reply.json()["items"]) == 50 and reply.json()["more"]
 
 
+def test_the_dashboard_is_for_administrators_and_names_people_for_langfuse(tmp_path, vault):
+    settings = Settings(
+        _env_file=None, data_dir=tmp_path, onboarding_enabled=True, admin_emails=RAJ
+    )
+    container = build_container(settings)
+    container.traces = Listing()
+
+    class Found:
+        async def read(self, name):
+            return {"range": name, "people": [{"user_id": "1"}]}
+
+    container.dashboard = Found()
+    client = TestClient(create_app(container), base_url="http://localhost", client=HERE)
+    assert client.get("/api/activity/dashboard").status_code == 401
+    client.cookies.set("tl_session", container.sessions.create(vault.join(ELI)))
+    assert client.get("/api/activity/dashboard").status_code == 403
+    client.cookies.set("tl_session", container.sessions.create(vault.join(RAJ)))
+    found = client.get("/api/activity/dashboard?range=7d").json()
+    assert (found["range"], found["lost"]) == ("7d", 0) and found["people"][0]["code"]
+    assert client.get("/api/activity/dashboard?range=1y").status_code == 422
+    for wrong in ("since=yesterday", "since=2027-01-02T10:00:00", "status=odd"):
+        assert client.get(f"/api/activity/requests?{wrong}").status_code == 422
+
+
 def test_sign_ins_connections_and_failures_are_recorded(tmp_path, vault):
     settings = Settings(_env_file=None, data_dir=tmp_path, onboarding_enabled=True)
     container, sink = build_container(settings), Sink()

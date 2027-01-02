@@ -2,11 +2,13 @@
 
 import json
 import uuid
+from datetime import UTC, datetime
 
 import pytest
 
 from assistant.domain.entities.conversation import SavedMessage
 from assistant.domain.errors import DomainError
+from assistant.domain.policies.health import window
 from assistant.infrastructure.persistence.ratings import Examples, PostgresRatings
 from assistant.infrastructure.persistence.traces import PostgresTraces
 from tests.integration.test_persistence import ID, KEYS, chats_of, needs_server, with_database
@@ -78,7 +80,9 @@ def test_it_goes_with_the_chat_and_monitoring_only_counts():
         chat, trace = await answered(database)
         await ratings.rate(trace, "up", [])
         await ratings.allow(trace)
-        found = await PostgresTraces(database).overview(7)
+        found = await PostgresTraces(database).metrics(
+            window("7d", datetime.now(UTC)), "UTC"
+        )
         assert found["ratings"] == {"good": 1, "bad": 0, "examples": 1}
         assert "late" not in json.dumps(found, default=str)
         await chats_of(database, "asha").delete(chat)

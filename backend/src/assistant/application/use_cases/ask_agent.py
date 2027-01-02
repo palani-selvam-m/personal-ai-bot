@@ -180,7 +180,8 @@ class AskAgent:
         try:
             await self._conversations.append(conversation_id, [asked, reply])
         except DomainError as error:
-            return replace(answer, warnings=[*answer.warnings, f"This chat was not saved. {error}"])
+            problem = f"This chat couldn't be saved. {error}"
+            return replace(answer, warnings=[*answer.warnings, problem])
         if self._notes:
             said = [*(m.content for m in before), question, answer.text]
             self._notes.after_answer(conversation_id, said, began=not before)

@@ -552,7 +552,7 @@ def test_an_unreachable_database_is_not_tried_again_at_once(monkeypatch):
 
     async def run():
         for _ in range(3):
-            with pytest.raises(DomainError, match="could not be reached: refused"):
+            with pytest.raises(DomainError, match="connect to the database.*refused"):
                 await memories.recall("x")
 
     asyncio.run(run())

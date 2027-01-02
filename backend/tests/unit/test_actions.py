@@ -168,12 +168,12 @@ def test_confirmed_actions_are_carried_out_and_read_back():
 @pytest.mark.parametrize(
     ("action", "says"),
     [
-        (task("T-1", modified="2026-12-04 08:00:00"), "edited after I checked it"),
-        (task("T-1", from_state="Draft"), "already in Pending Review"),
-        (task("T-9"), "Not done"),
+        (task("T-1", modified="2026-12-04 08:00:00"), "changed after it was checked"),
+        (task("T-1", from_state="Draft"), "already Pending Review"),
+        (task("T-9"), "Failed: "),
         (task("T-1", doctype="Expense Claim"), "not something I may do"),
         (task("T-1", decision="delete"), "not something I may do"),
-        (task("T-1", to_state="Paid"), "does not offer"),
+        (task("T-1", to_state="Paid"), "no longer available"),
     ],
 )
 def test_anything_that_is_not_as_confirmed_is_left_alone(action, says):

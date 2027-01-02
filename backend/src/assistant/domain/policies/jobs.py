@@ -120,19 +120,19 @@ def check_change(details: Details, end: datetime, started: datetime, now: dateti
     """Refuses another end for something that is running."""
     old = end_of(details)
     if old is None:
-        raise DomainError("The end of this one cannot be changed.")
+        raise DomainError("The end time can't be changed for this task.")
     if old <= now:
-        raise DomainError("Its time is already over. Ask again instead.")
+        raise DomainError("This request has expired. Please ask again.")
     check_wait(end, now)
     if end > started + MAX_DURATION:
-        raise DomainError(f"It can take at most {MAX_DURATION.days} days from its start.")
+        raise DomainError(f"The maximum duration is {MAX_DURATION.days} days from the start.")
     if isinstance(details, Ask) and any(now < r.at and r.at >= end for r in details.reminders):
         raise DomainError("The last reminder must be before the deadline.")
 
 
 def check_wait(end: datetime, now: datetime) -> None:
     if end < now + SHORTEST_WAIT - timedelta(minutes=1):  # the time between looking and clicking
-        raise DomainError("Give it at least one hour.")
+        raise DomainError("Allow at least one hour.")
 
 
 def check(details: Details, now: datetime) -> None:
@@ -156,9 +156,9 @@ def check(details: Details, now: datetime) -> None:
 
 def _check_notice(notice: Notice, now: datetime) -> None:
     if not notice.people:
-        raise DomainError("Nobody is chosen.")
+        raise DomainError("Select at least one person.")
     if len(notice.people) > access.MAX_PEOPLE:
-        raise DomainError(f"At most {access.MAX_PEOPLE} people can be told at once.")
+        raise DomainError(f"You can select up to {access.MAX_PEOPLE} people.")
     if not notice.message.strip():
         raise DomainError("The message is empty.")
     if len(notice.message) > MAX_TEXT:
@@ -168,9 +168,9 @@ def _check_notice(notice: Notice, now: datetime) -> None:
 
 def _check_ask(ask: Ask, now: datetime) -> None:
     if not ask.people:
-        raise DomainError("Nobody is chosen to ask.")
+        raise DomainError("Select at least one person.")
     if len(ask.people) > MAX_PEOPLE:
-        raise DomainError(f"At most {MAX_PEOPLE} people can be asked at once.")
+        raise DomainError(f"You can select up to {MAX_PEOPLE} people.")
     if len(ask.reminders) > MAX_REMINDERS:
         raise DomainError(f"At most {MAX_REMINDERS} reminders are possible.")
     for text in (ask.message, *(r.text for r in ask.reminders)):
@@ -196,9 +196,9 @@ def _check_ask(ask: Ask, now: datetime) -> None:
 
 def _check_end(end: datetime, now: datetime) -> None:
     if end <= now:
-        raise DomainError("The end time has already passed.")
+        raise DomainError("Choose an end time in the future.")
     if end > now + MAX_DURATION:
-        raise DomainError(f"It can take at most {MAX_DURATION.days} days.")
+        raise DomainError(f"The maximum duration is {MAX_DURATION.days} days.")
 
 
 def _check_schedule(schedule: Schedule) -> None:
@@ -217,11 +217,11 @@ def fitted(poll: Poll, now: datetime) -> tuple[Poll, str]:
     changes = []
     if 0 < poll.every < SHORTEST:
         poll = replace(poll, every=SHORTEST)
-        changes.append(f"The shortest time between two checks is {SHORTEST} minutes.")
+        changes.append(f"Checks must be at least {SHORTEST} minutes apart.")
     last = now + MAX_DURATION - timedelta(minutes=1)
     if _is_frequent(poll, now) and (poll.until is None or poll.until > last):
         if poll.until:
-            changes.append(f"It can go on for at most {MAX_DURATION.days} days.")
+            changes.append(f"The maximum duration is {MAX_DURATION.days} days.")
         poll = replace(poll, until=last)
     return poll, " ".join(changes)
 
@@ -234,13 +234,13 @@ def _check_poll(poll: Poll, now: datetime) -> None:
     if poll.every and poll.cron:
         raise DomainError("Choose either a number of minutes or fixed times.")
     if poll.every < 0 or 0 < poll.every < SHORTEST:
-        raise DomainError(f"There must be at least {SHORTEST} minutes between two checks.")
+        raise DomainError(f"Checks must be at least {SHORTEST} minutes apart.")
     if len(poll.cron) > MAX_CRONS:
         raise DomainError(f"At most {MAX_CRONS} different times are possible.")
     if poll.until is None and not poll.cron and not poll.every:
         raise DomainError("Say when to check.")
     if poll.until and poll.until <= now:
-        raise DomainError("The end time has already passed.")
+        raise DomainError("Choose an end time in the future.")
     if _is_frequent(poll, now):
         if poll.until is None:
             raise DomainError("Say when it ends.")
@@ -248,7 +248,7 @@ def _check_poll(poll: Poll, now: datetime) -> None:
     if not upcoming(poll, now, 1):
         raise DomainError("It would end before the first check.")
     if any(b - a < timedelta(minutes=SHORTEST) for a, b in pairwise(_soon(poll, now))):
-        raise DomainError(f"There must be at least {SHORTEST} minutes between two checks.")
+        raise DomainError(f"Checks must be at least {SHORTEST} minutes apart.")
 
 
 def _is_frequent(poll: Poll, now: datetime) -> bool:

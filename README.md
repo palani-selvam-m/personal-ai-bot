@@ -334,8 +334,8 @@ as you and with your ERP permissions. It cannot be undone here.
 - Possible: completing or rejecting tasks in Pending Review, and approving or rejecting leave
   requests in Draft. At most 20 at a time.
 - A suggestion lapses after 24 hours, or when the record is edited after it was checked.
-- **Communication** lists what is waiting and, under Done, what was decided. This log is kept for a year.
-- If it is not clear whether something was done, Done says **Please check**. Look there first, then press
+- **Communication** lists what is waiting and, under Completed, what was decided. This log is kept for a year.
+- If it is not clear whether something was done, Completed says **Needs review**. Look there first, then press
   **Mark as sent** or **Send again**. The second only puts the card back: it is sent after one more click.
   **Try again** does the same for what failed.
 - Only on the computer running the app, never through ngrok.

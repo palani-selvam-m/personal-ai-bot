@@ -84,7 +84,7 @@ PING = '{"type": "ping"}\n'
 def spoken(error: Exception, request: Request) -> str:
     """The details help whoever runs the app; for everyone else they are in its log."""
     if request.app.state.container.settings.public_url:
-        return "Something went wrong. Try again, or tell the person running the app."
+        return "Something went wrong. Try again or contact your administrator."
     return f"{type(error).__name__}: {error}"
 
 

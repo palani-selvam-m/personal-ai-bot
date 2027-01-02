@@ -57,6 +57,8 @@ from assistant.domain.policies.jobs import (
 CLOCKS_DIFFER = timedelta(minutes=2)  # between this computer and Teams, at most
 KEEP_TRYING = timedelta(hours=1)  # to read the last replies, after the deadline
 SENT = ("sent", "unknown")  # they may have got it, so they may reply
+INTERRUPTED = "Sending was interrupted. Check Teams to see whether it was sent."
+UNCONFIRMED = "Teams didn't confirm this. Check Teams before trying again."
 CHECK = """{question}
 
 (This is an automatic check that the user set up. It is now {now}.{since} Look it up now. Report
@@ -236,7 +238,7 @@ class RunJobs:
             await self._store.ran(job.id, news)
             await self._tell(job, news, answer)
         await self._store.note(
-            job.id, f"{when}: {'found something' if news else 'nothing new'}"
+            job.id, f"{when}: {'New results' if news else 'No updates'}"
         )
         return next_at
 
@@ -262,9 +264,9 @@ class RunJobs:
             before = f"Found until then:\n\n{job.told}\n\n" if job.told else ""
             await self._finish(job, "failed", f"{before}The last check failed: {problem}")
             return
-        await self._store.note(job.id, f"{when}: could not check. {problem}")
+        await self._store.note(job.id, f"{when}: Check failed. {problem}")
         if await self._store.missed(job.id) == TELL_AFTER:  # once, not every time
-            text = f"The last {TELL_AFTER} checks failed: {problem}\n\nI keep trying."
+            text = f"The last {TELL_AFTER} checks failed: {problem}\n\nAutobot will keep trying."
             await self._store.ran(job.id, text)
             await self._tell(job, text)
 
@@ -290,9 +292,9 @@ class RunJobs:
             await self._finish(job, "done", f"{name} is now in **{state}**.")
         elif over:
             wanted = " or ".join(watch.targets) or "another state"
-            verdict = "It is" if met else "It is not"
+            verdict = "Reached" if met else "Did not reach"
             await self._finish(
-                job, "done", f"{verdict} in {wanted}: {name} is in **{state}**, {spoken_time(now)}."
+                job, "done", f"{verdict} {wanted}: {name} is in **{state}**, {spoken_time(now)}."
             )
         else:
             await self._store.note(job.id, f"Still in {state}")
@@ -343,7 +345,7 @@ class RunJobs:
             await self._store.show(job.id, standing.steps)
         if not standing.done:
             if now >= way.deadline + KEEP_TRYING:
-                await self._finish(job, "failed", standing.text or "Nobody answered in time.")
+                await self._finish(job, "failed", standing.text or "No one answered in time.")
                 return None
             waiting = ", ".join(standing.waiting_for)
             await self._store.note(
@@ -387,7 +389,7 @@ class RunJobs:
             text += f"\n- {len(standings) - len(over)} more gave no answer in time"
         through = dict.fromkeys(name for person in notice.people for name in person.through)
         if through and not notice.direct:
-            text += f"\n\nIt went through {', '.join(through)}, who can see it too."
+            text += f"\n\n{', '.join(through)} can also see this."
         await self._finish(job, "done" if any(s.answered for s in over) else "failed", text)
         try:
             await self._withdraw(job)
@@ -413,7 +415,7 @@ class RunJobs:
             reason = _text(error)
             if _never_sent(job, ask) and now > job.decided_at + START_WITHIN:
                 await self._finish(
-                    job, "failed", f"Nothing was sent, because Teams could not be used. {reason}"
+                    job, "failed", f"Nothing was sent because Teams is unavailable. {reason}"
                 )
                 return None
             if now < ask.deadline + KEEP_TRYING:
@@ -472,14 +474,14 @@ class RunJobs:
                     person,
                     step,
                     "sent" if found else "unknown",
-                    "" if found else "The app stopped while sending. Check the chat in Teams.",
+                    "" if found else INTERRUPTED,
                 )
             if state is not None:
                 continue
             if not await self._store.claim_message(job.id, person, step, text, now):
                 continue
             if step == 0 and now > job.decided_at + START_WITHIN:
-                note = "Not sent: too much time had passed since you confirmed it."
+                note = "Not sent: the approval expired."
                 await self._store.settle_message(job.id, person, step, "failed", note)
                 continue
             try:
@@ -487,9 +489,9 @@ class RunJobs:
                     await chats.send(person.chat_id, text)
                 outcome = "sent", ""
             except Refused as error:
-                outcome = "failed", f"Teams refused: {error}"
+                outcome = "failed", f"Rejected by Teams: {error}"
             except Exception as error:
-                outcome = "unknown", f"Teams did not confirm it. Check the chat. {_text(error)}"
+                outcome = "unknown", f"{UNCONFIRMED} {_text(error)}"
             if outcome[0] == "unknown":
                 try:
                     if await self._find(chats, person, text, now):
@@ -562,10 +564,10 @@ def _last_words(poll: Poll, news: str, told: str, when: str) -> str:
     if poll.report == "always":
         return news
     if not poll.every and not poll.cron:
-        return news or "I looked, and there was nothing."
+        return news or "Final check complete. No results found."
     if told:
-        return f"That was the last check. This is what was found:\n\n{told}"
-    return f"That was the last check, {when}. Nothing was found."
+        return f"Final check complete. Results:\n\n{told}"
+    return f"Final check complete, {when}. No results found."
 
 
 def _shortened(told: str) -> str:
@@ -578,7 +580,7 @@ def _shortened(told: str) -> str:
 
 def _seen_by(way: Chain) -> str:
     names = dict.fromkeys(name for target in way.people for name in target.through)
-    return f"Asked through {', '.join(names)}, who can see the question and the answer."
+    return f"Asked through {', '.join(names)}. They can also see this."
 
 
 def is_met(watch: Watch, states: list[str]) -> bool:

@@ -15,7 +15,7 @@ from assistant.interfaces.http.middleware.current_user import CurrentUser, may_e
 
 def require_editor(request: Request, user: CurrentUser) -> None:
     if not may_edit_chart(request.app.state.container.settings, user.identity):
-        raise HTTPException(403, "Only the people in ADMIN_EMAILS can open the team chart.")
+        raise HTTPException(403, "You don't have permission to view this page.")
 
 
 router = APIRouter(

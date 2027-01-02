@@ -25,9 +25,9 @@ You already made a plan for this message, and it cannot be used as it is:
 Make the whole plan again, by the same rules. Do not add anything the user did not ask for."""
 
 NOT_DONE = (
-    "I have not done this: I could not work out where, or with what exactly. Nothing was changed, "
-    "sent or prepared for it. Please tell me once more, with the place (such as Teams, mail or the "
-    "ERP) and the exact name of the person, group or record."
+    "I couldn't complete this because some details were unclear. Nothing was changed, sent or "
+    "prepared. Please include the app (such as Teams, email or the ERP) and the exact name of the "
+    "person, group or record."
 )
 
 

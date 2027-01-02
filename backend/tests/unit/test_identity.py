@@ -141,7 +141,7 @@ def test_signing_in_again_opens_the_same_identity(world):
 
 @pytest.mark.parametrize(
     ("employee", "said"),
-    [(None, "no employee record"), (Employee("SS9", "x@company.com", "X", False), "not active")],
+    [(None, "No employee record"), (Employee("SS9", "x@company.com", "X", False), "inactive")],
 )
 def test_without_an_active_employee_there_is_no_access_and_nothing_is_kept(world, employee, said):
     browser = world.browser()
@@ -217,7 +217,7 @@ def test_someone_who_left_loses_access_and_their_jobs_stop(world):
     assert browser.get("/api/memories").status_code == 401
     assert world.vault.people[user_id].active is False
     assert world.page(browser)["step"] == "sign_in"
-    assert "not active" in world.sign_in(browser, gone)
+    assert "inactive" in world.sign_in(browser, gone)
 
 
 def end_erp_sign_in(world, refusal="signed out"):
@@ -256,7 +256,7 @@ def test_while_the_erp_is_away_only_those_signed_in_stay(world):
     world.erp.problem = ConnectionError("away")
     assert world.page(browser)["step"] == "ready"
     new = world.browser()
-    assert "could not be asked" in world.sign_in(new)
+    assert "Couldn't reach the ERP" in world.sign_in(new)
     assert world.page(new)["step"] == "sign_in"
 
 

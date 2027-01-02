@@ -181,7 +181,7 @@ def test_the_key_can_come_from_the_settings(tmp_path):
 @pytest.mark.parametrize(
     ("status", "reason", "said"),
     [
-        (400, "Mail service not enabled", "no Gmail mailbox"),
+        (400, "Mail service not enabled", "doesn't have Gmail"),
         (403, "Gmail API has not been used in project 1 before or it is disabled.", "switched on"),
         (403, "Delegation denied", "403"),
     ],

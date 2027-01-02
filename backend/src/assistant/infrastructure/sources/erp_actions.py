@@ -28,6 +28,12 @@ FIELDS = {
 }
 
 
+EDITED = (
+    "Not applied: this record changed after it was checked. Ask Autobot to check again."
+)
+GONE = "Not applied: this step is no longer available to you in the ERP."
+
+
 class ErpRefused(DomainError):
     """The ERP answered, and the answer was no."""
 
@@ -139,22 +145,20 @@ class ErpActionRunner:
             # Each action handles its own failures, so this was the connection, between actions.
             for action in actions:
                 if action.id not in done:
-                    yield action, Outcome("failed", f"Not done: no connection to the ERP. {error}")
+                    yield action, Outcome("failed", f"Failed: couldn't connect to the ERP. {error}")
 
     async def _run(self, tools: dict[str, BaseTool], action: Action) -> Outcome:
         try:
             name = workflow_action(action.doctype, action.decision)
             record = await read_record(tools, action.doctype, action.record)
         except Exception as error:
-            return Outcome("failed", f"Not done: {_text(error)}")
+            return Outcome("failed", f"Failed: {_text(error)}")
         if record.state != action.from_state:
-            return Outcome("failed", f"Not done: it is already in {record.state}.")
+            return Outcome("failed", f"No change needed: it's already {record.state}.")
         if record.modified != action.modified:
-            return Outcome(
-                "failed", "Not done: it was edited after I checked it. Ask me to check it again."
-            )
+            return Outcome("failed", EDITED)
         if record.next_states.get(name) != action.to_state:
-            return Outcome("failed", "Not done: the ERP does not offer you this step any more.")
+            return Outcome("failed", GONE)
 
         refusal = ""
         try:
@@ -178,10 +182,10 @@ class ErpActionRunner:
         if state == action.to_state:
             return Outcome("done", f"Now {state} in the ERP.")
         if refusal and state == action.from_state:
-            return Outcome("failed", f"The ERP refused: {refusal}")
-        shown = f"It shows {state}." if state else "Its state could not be read."
+            return Outcome("failed", f"Rejected by the ERP: {refusal}")
+        shown = f"It shows {state}." if state else "Couldn't verify the result."
         return Outcome(
-            "unknown", f"The ERP did not confirm the change. {shown} Check it there first."
+            "unknown", f"The ERP didn't confirm this. {shown} Check the ERP before trying again."
         )
 
 

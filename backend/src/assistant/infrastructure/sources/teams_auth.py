@@ -143,7 +143,7 @@ class TeamsAuth:
                         self.login = {"state": "connected", "url": "", "code": "", "detail": ""}
                         return True
                 self._tracer.event("connect", "teams", TimeoutError())
-                self._fail("The code expired. Start again.")
+                self._fail("This code has expired. Please start again.")
         except Exception as error:
             self._tracer.event("connect", "teams", error)
             self._fail(explain(error))

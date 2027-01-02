@@ -111,21 +111,21 @@ class Chart:
         if place.role not in ROLES:
             raise DomainError("There is no such role.")
         if place.reports_to == place.user_id:
-            raise DomainError("Nobody can report to themselves.")
+            raise DomainError("A person can't report to themselves.")
         if place.reports_to:
             leader = self.places.get(place.reports_to)
             if leader is None:
                 raise DomainError("The person above is not on the chart.")
             if _RANK[leader.role] >= _RANK[place.role]:
                 raise DomainError(
-                    f"A {ROLES[place.role]} cannot report to a {ROLES[leader.role]}. "
-                    "Whoever is above needs a higher role."
+                    f"A {ROLES[place.role]} can't report to a {ROLES[leader.role]}. "
+                    "Managers need a higher role."
                 )
         for other in self.places.values():
             if other.reports_to == place.user_id and _RANK[other.role] <= _RANK[place.role]:
                 raise DomainError(
-                    f"{other.name} reports to them and is a {ROLES[other.role]}, so they need a "
-                    "higher role than that. Move the team first."
+                    f"{other.name} ({ROLES[other.role]}) reports to this person. "
+                    f"Move {other.name} first, or choose a higher role."
                 )
         return Chart({**self.places, place.user_id: place})
 

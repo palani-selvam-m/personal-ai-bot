@@ -122,7 +122,7 @@ def test_only_so_many_at_once():
             await runs.start("a", asked(2), slow, Store())
         await runs.start("a", asked(3, OTHER), slow, Store())
         await runs.start("a", asked(4, ""), slow, Store())
-        with pytest.raises(DomainError, match="At most 3"):
+        with pytest.raises(DomainError, match="up to 3 answers"):
             await runs.start("a", asked(5, ""), slow, Store())
         await runs.start("b", asked(1), slow, Store())  # somebody else's are their own
         await runs.close()
@@ -187,7 +187,7 @@ def test_failures_are_told(monkeypatch):
             (refused, "No data source is connected yet."),
             (broken, "Something went wrong."),
             (nothing, "Something went wrong."),
-            (forever, "This took too long, so I stopped. Try again."),
+            (forever, "This took too long and was stopped. Please try again."),
         ):
             runs = RunAnswers(Live())
             monkeypatch.setattr(run_answers, "LONGEST", 0.02 if events is forever else 60)

@@ -498,7 +498,7 @@ def test_a_question_confirmed_long_ago_is_not_sent():
         await world.run()
         assert world.sent == []
         assert world.job.status == "failed"
-        assert "too much time" in world.job.result
+        assert "approval expired" in world.job.result
 
     asyncio.run(test())
 
@@ -571,7 +571,7 @@ def test_a_watch_says_so_if_it_never_happens():
         world = World(records=[(START, "Working")])
         await world.start(WATCH)
         await world.run()
-        assert world.job.result.startswith("It is not in Pending Review: TASK-1")
+        assert world.job.result.startswith("Did not reach Pending Review: TASK-1")
 
     asyncio.run(test())
 
@@ -583,7 +583,7 @@ def test_a_watch_for_any_change_and_one_that_looks_once():
         await world.run()
         assert "**Pause**" in world.job.result
 
-        for state, verdict in (("Working", "It is not in"), ("Pending Review", "It is in")):
+        for state, verdict in (("Working", "Did not reach"), ("Pending Review", "Reached")):
             world = World(records=[(START, state)])
             await world.start(replace(WATCH, only_at_end=True))
             await world.run()
@@ -638,10 +638,10 @@ def test_confirming_checks_everything_again():
     async def test():
         world = World()
         (job,) = await world.store.add([Job("Ask", question())], CHAT)
-        with pytest.raises(DomainError, match="Nobody"):
+        with pytest.raises(DomainError, match="Select at least one person"):
             await world.manage.confirm(job.id, [])
         world.scheduler.broken = True
-        with pytest.raises(DomainError, match="could not be started"):
+        with pytest.raises(DomainError, match="Couldn't start this"):
             await world.manage.confirm(job.id)
         assert world.store.kept[job.id].status == "waiting"
         world.scheduler.broken = False
@@ -659,7 +659,7 @@ def test_confirming_checks_everything_again():
         many = await world.store.add([Job("Watch", WATCH)] * 20, CHAT)
         for job in many[:19]:
             await world.manage.confirm(job.id)
-        with pytest.raises(DomainError, match="already running"):
+        with pytest.raises(DomainError, match="follow-ups running"):
             await world.manage.confirm(many[19].id)
 
     asyncio.run(test())
@@ -672,7 +672,7 @@ def test_confirming_checks_everything_again():
         ({"message": "Hi @[Everyone](everyone)"}, "mentions"),
         ({"message": " "}, "empty"),
         ({"deadline": at(20)}, "14 days"),
-        ({"deadline": at(4, 9)}, "passed"),
+        ({"deadline": at(4, 9)}, "in the future"),
         ({"deadline": at(5, 10)}, "before the deadline"),
         ({"reminders": [Reminder(at(5, 20), "x")]}, "9:00 to 19:00"),
         ({"reminders": [Reminder(at(4, 10, 30), "x")]}, "one hour"),

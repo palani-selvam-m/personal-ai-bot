@@ -51,7 +51,7 @@ class Scheduler:
         self._activities = Activities(jobs)
         self._task: asyncio.Task | None = None
         self._client: Client | None = None
-        self.problem = "Follow-ups are still starting. Try again in a moment."
+        self.problem = "Follow-ups are starting up. Try again in a moment."
         self.ui = ""  # the address of Temporal's own page, while it runs. Never give it out
 
     def open(self) -> None:
@@ -134,7 +134,7 @@ class Scheduler:
             except asyncio.CancelledError:
                 raise
             except Exception as error:
-                self.problem = f"Follow-ups cannot run at the moment. {error}"
+                self.problem = f"Follow-ups are temporarily unavailable. {error}"
                 log.exception("Follow-ups stopped, trying again in %s seconds", RETRY)
             finally:
                 self._client = None

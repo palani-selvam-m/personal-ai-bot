@@ -30,7 +30,7 @@ from assistant.application.ports.requests import (
 from assistant.application.ports.turns import Turns
 from assistant.domain.entities.leg import Leg
 from assistant.domain.entities.timeline import Step
-from assistant.domain.errors import Busy, DomainError
+from assistant.domain.errors import DomainError
 from assistant.domain.policies.access import (
     ANSWER_TIME,
     LABELS,
@@ -51,7 +51,10 @@ from assistant.domain.policies.jobs import MAX_DURATION
 NOT_CERTAIN = " (not certain)"
 NOTHING = "The assistant found nothing that answers it."
 KEYS = UUID("6f6b7f0e-7b0c-4a55-9d2e-0a8f4a7f7c11")
-REFUSED = Reply("refused", "This is not shared with you.")
+CLOSED = "This question is closed, or a draft is still being written."
+ONLY_CONFIRM = "This message only needs to be marked as read or replied to."
+TOO_MANY = f"You already have {MAX_WAITING} unanswered questions with this person."
+REFUSED = Reply("refused", "This hasn't been shared with you.")
 log = logging.getLogger("assistant")
 
 
@@ -318,7 +321,7 @@ class Orchestrator:
             r for r in await self._store.waiting(asked.owner) if r.requester == asked.requester
         ]
         if len(waiting) >= MAX_WAITING:
-            return Reply("refused", f"{MAX_WAITING} of your questions already wait for an answer.")
+            return Reply("refused", TOO_MANY)
         request, new = await self._store.create(
             request_id_of(asked.requester, key), asked.requester, asked.owner, topics,
             asked.question, asked.leg, asked.origin, wanted, draft, until,
@@ -360,7 +363,7 @@ class Orchestrator:
         if not request or not await self._store.decide(
             owner, request_id, status, text if send else ""
         ):
-            raise DomainError("That question is not waiting for you.")
+            raise DomainError("This question is no longer open.")
         self._tracer.of(owner).event("answer", "send" if send else "decline", cause=request.trace)
         await self._keep(
             request.requester,
@@ -398,7 +401,7 @@ class Orchestrator:
         """The owner's click on Try again. The question stays theirs to answer meanwhile."""
         found = await self._store.get(request_id)
         if found and found.notice:
-            raise DomainError("This is a message to confirm. There is nothing to look up.")
+            raise DomainError(ONLY_CONFIRM)
         if found and found.owner == owner and found.talk and found.talk[-1].by == "owner":
             # It never got to what the owner told it last, so it does that now.
             request = await self._store.tell(owner, request_id, found.talk, found.draft)
@@ -417,15 +420,18 @@ class Orchestrator:
             raise DomainError(f"A message can have at most {MAX_TEXT} characters.")
         request = await self._store.get(request_id)
         if not request or request.owner != owner or request.status != "pending":
-            raise DomainError("That question is not waiting for you, or a draft is being written.")
+            raise DomainError(CLOSED)
         if request.notice:
-            raise DomainError("This is a message to confirm. Reply to it directly.")
+            raise DomainError(ONLY_CONFIRM)
         if left(request) < 1:
-            raise DomainError("That was the last message for this question. Write the answer.")
+            raise DomainError(
+                "You've reached the message limit for this question. "
+                "Please write the answer yourself."
+            )
         said = [*request.talk, Line("owner", text)]
         changed = await self._store.tell(owner, request_id, said, draft.strip())
         if not changed:
-            raise DomainError("That question is not waiting for you, or a draft is being written.")
+            raise DomainError(CLOSED)
         self._start_draft(changed)
 
     async def resume(self) -> None:
@@ -485,12 +491,7 @@ class Orchestrator:
                     draft, say = await self._look(request, seen, still)
         except Exception as error:  # never repeated by itself: every attempt costs tokens
             log.warning("No draft: %s", type(error).__name__)
-            why = (
-                "Your assistant's AI is away or at its limit."
-                if isinstance(error, Busy)
-                else "Your assistant could not finish this."
-            )
-            note = f"{why} Try again, or write the answer yourself."
+            note = "Autobot couldn't draft an answer. Try again or write your own."
         try:
             await self._store.save_draft(request.id, draft, note, say)
         except DomainError as error:
@@ -534,7 +535,7 @@ class Orchestrator:
         problems = await self._problems(owner, shared, failed)
         if first and seen and not seen.text and not topics:
             problems.append(
-                "I could not finish looking. Press “Generate new answer” to let me try."
+                "The search didn't finish. Select “Generate new answer” to try again."
             )
         looked = [t for t in SOURCES if set(SOURCES[t]) & read]
         return draft, _opening(looked, draft, saw if looked else "", _doubts(checked), problems)
@@ -652,7 +653,7 @@ class Orchestrator:
         connected = await self._responder.connected(owner)
         sources = {s for t in topics for s in _sources(t, connected)}
         if not sources:
-            raise DomainError("No source is connected.")
+            raise DomainError("No apps connected yet.")
         asker, name, *others = await self._names(requester, owner, *about)
         async with patient(ANSWER_TIME, MOST_TIME):
             answer = await self._responder.answer(owner, asker, name, question, sources, others)
@@ -727,8 +728,8 @@ def _bullets(parts: list[str]) -> str:
 def _not_shared(off: list[RequestType], parts: list[str]) -> str:
     """Written by code: a model could make "there is none" of it."""
     names = " and ".join(LABELS[t] for t in off)
-    verb = "are" if len(off) > 1 else "is"
-    return f"This could not be checked, because {names} {verb} not shared:\n{_bullets(parts)}"
+    verb = "aren't" if len(off) > 1 else "isn't"
+    return f"Not checked because {names} {verb} shared:\n{_bullets(parts)}"
 
 
 def _opening(
@@ -738,18 +739,20 @@ def _opening(
     parts = []
     if looked:
         listed = " and ".join(LABELS[t] for t in looked)
-        parts.append(f"I looked in your {listed}. " + (
-            "The answer below is what I found." if draft else "I found nothing that answers this."
-        ))  # fmt: skip
+        parts.append(
+            f"I searched your {listed}. The answer below is what I found."
+            if draft
+            else f"I searched your {listed} and found no answer."
+        )
     elif draft:
-        parts.append("The answer below is what I found so far. Nothing was sent yet.")
+        parts.append("Here's what I found so far. Nothing has been sent.")
     if saw and not draft:
         parts.append(f"What I saw:\n{saw}")
     parts += problems
     if doubts:
         if draft:  # otherwise it is all that the card shows above
-            parts.append(f"Still open:\n{_bullets(doubts)}")
-        parts.append("Can you help me with this? Tell me what you know, or where I should look.")
+            parts.append(f"Still unanswered:\n{_bullets(doubts)}")
+        parts.append("Tell me what you know, or where to look.")
     else:
         parts.append("Please check it before you send it.")
     return "\n\n".join(parts)
@@ -780,7 +783,7 @@ def _standing(request: BotRequest) -> Reply:
         case "answered":
             return Reply("answered", request.answer, **common)
         case "rejected":
-            return Reply("refused", "They declined to answer.", **common)
+            return Reply("refused", "Declined to answer.", **common)
         case "expired":
-            return Reply("failed", "They did not answer in time.", **common)
+            return Reply("failed", "No answer in time.", **common)
     return Reply("failed", "The question was withdrawn.", **common)

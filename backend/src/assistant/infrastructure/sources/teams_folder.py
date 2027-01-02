@@ -89,7 +89,9 @@ class TeamsFolder:
         if "token" in said:
             return said["token"], said["ends"] / 1000
         if said["ended"]:
-            raise SignInEnded("The Teams sign-in has ended. Disconnect Teams and connect it again.")
+            raise SignInEnded(
+                "Your Teams session has expired. Please disconnect Teams and connect it again."
+            )
         raise ConnectionError("Teams gave no token.")
 
     @asynccontextmanager

@@ -33,7 +33,7 @@ TITLES = {
     "teams_edit_message": "Edit your message",
     "teams_delete_message": "Delete your message",
     "teams_add_reaction": "React to a message",
-    "teams_remove_reaction": "Take back your reaction",
+    "teams_remove_reaction": "Remove your reaction",
     "teams_mark_read": "Mark a chat as read",
     "teams_create_group_chat": "Create a group",
     "teams_rename_group": "Rename a group",
@@ -47,12 +47,14 @@ TITLES = {
     "assign_doc": "Assign a record",
     "attach_file": "Attach a file to a record",
     "request_upload_ticket": "Prepare a file upload",
-    "apply_workflow": "Decide a record",
+    "apply_workflow": "Approve or reject a record",
 }
 NAMES = {
     "emoji": "Reaction", "topic": "Group name", "member": "Person", "members": "People",
-    "action": "Step", "expected_state": "State now", "args": "With",
+    "action": "Step", "expected_state": "Current status", "args": "With",
 }  # fmt: skip
+APPS = {"teams": "Teams", "erp": "the ERP"}
+CHECK_ERP = "Check the ERP before trying again."
 SENDS = ("teams_send_message", "teams_reply_to_message")
 RECORD = ("name", "docname")  # how tools call the ID of a record
 FIELD = re.compile(r"[a-z][a-z0-9_]*")
@@ -247,7 +249,7 @@ class ChangeRunner:
                 # Each handles its own failures, so this was the connection, between two of them.
                 for change in mine:
                     if change.id not in done:
-                        text = f"Not done: no connection. {error}"
+                        text = f"Failed: couldn't connect to {APPS[connector]}. {error}"
                         yield change, Outcome("failed", text)
 
     async def _in_gmail(self, change: Change) -> Outcome:
@@ -257,9 +259,9 @@ class ChangeRunner:
                 gmail_changes.perform, self._gmail, change.tool, args
             )
         except DomainError as error:
-            return Outcome("failed", f"Not done: {error}")
+            return Outcome("failed", f"Failed: {error}")
         except Exception as error:
-            return Outcome("unknown", f"Gmail did not confirm it. Look there first. {_said(error)}")
+            return Outcome("unknown", f"{_unconfirmed('Gmail')} {_said(error)}")
         return Outcome("done", done)
 
     async def _in_teams(self, tools: dict[str, BaseTool], change: Change) -> Outcome:
@@ -267,45 +269,47 @@ class ChangeRunner:
         try:
             reply = await teams_messages.call(tools, change.tool, **args)
         except Refused as error:
-            return Outcome("failed", f"Not done: {error}")
+            return Outcome("failed", f"Failed: {error}")
         except Exception as error:
-            return Outcome("unknown", f"Teams did not confirm it. Look there first. {_said(error)}")
+            return Outcome("unknown", f"{_unconfirmed('Teams')} {_said(error)}")
         if change.tool in SENDS and not (isinstance(reply, dict) and reply.get("sent")):
-            return Outcome("unknown", "Teams did not say that it was sent. Look there first.")
+            return Outcome("unknown", _unconfirmed("Teams"))
         return Outcome("done", "Done in Teams.")
 
     async def _in_erp(
         self, tools: dict[str, BaseTool], change: Change, moved: dict[tuple, str]
     ) -> Outcome:
         if change.tool not in tools:
-            return Outcome("failed", f"Not done: the ERP does not offer {change.tool} any more.")
+            return Outcome("failed", f"Failed: the ERP no longer offers {change.tool}.")
         doctype, name = _record_of(change.args)
         key = doctype, name, change.before
         if change.before:
             try:
                 now = str((await _record(tools, doctype, name, []))["modified"])
             except Exception as error:
-                return Outcome("failed", f"Not done: the record could not be read. {_said(error)}")
+                return Outcome("failed", f"Failed: couldn't read the record. {_said(error)}")
             # An earlier change on the same card may have touched it: that was the owner's own.
             if now not in (change.before, moved.get(key)):
-                return Outcome(
-                    "failed", "Not done: it was edited after I checked it. Ask me to check again."
-                )
+                return Outcome("failed", erp_actions.EDITED)
         try:
             made = await erp_actions.call(tools, change.tool, **change.args)
         except ErpRefused as error:
-            return Outcome("failed", f"The ERP refused: {error}")
+            return Outcome("failed", f"Rejected by the ERP: {error}")
         except Exception as error:
-            text = f"The ERP did not confirm it. Look there first. {_said(error)}"
-            return Outcome("unknown", text)
+            return Outcome("unknown", f"{_unconfirmed('The ERP')} {_said(error)}")
         seen = await read_back(tools, change.tool, change.args, made)
         if change.before and seen.modified:  # otherwise a second change of it is refused
             moved[key] = seen.modified
         created = made.get("name") if isinstance(made, dict) and not name else ""
         done = f"Done in the ERP: {created}." if created else "Done in the ERP."
         return Outcome("done", f"{done} {seen.text}") if seen.fine else Outcome(
-            "unknown", f"The ERP said yes, but {seen.text}"
+            "unknown", f"The ERP accepted this, but {seen.text}"
         )
+
+
+def _unconfirmed(app: str) -> str:
+    place = app.replace("The", "the")
+    return f"{app} didn't confirm this. Check {place} before trying again."
 
 
 @dataclass(frozen=True)
@@ -313,7 +317,7 @@ class Seen:
     """What the ERP shows after a change. Its own reply only says that it took the request."""
 
     fine: bool
-    text: str  # one sentence, or the end of "The ERP said yes, but"
+    text: str  # one sentence, or the end of "The ERP accepted this, but"
     modified: str = ""
 
 
@@ -329,41 +333,41 @@ async def read_back(
         name = str(made.get("name") or "")
         doctype = doctype or str(made.get("doctype") or "")
     if not doctype or not name:
-        return Seen(False, "it did not say which record, so I could not check it. Look there.")
+        return Seen(False, f"it didn't say which record, so the result is unverified. {CHECK_ERP}")
     wanted = _wanted(args) if tool in ("create_doc", "update_doc") else {}
     gone = tool.startswith(("delete", "remove")) and tool.endswith("doc")
     try:
         row, unread = await _shown_now(tools, doctype, name, wanted)
     except ErpRefused:
         if gone:
-            return Seen(True, "Checked: it is no longer there.")
-        return Seen(False, f"I cannot find {doctype} {name} there now. Look there first.")
+            return Seen(True, "Verified: it's no longer there.")
+        return Seen(False, f"{doctype} {name} can't be found there now. {CHECK_ERP}")
     except Exception as error:
-        return Seen(False, f"I could not read it back to check. Look there first. {_said(error)}")
+        return Seen(False, f"the result couldn't be verified. {CHECK_ERP} {_said(error)}")
     modified = str(row.get("modified") or "")
     if gone:
-        return Seen(False, f"{doctype} {name} is still there. Look there first.", modified)
+        return Seen(False, f"{doctype} {name} is still there. {CHECK_ERP}", modified)
     other = [
         f"{_label(field)} shows {_shown(row[field]) or 'nothing'} instead of {_shown(value)}"
         for field, value in wanted.items()
         if field in row and not _alike(row[field], value)
     ]
     if other:
-        return Seen(False, f"{'; '.join(other)}. Look there first.", modified)
+        return Seen(False, f"{'; '.join(other)}. {CHECK_ERP}", modified)
     if tool == "apply_workflow":
         before = args.get("expected_state")
         state = str(row.get("workflow_state") or row.get("status") or "")
         if before and state == before:
-            return Seen(False, f"it still shows {state}. Look there first.", modified)
+            return Seen(False, f"the record still shows {state}. {CHECK_ERP}", modified)
         if state:
-            return Seen(True, f"Checked: it now shows {state}.", modified)
+            return Seen(True, f"Verified: the status is now {state}.", modified)
     left = [_label(field) for field in wanted if field in unread]
     if len(left) == len(wanted):
-        what = f"I could not compare {', '.join(left)}" if left else "I did not compare details"
-        return Seen(True, f"The record is there. {what}.", modified)
-    text = "Checked: it shows what you asked for."
+        what = f"Couldn't verify {', '.join(left)}" if left else "Details weren't compared"
+        return Seen(True, f"The record exists. {what}.", modified)
+    text = "Verified: the change was applied."
     if left:
-        text += f" I could not compare {', '.join(left)}."
+        text += f" Couldn't verify {', '.join(left)}."
     return Seen(True, text, modified)
 
 

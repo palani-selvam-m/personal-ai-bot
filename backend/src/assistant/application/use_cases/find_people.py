@@ -19,6 +19,7 @@ THRESHOLD = 0.5
 BATCH = 20  # choices in one request to the scorer
 MAX_SUMMARY = 1500  # characters in one choice; a longer team is scored in several
 LISTED = 5
+WHO = "Who should I ask? Please enter the person's name."
 log = logging.getLogger("assistant")
 CALLED = ("assistant", "assistants", "agent", "agents", "bot", "autobot")  # not part of a name
 
@@ -72,8 +73,8 @@ class FindPeople:
         people = {p.user_id: p for h in heads for p in (h, *chart.all_below(h.user_id))}
         if len(people) > MAX_PEOPLE:
             return Team(
-                problem=f"That would be {len(people)} people. I can ask at most {MAX_PEOPLE} for "
-                "one question."
+                problem=f"That would be {len(people)} people. You can ask up to "
+                f"{MAX_PEOPLE} people at once."
             )
         return Team(
             list(people.values()),
@@ -104,26 +105,28 @@ class FindPeople:
         everyone = chart.all_below(person)
         people = {p.user_id: p for p in everyone if p.user_id in ids}
         if len(people) < len(set(ids)):
-            return Found(problem="Someone you mentioned is not below you on the Team Chart.")
+            return Found(problem="You can only ask people who report to you on the team chart.")
         for name in names:
             found = _matching(everyone, name)
             if not found:
-                problem = f"I found nobody called {name} whose assistant you can ask."
+                problem = f"No one named {name} is available to ask."
                 if close := _alike(everyone, name):
-                    problem += f" Do you mean {' or '.join(m.name for m in close[:LISTED])}?"
+                    problem += f" Did you mean {' or '.join(m.name for m in close[:LISTED])}?"
                 return Found(problem=problem)
             if len(found) > 1:
                 listed = ", ".join(_described(m) for m in found[:LISTED])
-                return Found(problem=f"Several people fit {name}: {listed}. Which one do you mean?")
+                return Found(
+                    problem=f"Multiple people match {name}: {listed}. Which one do you mean?"
+                )
             people[found[0].user_id] = found[0]
         chosen = list(people.values())
         if len(chosen) > MAX_PEOPLE:
-            return Found(problem=f"I can ask at most {MAX_PEOPLE} people for one question.")
+            return Found(problem=f"You can ask up to {MAX_PEOPLE} people at once.")
         return Found(chosen)
 
     async def _scored(self, chart: Chart, person: str, question: str) -> Found:
         if not self._scorer.configured:
-            return Found(problem="Tell me the name of the person whose assistant I should ask.")
+            return Found(problem=WHO)
         profiles = await self._store.profiles([m.user_id for m in chart.all_below(person)])
         chosen: dict[str, tuple[float, Place]] = {}
         level = chart.below(person)
@@ -146,11 +149,10 @@ class FindPeople:
                     if member.user_id in leads:
                         level += chart.below(member.user_id)
         except Exception as error:
-            problem = "I could not work out whom to ask. Tell me the name of the person."
-            return Found(problem=problem, warnings=[f"Jev could not choose: {error}"])
+            return Found(problem=WHO, warnings=[f"Jev could not choose: {error}"])
         best = [m for _, m in sorted(chosen.values(), key=lambda c: -c[0])]
         if not best:
-            return Found(problem="I could not tell whose assistant to ask. Who is it about?")
+            return Found(problem=WHO)
         warnings = []
         if len(best) > MAX_FOUND:
             log.warning("Only %s of %s people who could know were asked", MAX_FOUND, len(best))

@@ -79,7 +79,7 @@ def test_a_look_at_one_moment_has_no_end_to_choose():
     async def test():
         world = World()
         number = await card(world, replace(WATCH, only_at_end=True))
-        with pytest.raises(DomainError, match="cannot be chosen"):
+        with pytest.raises(DomainError, match="can't be changed"):
             await world.manage.confirm(number, give_up=GiveUp(hours=24))
 
     asyncio.run(test())
@@ -89,16 +89,16 @@ def test_a_running_one_is_given_more_time_and_looked_at_at_once():
     async def test():
         world = World()
         number = await card(world, WATCH)
-        with pytest.raises(DomainError, match="not running"):
+        with pytest.raises(DomainError, match="no longer running"):
             await world.manage.change(number, GiveUp(hours=24))
         await world.manage.confirm(number)
         world.now = at(6)
         job = await world.manage.change(number, GiveUp(until=at(15)))
         assert (job.details.until, world.scheduler.woken) == (at(15), [number])
-        with pytest.raises(DomainError, match="14 days from its start"):
+        with pytest.raises(DomainError, match="14 days from the start"):
             await world.manage.change(number, GiveUp(until=at(19)))
         world.now = at(15, 1)
-        with pytest.raises(DomainError, match="already over"):
+        with pytest.raises(DomainError, match="has expired"):
             await world.manage.change(number, GiveUp(hours=24))
         assert len(world.scheduler.woken) == 1
 

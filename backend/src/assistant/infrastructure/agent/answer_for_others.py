@@ -279,8 +279,7 @@ class Bots:
         if "erp" in sources and "erp" in person.mcp.configured and not self._erp_ready(person):
             ended.append("ERP")
         return [
-            f"I could not read your {n}: its sign-in has stopped working. Reconnect it under "
-            "Connections, and then let me look again."
+            f"Your {n} sign-in has expired. Reconnect it in Connections, then try again."
             for n in ended
         ]
 

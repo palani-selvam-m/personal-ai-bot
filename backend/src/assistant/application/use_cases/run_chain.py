@@ -52,12 +52,12 @@ MAX_ATTEMPTS = 2  # at one step, when the app stopped halfway: each costs tokens
 REASONS = {
     "declined": "declined to answer",
     "refused": "does not share this",
-    "not_connected": "has nothing connected to look in",
+    "not_connected": "has no connected apps",
     "failed": "the assistant could not answer",
     "expired": "did not answer in time",
     "withdrawn": "was not asked any more",
 }
-NO_BOT = "does not use the assistant yet"
+NO_BOT = "isn't using Autobot yet"
 log = logging.getLogger("assistant")
 
 
@@ -72,7 +72,7 @@ class Standing:
     steps: list[Step] = field(default_factory=list)  # its way so far
 
 
-OVER_LIMIT = "not asked: the limit of AI calls for one question was reached"
+OVER_LIMIT = "not asked: the limit for one question was reached"
 
 
 @asynccontextmanager
@@ -481,7 +481,7 @@ class RunChain:
         if leg.team or any(line.kind == "passed" for line in leg.trail):
             said = _said(leg, await self._legs.tree(leg.root))
             if not said:
-                return await self._noted(leg, "failed", note="Nobody could answer it.")
+                return await self._noted(leg, "failed", note="No one was able to answer.")
             kind = "summed" if leg.summary else "forwarded"
             return await self._noted(leg, kind, leg.requester, text=leg.summary)
         if leg.answer:
@@ -509,7 +509,7 @@ class RunChain:
     async def _check_direct(self, asker: str, about: list[str]) -> None:
         chart = await self._org.chart()
         if not all(chart.may_ask_directly(asker, person) for person in about):
-            raise NotAllowed("You cannot ask them directly any more. Ask again in the chat.")
+            raise NotAllowed("You can no longer ask them directly. Please ask again in chat.")
 
     async def _tell_skipped(self, root: Leg) -> None:
         """They learn that it happened, not what was asked or answered."""

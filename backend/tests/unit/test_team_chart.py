@@ -49,9 +49,9 @@ def test_the_team_of_someone_who_left_moves_up_until_it_is_placed(org):
 @pytest.mark.parametrize(
     ("person", "role", "leader", "why"),
     [
-        (KARTHIK, "pm", ELI, "cannot report to a Member"),  # would be a loop
-        (PALANI, "tl", KUMARESAN, "cannot report to a Team Lead"),
-        (KUMARESAN, "employee", KARTHIK, "reports to them"),  # has a team
+        (KARTHIK, "pm", ELI, "can't report to a Member"),  # would be a loop
+        (PALANI, "tl", KUMARESAN, "can't report to a Team Lead"),
+        (KUMARESAN, "employee", KARTHIK, "reports to this person"),  # has a team
         (ELI, "boss", KUMARESAN, "no such role"),
         (ELI, "employee", ELI, "themselves"),
     ],

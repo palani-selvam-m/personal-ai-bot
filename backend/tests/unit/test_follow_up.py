@@ -69,7 +69,7 @@ def test_a_question_is_put_on_the_card_with_the_name_from_teams():
     [
         (["Ravi"], "Ravi Kumar, Ravi Shankar. Ask the user"),
         (["Ravi Kumar", "Zoe"], "No one-to-one chat in Teams with Zoe."),
-        ([], "Nobody"),
+        ([], "Select at least one"),
     ],
 )
 def test_nothing_is_prepared_if_it_is_unclear_who_is_meant(people, problem):

@@ -113,7 +113,7 @@ class ErpSignIn:
     def finish(self, state: str, code: str) -> Attempt:
         attempt = self._attempts.pop(state, None)
         if attempt is None or attempt.until < time.monotonic():
-            raise DomainError("Unknown or expired sign-in attempt. Start again.")
+            raise DomainError("This sign-in link has expired. Please start again.")
         attempt.oauth.finish(state, code)
         return attempt
 

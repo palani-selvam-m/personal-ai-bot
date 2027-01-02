@@ -32,17 +32,17 @@ RECONNECT = (
     "Connections, then connect it once more and allow it there."
 )
 TITLES = {
-    "gmail_send": "Send a mail",
-    "gmail_reply": "Reply to a mail",
+    "gmail_send": "Send an email",
+    "gmail_reply": "Reply to an email",
     "gmail_draft": "Save a draft",
-    "gmail_organize": "Sort a mail",
-    "gmail_trash": "Move a mail to the trash",
+    "gmail_organize": "Organize email",
+    "gmail_trash": "Move an email to the trash",
 }
 SORTING = {
     "mark_read": ([], ["UNREAD"], "Mark as read"),
     "mark_unread": (["UNREAD"], [], "Mark as unread"),
     "star": (["STARRED"], [], "Star"),
-    "unstar": ([], ["STARRED"], "Take the star away"),
+    "unstar": ([], ["STARRED"], "Remove star"),
     "archive": ([], ["INBOX"], "Archive"),
     "move_to_inbox": (["INBOX"], [], "Move to the inbox"),
 }
@@ -129,41 +129,41 @@ def prepare(
         last = _thread(service, thread_id, gmail.account)
     if name in ("gmail_organize", "gmail_trash"):
         if not last:
-            raise DomainError("Say which mail.")
+            raise DomainError("Select an email.")
         exact = {"thread_id": thread_id}
         if name == "gmail_organize":
             if args.get("action") not in SORTING:
                 raise DomainError("Gmail has no such action here.")
             exact["action"] = args["action"]
-        details = [["From", last["from"]], ["Mails in it", str(last["count"])]]
+        details = [["From", last["from"]], ["Emails in it", str(last["count"])]]
         return exact, last["subject"], details
 
     text = str(args.get("text") or "")
     if not text.strip():
-        raise DomainError("The mail has no text.")
+        raise DomainError("The email has no text.")
     if len(text) > MAX_TEXT:
-        raise DomainError(f"The mail is longer than {MAX_TEXT} characters.")
+        raise DomainError(f"The email is longer than {MAX_TEXT} characters.")
     details = []
     if last:
         exact = _answer(last, gmail.account, bool(args.get("reply_all")))
         exact["thread_id"] = thread_id
         details.append(["Answers", f"{last['from']}: {last['snippet']}"])
     elif name == "gmail_reply":
-        raise DomainError("Say which mail to answer.")
+        raise DomainError("Select an email.")
     else:
         subject = " ".join(str(args.get("subject") or "").split())
         exact = {"to": _addresses(args.get("to")), "cc": _addresses(args.get("cc"))}
         exact["subject"] = subject
         if name == "gmail_send":
             if not subject:
-                raise DomainError("The mail has no subject.")
+                raise DomainError("The email has no subject.")
             new = [a for a in exact["to"] + exact["cc"] if not _written_before(service, a)]
             if new:
-                details.append(["No earlier mail with", ", ".join(new)])
+                details.append(["No earlier email with", ", ".join(new)])
     if not exact["to"] and name != "gmail_draft":
-        raise DomainError("The mail has nobody to go to.")
+        raise DomainError("Add a recipient.")
     if len(exact["to"]) + len(exact["cc"]) > MAX_PEOPLE:
-        raise DomainError(f"A mail can go to {MAX_PEOPLE} people at most.")
+        raise DomainError(f"An email can have up to {MAX_PEOPLE} recipients.")
     shown = [["Subject", exact["subject"] or "(no subject)"]]
     if exact["cc"]:
         shown.append(["Copy to", ", ".join(exact["cc"])])
@@ -196,9 +196,9 @@ def perform(gmail: Gmail, name: str, args: dict[str, Any]) -> str:
     except HttpError as error:
         if error.status_code == 404 or error.status_code >= 500:
             raise
-        raise DomainError(f"{_refused(error)} The mail is among your drafts.") from error
+        raise DomainError(f"{_refused(error)} The email is in your drafts.") from error
     if not sent.get("id"):
-        raise RuntimeError("Gmail did not say that it was sent.")
+        raise RuntimeError("No confirmation was received.")
     return f"Sent to {', '.join([*args['to'], *args['cc']])}."
 
 
@@ -213,10 +213,10 @@ def _call(request: Any) -> dict[str, Any]:
 
 def _refused(error: HttpError) -> str:
     if error.status_code == 404:
-        return "This mail is not in Gmail."
+        return "This email is not in Gmail."
     if error.status_code == 429:
-        return "Gmail gets too many requests at the moment. Try again later."
-    return f"Google refused it ({error.status_code})."
+        return "Gmail is busy right now. Please try again later."
+    return f"Rejected by Google: error {error.status_code}."
 
 
 def _thread(service: Any, thread_id: str, me: str) -> dict[str, Any]:
@@ -266,7 +266,7 @@ def _addresses(value: Any) -> list[str]:
     found = []
     for _, address in getaddresses([str(v) for v in given]):
         if not ADDRESS.fullmatch(address):
-            raise DomainError(f"“{address or given[0]}” is not a mail address.")
+            raise DomainError(f"“{address or given[0]}” is not an email address.")
         found.append(address.lower())
     return list(dict.fromkeys(found))
 

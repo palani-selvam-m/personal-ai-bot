@@ -34,5 +34,5 @@ class RecallNode:
             return {
                 "memories": [],
                 "can_teach": False,
-                "warnings": [f"What you taught me was not used for this answer. {error}"],
+                "warnings": [f"Your saved memory wasn't used for this answer. {error}"],
             }

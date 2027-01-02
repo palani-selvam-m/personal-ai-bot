@@ -5,11 +5,10 @@ from assistant.domain.entities.identity import Employee, Identity
 from assistant.domain.errors import DomainError
 
 NOT_FOUND = (
-    "This ERP account has no employee record, so there is no assistant for it. "
-    "Sign in to the ERP with your own employee account."
+    "No employee record was found for this ERP account. Sign in with your own employee account."
 )
-NOT_ACTIVE = "The ERP says that this employee is not active, so the assistant cannot be used."
-SOMEONE_ELSE = "That is another employee's ERP account. Sign in to the ERP with your own."
+NOT_ACTIVE = "Your employee account is inactive in the ERP. Contact your administrator."
+SOMEONE_ELSE = "This ERP account belongs to another employee. Sign in with your own account."
 
 
 class ConfirmIdentity:
@@ -34,7 +33,7 @@ class ConfirmIdentity:
             if self._store.of_erp_user(employee.email):
                 raise DomainError(
                     "This ERP account belonged to another employee record before. "
-                    "Ask the person who runs this app to sort it out."
+                    "Contact your administrator."
                 )
             known = self._store.from_before(employee.email)
         return self._store.confirm(known.id if known else "", employee)

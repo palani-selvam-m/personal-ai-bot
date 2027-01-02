@@ -457,7 +457,8 @@ def test_a_check_and_unreadable_rules_leave_only_reading(chat, world, rules, own
     answer = chat(rules, ("teams_send_message", SEND), ("teams_do", {"action": "help"}), own=own)
     assert (answer.changes, world.done) == ([], [])
     assert not {"teams_send_message", "teams_do", "teams_delete_message"} & chat.told[0]
-    assert any("could not be read" in w for w in answer.warnings) is bool(rules and rules._fails)
+    told = any("only view information" in w for w in answer.warnings)
+    assert told is bool(rules and rules._fails)
 
 
 @pytest.mark.parametrize(
@@ -547,7 +548,7 @@ def unclear(world):
 def test_what_was_unclear_is_closed_once_the_owner_looked(world):
     decide, ids, _ = unclear(world)
     (change,) = asyncio.run(decide.settle(ids))
-    assert (change.status, change.result) == ("done", "You looked there yourself: it was done.")
+    assert (change.status, change.result) == ("done", "Marked as done by you.")
     assert asyncio.run(decide.reopen(ids))[0].status == "done"  # nothing is unclear any more
     asyncio.run(decide.confirm(ids))
     assert world.done == []
@@ -584,7 +585,7 @@ def test_a_record_that_changed_since_is_left_alone(world):
     world.modified["TASK-1"] = "11:00"
     first, second = asyncio.run(decide.confirm(ids))
     assert (first.status, second.status) == ("failed", "done")
-    assert "edited" in first.result and len(world.done) == 1
+    assert "changed after" in first.result and len(world.done) == 1
 
 
 def test_two_changes_of_one_record_on_a_card_both_work(world):
@@ -596,12 +597,12 @@ def test_a_new_record_is_named_and_a_refusal_is_no_change(world):
     new = ("erp", "create_doc", {"doctype": "Task", "values": {"subject": "Test"}})
     decide, ids, _ = hold(world, new)
     assert asyncio.run(decide.confirm(ids))[0].result == (
-        "Done in the ERP: TASK-9. Checked: it shows what you asked for."
+        "Done in the ERP: TASK-9. Verified: the change was applied."
     )
     decide, ids, _ = hold(world, new)
     world.fails = PermissionError("You may not.")
     (refused,) = asyncio.run(decide.confirm(ids))
-    assert (refused.status, refused.result) == ("failed", "The ERP refused: You may not.")
+    assert (refused.status, refused.result) == ("failed", "Rejected by the ERP: You may not.")
 
 
 LATER = ("erp", "update_doc", {"doctype": "Task", "name": "TASK-1",
@@ -612,7 +613,7 @@ def test_a_yes_of_the_erp_is_no_proof_so_the_record_is_read_again(world):
     decide, ids, _ = hold(world, LATER)
     (done,) = asyncio.run(decide.confirm(ids))
     assert (done.status, done.result.split(". ")[1]) == (
-        "done", "Checked: it shows what you asked for."
+        "done", "Verified: the change was applied."
     )  # fmt: skip
     world.forgets, world.values = True, {}
     decide, ids, _ = hold(world, LATER)
@@ -625,7 +626,7 @@ def test_what_cannot_be_read_back_is_not_called_done(world):
     decide, ids, _ = hold(world, LATER)
     world.hides = True
     (change,) = asyncio.run(decide.confirm(ids))
-    assert change.status == "unknown" and "could not read it back" in change.result
+    assert change.status == "unknown" and "couldn't be verified" in change.result
     assert len(world.done) == 1  # and it is not tried again
 
 
@@ -634,13 +635,13 @@ def test_a_field_the_erp_does_not_show_is_named(world):
         "doctype": "Task", "name": "TASK-1", "values": {"odd_field": "x", "subject": "New"},
     }))  # fmt: skip
     (change,) = asyncio.run(decide.confirm(ids))
-    assert change.status == "done" and "could not compare Odd field" in change.result
+    assert change.status == "done" and "Couldn't verify Odd field" in change.result
 
 
 def test_the_model_learns_what_the_record_shows_after_a_change_at_once(world):
     args = {"doctype": "Task", "name": "TASK-1", "values": {"current_date": "2027-01-09"}}
     reply = use(Gate(START), world, "update_doc", "erp", **args)
-    assert "Read back by the app: Checked" in reply
+    assert "Read back by the app: Verified" in reply
     world.forgets, world.values = True, {}
     reply = use(Gate(START), world, "update_doc", "erp", **args)
     assert "this is not certain" in reply and "never say that it was done" in reply

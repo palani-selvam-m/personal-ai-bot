@@ -119,7 +119,7 @@ def test_everyone_gets_only_their_own_records_and_no_assistant_answers(firm):
         assert (after, job.status) == (None, "done")
         assert job.result.splitlines()[:2] == [
             "- **Eli Thomas**: Got it.", "- Palani M: declined to answer"]  # fmt: skip
-        assert "It went through Kumaresan S, who can see it too." in job.result
+        assert "Kumaresan S can also see this." in job.result
         assert len(step.chats.said) == 1 and firm.legs.rows == {}
         assert firm.bots.asked == firm.bots.checked == firm.bots.combined == firm.bots.told == []
 
@@ -212,7 +212,7 @@ def test_more_than_ten_are_not_asked_without_a_click(firm, monkeypatch):
     asked = firm.ask(KARTHIK, "How is it?", "Palani", "Kumaresan")
     assert firm.bots.asked == [] and len(asked.jobs) == 1
     assert [t.person for t in asked.jobs[0].details.people] == ["Palani M", "Kumaresan S"]
-    assert "Nothing was asked yet" in asked.said[0].text
+    assert "Not sent yet" in asked.said[0].text
 
 
 def test_a_message_to_confirm_cannot_be_drafted_or_talked_over(firm):
@@ -252,7 +252,7 @@ def test_what_an_assistant_is_called_is_not_part_of_a_name(firm, name):
 
 def test_a_similar_name_is_only_suggested(firm):
     asked = firm.ask(KARTHIK, "Is it done?", "Kumaresen")
-    assert firm.bots.asked == [] and "Do you mean Kumaresan S?" in asked.said[0].text
+    assert firm.bots.asked == [] and "Did you mean Kumaresan S?" in asked.said[0].text
 
 
 def test_a_picked_person_is_known_exactly_and_checked_on_the_server(firm):
@@ -262,7 +262,7 @@ def test_a_picked_person_is_known_exactly_and_checked_on_the_server(firm):
         assert firm.bots.who == [ELI]  # though two are called Thomas
         assert [p.user_id for p in await people.mentioned([ID[MIA], ID[ELI], "x"])] == [ID[ELI]]
         asked = await people([PeopleQuestion("Done?", ids=(ID[MIA],))], lambda _: None)
-        assert "not below you" in asked.said[0].text and firm.bots.who == [ELI]
+        assert "report to you" in asked.said[0].text and firm.bots.who == [ELI]
 
     asyncio.run(test())
 
